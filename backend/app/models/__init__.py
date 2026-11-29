@@ -21,9 +21,11 @@ from app.models.rebalancing_plan import RebalancingPlan, RebalancingPlanItem, Re
 from app.models.tactical import TacticalStrategy
 from app.models.token import KisToken, KiwoomToken, TossToken
 from app.models.trade import TradeRecord
+from app.models.usage import UsageDaily
 from app.models.user import User, UserSettings
 
 __all__ = [
+    "UsageDaily",
     "User",
     "UserSettings",
     "AppState",

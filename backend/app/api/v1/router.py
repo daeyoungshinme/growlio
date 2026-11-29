@@ -25,6 +25,7 @@ from app.api.v1 import (
     tax,
     trades,
     transactions,
+    usage,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -53,3 +54,4 @@ router.include_router(economic_indicators.router)
 router.include_router(market_signals.router)
 router.include_router(tactical.router)
 router.include_router(external.router)
+router.include_router(usage.router)

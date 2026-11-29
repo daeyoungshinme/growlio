@@ -10,12 +10,14 @@ import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useSwipeNavigation } from "@/hooks/useSwipeNavigation";
 import { useRevealFocusedInput } from "@/hooks/useRevealFocusedInput";
 import { useLatestRef } from "@/hooks/useLatestRef";
+import { useUsageTracking } from "@/hooks/useUsageTracking";
 import { hasOpenModal } from "@/hooks/useModalBehavior";
 import { ExchangeRateProvider } from "@/context/ExchangeRateContext";
 import { isNativePlatform } from "@/utils/platform";
 import { RefreshContext } from "./RefreshContext";
 
 export default function AppLayout() {
+  useUsageTracking();
   const needsPasswordReset = useAuthStore((s) => s.needsPasswordReset);
   const email = useAuthStore((s) => s.email);
   const forgotPassword = useAuthStore((s) => s.forgotPassword);
