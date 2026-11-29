@@ -110,7 +110,9 @@ export default memo(function HeroSummaryCard({
             aria-pressed={amountVisible}
             aria-label={amountVisible ? "전체 자산 금액 숨기기" : "전체 자산 금액 보기"}
             title={
-              amountVisible ? `${Math.floor(data.total_assets_krw).toLocaleString()}원` : undefined
+              amountVisible
+                ? `${Math.floor(data.total_assets_krw).toLocaleString("ko-KR")}원`
+                : undefined
             }
             className={`self-start ${TOUCH_HEIGHT_MIN_MOBILE_ONLY} flex items-center gap-2 text-left rounded-lg text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-900 dark:text-gray-50 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500`}
           >

@@ -349,7 +349,8 @@ async def create_external_transaction(
     await db.refresh(tx)
 
     cache = await get_cache_store()
-    await invalidate_asset_account_caches(cache, current_user.id)
+    # 입출금은 보유 종목·수량을 바꾸지 않는다 — 기본값은 무거운 추천·위험 캐시까지 지운다(plans/159 D2)
+    await invalidate_asset_account_caches(cache, current_user.id, positions_changed=False, holdings_changed=False)
 
     return ExternalTransactionResult(
         transaction_id=str(tx.id),

@@ -365,7 +365,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
                   <p className="text-xs text-gray-700 dark:text-gray-300">{p.name}</p>
                 </div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 shrink-0">
-                  {p.qty.toLocaleString()}주
+                  {p.qty.toLocaleString("ko-KR")}주
                 </p>
               </button>
             ))}
@@ -393,7 +393,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
                     </td>
                     <td className="py-1.5 text-gray-700 dark:text-gray-300">{p.name}</td>
                     <td className="py-1.5 text-right text-gray-500 dark:text-gray-400">
-                      {p.qty.toLocaleString()}
+                      {p.qty.toLocaleString("ko-KR")}
                     </td>
                   </tr>
                 ))}

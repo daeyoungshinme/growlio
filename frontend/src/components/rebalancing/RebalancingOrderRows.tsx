@@ -51,7 +51,7 @@ export function BuyHoldingNote({
     return (
       <>
         {substitute}
-        {currentQty > 0 ? `${currentQty.toLocaleString()}주` : "미보유"} → 목표{" "}
+        {currentQty > 0 ? `${currentQty.toLocaleString("ko-KR")}주` : "미보유"} → 목표{" "}
         {item.target_qty.toFixed(0)}주
       </>
     );
@@ -59,7 +59,7 @@ export function BuyHoldingNote({
   return (
     <>
       {substitute}
-      {currentQty > 0 ? `현재 ${currentQty.toLocaleString()}주 보유` : "현재 미보유"}
+      {currentQty > 0 ? `현재 ${currentQty.toLocaleString("ko-KR")}주 보유` : "현재 미보유"}
     </>
   );
 }

@@ -392,7 +392,7 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
                       {r.side === "BUY" ? "매수" : "매도"}
                     </span>{" "}
                     <span className="text-gray-600 dark:text-gray-300">
-                      {r.qty.toLocaleString()}주 × {fmtKrwPrice(r.price_krw)}
+                      {r.qty.toLocaleString("ko-KR")}주 × {fmtKrwPrice(r.price_krw)}
                     </span>
                     <p className="text-xs text-gray-400 dark:text-gray-500">{r.trade_date}</p>
                   </div>
@@ -447,7 +447,7 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
       </ModalFooter>
       {pendingDelete && (
         <ConfirmModal
-          message={`${pendingDelete.trade_date} ${pendingDelete.name} ${pendingDelete.side === "BUY" ? "매수" : "매도"} ${pendingDelete.qty.toLocaleString()}주 기록을 삭제할까요? 삭제하면 되돌릴 수 없어요.`}
+          message={`${pendingDelete.trade_date} ${pendingDelete.name} ${pendingDelete.side === "BUY" ? "매수" : "매도"} ${pendingDelete.qty.toLocaleString("ko-KR")}주 기록을 삭제할까요? 삭제하면 되돌릴 수 없어요.`}
           confirmLabel="삭제"
           onConfirm={() => {
             if (editing?.id === pendingDelete.id) cancelEdit();

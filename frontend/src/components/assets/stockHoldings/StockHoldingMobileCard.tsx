@@ -66,7 +66,7 @@ export default function StockHoldingMobileCard({
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-3 text-xs">
           <p className="min-w-0 truncate text-gray-400 dark:text-gray-500">
-            {agg.ticker} · {agg.total_qty.toLocaleString()}주 ·{" "}
+            {agg.ticker} · {agg.total_qty.toLocaleString("ko-KR")}주 ·{" "}
             <span className="text-gray-500 dark:text-gray-400 tabular-nums">
               비중 {agg.weight_in_stock.toFixed(1)}%
             </span>
@@ -129,7 +129,7 @@ export default function StockHoldingMobileCard({
                       {sub.account_name}
                     </span>
                     <span className="shrink-0 text-gray-400 dark:text-gray-500">
-                      {sub.qty.toLocaleString()}주
+                      {sub.qty.toLocaleString("ko-KR")}주
                     </span>
                   </span>
                   <span className="shrink-0 tabular-nums text-gray-700 dark:text-gray-300">

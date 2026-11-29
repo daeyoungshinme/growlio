@@ -98,8 +98,10 @@ export function AnalysisPanel({
     ) {
       return;
     }
-    autoScrolledForRef.current = portfolioId;
+    // 완료 표시는 실제로 스크롤할 때 — 먼저 세우면 100ms 안에 analysis가 바뀐 재실행이 cleanup으로 타이머만
+    // 지우고 "이미 했음"으로 끝난다(plans/159 D5)
     const timer = setTimeout(() => {
+      autoScrolledForRef.current = portfolioId;
       analysisResultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 100);
     return () => clearTimeout(timer);

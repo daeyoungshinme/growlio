@@ -59,7 +59,7 @@ export function describeTradeOptions(opts: {
     parts.push("이탈 종목은 허용 범위 경계까지만 거래합니다");
   }
   if (opts.minTradeKrw && opts.minTradeKrw > 0) {
-    parts.push(`${opts.minTradeKrw.toLocaleString()}원 미만 주문은 건너뜁니다`);
+    parts.push(`${opts.minTradeKrw.toLocaleString("ko-KR")}원 미만 주문은 건너뜁니다`);
   }
   return parts.length ? `${parts.join(" · ")}.` : null;
 }

@@ -1,7 +1,7 @@
 import type { AssetAccount } from "@/api/assets";
 
 /** 계좌관리 목록 정렬(plans/144 C3). "default"는 서버 순서(sort_order → 생성일)를 그대로 둔다. */
-export const ACCOUNT_SORT_MODES = ["default", "amount", "name"] as const;
+const ACCOUNT_SORT_MODES = ["default", "amount", "name"] as const;
 export type AccountSortMode = (typeof ACCOUNT_SORT_MODES)[number];
 
 export const ACCOUNT_SORT_OPTIONS: { value: AccountSortMode; label: string }[] = [

@@ -202,7 +202,7 @@ export default function StockHoldingsDesktopTable({
                     </div>
                   </td>
                   <td className="py-3 px-4 text-right text-xs font-medium">
-                    {agg.total_qty.toLocaleString()}
+                    {agg.total_qty.toLocaleString("ko-KR")}
                   </td>
                   <td className="py-3 px-4 text-right text-xs text-gray-500 dark:text-gray-400">
                     {fmtKrwPrice(agg.weighted_avg_price)}
@@ -256,7 +256,7 @@ export default function StockHoldingsDesktopTable({
                         </div>
                       </td>
                       <td className="py-2 px-4 text-right text-xs text-gray-500 dark:text-gray-400">
-                        {sub.qty.toLocaleString()}
+                        {sub.qty.toLocaleString("ko-KR")}
                       </td>
                       <td className="py-2 px-4 text-right text-xs text-gray-400 dark:text-gray-500">
                         {fmtKrwPrice(sub.avg_price)}

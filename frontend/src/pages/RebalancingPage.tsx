@@ -128,8 +128,10 @@ export default function RebalancingPage() {
   useEffect(() => {
     if (!portfolioId || localTab !== "포트폴리오") return;
     if (scrolledForPortfolioIdRef.current === portfolioId) return;
-    scrolledForPortfolioIdRef.current = portfolioId;
+    // 완료 표시는 실제로 스크롤할 때 — 먼저 세우면 cleanup이 타이머를 지운 재실행(StrictMode·deps 변경)이
+    // "이미 했음"으로 끝나 스크롤이 영영 안 된다(plans/159 D5)
     const timer = setTimeout(() => {
+      scrolledForPortfolioIdRef.current = portfolioId;
       executionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 100);
     return () => clearTimeout(timer);

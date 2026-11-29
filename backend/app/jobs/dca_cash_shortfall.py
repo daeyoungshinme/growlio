@@ -18,7 +18,7 @@ from datetime import date
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import AsyncSessionLocal
+from app.core.database import AsyncSessionLocal, release_read_connection
 from app.core.job_runner import report_job_failure
 from app.jobs._job_helpers import run_alert_job
 from app.models.alert import RebalancingAlert
@@ -56,7 +56,10 @@ async def run_dca_cash_shortfall_check() -> None:
 
 
 async def _run_dca_cash_shortfall_check(db: AsyncSession, cache: CacheStoreType) -> None:
-    for sf in await find_dca_cash_shortfalls(db, cache, notice_window=NOTICE_WINDOW_DAYS):
+    shortfalls = await find_dca_cash_shortfalls(db, cache, notice_window=NOTICE_WINDOW_DAYS)
+    # 발송은 항목별 세션이 한다 — 바깥 세션이 발송 루프 내내 커넥션을 쥐면 한 잡이 풀 2개를 쓴다(plans/159 D1)
+    await release_read_connection(db)
+    for sf in shortfalls:
         try:
             key = _dedup_key(sf.alert.id, sf.run_date)
             async with AsyncSessionLocal() as item_db:

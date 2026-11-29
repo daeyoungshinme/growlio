@@ -48,7 +48,7 @@ function PendingPlanItemsDetail({ items }: { items: RebalancingPlanLegSummary["i
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 mt-1 text-gray-500 dark:text-gray-400">
-              <span>{item.quantity.toLocaleString()}주</span>
+              <span>{item.quantity.toLocaleString("ko-KR")}주</span>
               <span className="font-mono text-gray-500 dark:text-gray-500">{priceOf(item)}</span>
             </div>
           </div>
@@ -74,7 +74,7 @@ function PendingPlanItemsDetail({ items }: { items: RebalancingPlanLegSummary["i
                   <span className="text-gray-500 dark:text-gray-500">({item.ticker})</span>
                 </td>
                 <td className="py-1.5 pr-3 text-right text-gray-700 dark:text-gray-300">
-                  {item.quantity.toLocaleString()}
+                  {item.quantity.toLocaleString("ko-KR")}
                 </td>
                 <td className="py-1.5 pr-3 text-right text-gray-500 dark:text-gray-400">
                   {item.order_type === "LIMIT" ? "지정가" : "시장가"}
