@@ -377,7 +377,7 @@ class TestCreatePortfolioExtended:
 
         result = MagicMock()
         result.scalar_one.return_value = portfolio
-        result.all.return_value = [(account_id,)]
+        result.all.return_value = [(account_id, True)]
         db.execute = AsyncMock(return_value=result)
 
         app = setup_app(user, db)
@@ -477,7 +477,7 @@ class TestUpdatePortfolioExtended:
         result.scalar_one_or_none.return_value = portfolio
         result.scalar_one.return_value = portfolio
         if account_id:
-            result.all.return_value = [(account_id,)]
+            result.all.return_value = [(account_id, True)]
         return result
 
     def test_update_portfolio_items(self, override_settings):

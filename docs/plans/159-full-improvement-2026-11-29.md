@@ -24,7 +24,9 @@
   - P3-H에 `jobs/challenge_deposit_reminder.py`를 추가한다. 이 잡은 같은 claim 방식(savepoint 미커밋 INSERT → 발송 → 커밋)이라 커밋이 실패하면 다시 보낸다.
   - "사용자 단위 생성 개수 상한 없음"(계좌·포트폴리오·챌린지·전술·리밸런싱 알림)을 관찰 항목으로 적는다.
 
-## 배치 A — 백엔드 실버그·보안 (마이그레이션 없음)
+## 배치 A — 백엔드 실버그·보안 (마이그레이션 없음) — 구현
+
+> 구현 결과: A1은 요청 로그 경로를 `redact_url_path`로, Sentry는 `before_send`(`scrub_event`)와 `before_send_span`(`scrub_span`)으로 가린다 — sentry-sdk 3.0에는 `before_send_transaction`이 없고 트랜잭션 대신 span이 따로 나간다. A2는 두 라우트가 `shared_limit(scope="rebalancing_alert_test")` 한 버킷. A4 미래 날짜 검증은 `_validators.NotFutureDate`로 합쳐 매매·입출금·nestlio가 같이 쓴다(patch 경로 `app.schemas._validators.today_kst`). A5는 소프트 삭제라 남아 있는 **기존 연결은 저장을 막지 않는다**(빼면 범위가 "전체 계좌"로 넓어질 수 있어 거부만 새 연결에), `_claim_target`도 활성 계좌만. A6 상한: 수기 포지션 500, 계좌 id 목록·순서 변경 200.
 - **A1. 주문 승인 토큰이 로그에 남는다.** `app/main.py:162`의 `http_request` 로그가 `path=request.url.path`를 그대로 남긴다.
   - 그래서 `/rebalancing/plan-actions/{token}` 경로(`api/v1/rebalancing_plan_public.py`)의 원문 토큰이 로그에 찍힌다. DB에는 해시만 있으므로, 로그를 읽을 수 있는 사람은 SELL leg를 승인할 수 있다.
   - 수정: 로그에는 이미 계산하는 `_route_label(request)`를 쓰거나, 이 경로의 토큰 구간을 마스킹한다.

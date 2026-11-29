@@ -139,3 +139,14 @@ def test_account_key_separates_accounts_of_same_user():
 def test_account_sync_stacks_per_account_limit_and_user_cap():
     limits = {str(lim.limit): lim.key_func for lim in _route_limits()["sync_account"]}
     assert limits == {"5 per 1 minute": account_rate_limit_key, "30 per 1 minute": rate_limit_key}
+
+
+def test_rebalancing_alert_test_emails_share_daily_cap():
+    # 실제 메일 발송 라우트 — 분당 한도만으론 하루 수천 통(plans/159 A2). 두 라우트가 한 버킷을 쓴다
+    limits = _route_limits()
+    scopes = set()
+    for name in ("trigger_rebalancing_alert_test", "trigger_account_rebalancing_alert_test"):
+        lims = limits[name]
+        assert {str(lim.limit) for lim in lims} == {"3 per 1 minute", "10 per 1 hour", "20 per 1 day"}, name
+        scopes |= {lim.scope for lim in lims}
+    assert scopes == {"rebalancing_alert_test"}

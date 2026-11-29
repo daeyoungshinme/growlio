@@ -203,6 +203,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
             required
             type="date"
             inputSize="md"
+            max={localToday()}
             value={form.transaction_date}
             onChange={(e) => setField("transaction_date", e.target.value)}
             error={fieldErrors.transaction_date}

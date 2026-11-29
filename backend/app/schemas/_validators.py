@@ -1,9 +1,12 @@
 """공용 Pydantic 검증 함수."""
 
 import math
+from datetime import date
 from typing import Annotated, Any, overload
 
 from pydantic import AfterValidator
+
+from app.utils.kst import today_kst
 
 MAX_AMOUNT_KRW = 100_000_000_000  # 1000억 KRW
 
@@ -45,6 +48,20 @@ PositiveAmount = Annotated[float, AfterValidator(validate_positive_amount)]
 
 NonNegativeAmount = Annotated[float, AfterValidator(validate_non_negative_amount)]
 """0 이상·유한·상한 이하 금액(원). `NonNegativeAmount | None`이면 None은 통과."""
+
+
+def validate_not_future_date(v: date | None) -> date | None:
+    """KST 오늘 이후 날짜를 거부한다.
+
+    미래 날짜 매매는 기간별 매수(오늘까지만 집계)에 영영 잡히지 않고, 미래 날짜 입출금은 XIRR 현금흐름에서
+    오늘 평가액보다 뒤에 놓여 수익률을 왜곡한다(plans/159 A4)."""
+    if v is not None and v > today_kst():
+        raise ValueError("미래 날짜는 기록할 수 없습니다")
+    return v
+
+
+NotFutureDate = Annotated[date, AfterValidator(validate_not_future_date)]
+"""KST 오늘 이하 날짜. `NotFutureDate | None`이면 None은 통과."""
 
 
 def validate_portfolio_weights(items: list[Any]) -> list[Any]:

@@ -200,7 +200,7 @@ class TestTradeCrud:
             "price_krw": 70000,
             "trade_date": "2026-10-09",
         }
-        with patch("app.schemas.trade.today_kst", return_value=date(2026, 10, 8)):
+        with patch("app.schemas._validators.today_kst", return_value=date(2026, 10, 8)):
             assert client.post("/api/v1/trades", json=body, headers=AUTH).status_code == 422
 
     def test_update_null_clears_fee_and_notes_but_keeps_required(self, client_ctx):

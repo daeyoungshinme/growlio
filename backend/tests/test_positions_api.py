@@ -144,6 +144,19 @@ class TestSavePositions:
         assert resp.status_code == 400
         db.commit.assert_not_called()
 
+    def test_save_positions_rejects_oversized_list(self, override_settings):
+        """plans/159 A6: 항목마다 행 2개를 만들므로 목록 길이에 상한이 있다."""
+        from app.api.v1.positions import MAX_MANUAL_POSITIONS
+
+        user = make_user()
+        db = _make_mock_db()
+        app = setup_app(user, db)
+        item = {"ticker": "005930", "name": "삼성전자", "qty": 1, "avg_price": 70000}
+        with TestClient(app, raise_server_exceptions=False) as client:
+            resp = client.put(f"/api/v1/assets/{uuid.uuid4()}/positions", json=[item] * (MAX_MANUAL_POSITIONS + 1))
+        assert resp.status_code == 422
+        db.commit.assert_not_called()
+
 
 class TestGetPositions:
     def test_returns_401_without_auth(self, override_settings):

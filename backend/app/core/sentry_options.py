@@ -7,7 +7,7 @@ sentry-sdk 3.0에서 send_default_pii·include_local_variables가 `data_collecti
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from sentry_sdk._types import DataCollectionUserOptions
@@ -24,3 +24,33 @@ SENTRY_DATA_COLLECTION: DataCollectionUserOptions = {
     # 않아 httpx breadcrumb(모든 이벤트에 붙음)·span의 URL에 그대로 남는다(plans/157 A1). 진단에 쓰는 쿼리값이 없다
     "url_query_params": {"mode": "off"},
 }
+
+
+def scrub_event(event: Any, _hint: Any) -> Any:
+    """`before_send` — 오류 이벤트에 실린 요청 URL·트랜잭션 이름의 이메일 링크 토큰을 가린다(plans/159 A1).
+
+    라우트 템플릿 이름이면 이미 `{token}`이지만 요청 URL(`request.url`)과 매칭 실패 시 이름은 원문 경로다.
+    """
+    from app.core.logging import redact_url_path
+
+    request = event.get("request")
+    if isinstance(request, dict) and isinstance(request.get("url"), str):
+        request["url"] = redact_url_path(request["url"])
+    if isinstance(event.get("transaction"), str):
+        event["transaction"] = redact_url_path(event["transaction"])
+    return event
+
+
+def scrub_span(span: Any, _hint: Any) -> Any:
+    """`before_send_span` — sentry-sdk 3.0은 트랜잭션 대신 span을 따로 보낸다. 이름과 문자열 속성(`url.full`·
+    `url.path` 등)의 링크 토큰을 가린다. span은 이름·속성 변경만 반영된다."""
+    from app.core.logging import redact_url_path
+
+    if isinstance(span.get("name"), str):
+        span["name"] = redact_url_path(span["name"])
+    attributes = span.get("attributes")
+    if isinstance(attributes, dict):
+        for key, value in attributes.items():
+            if isinstance(value, str):
+                attributes[key] = redact_url_path(value)
+    return span

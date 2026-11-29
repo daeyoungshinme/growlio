@@ -2,10 +2,10 @@
 
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -92,12 +92,16 @@ async def get_positions(
     return _enrich_positions([p.to_dict() for p in pos_objs])
 
 
+MAX_MANUAL_POSITIONS = 500
+
+
 @router.put("/{account_id}/positions", response_model=PositionListResponse)
 @limiter.limit("20/minute")
 async def save_positions(
     request: Request,
     account_id: UUID,
-    positions: list[ManualPosition],
+    # 항목마다 ORM 행 2개(현재·스냅샷) — 상한 없이 받으면 한 요청이 수만 행을 만든다(plans/159 A6)
+    positions: Annotated[list[ManualPosition], Body(max_length=MAX_MANUAL_POSITIONS)],
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):

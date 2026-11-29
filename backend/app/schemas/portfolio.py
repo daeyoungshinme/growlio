@@ -48,7 +48,7 @@ class PortfolioCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     items: list[PortfolioItem] = Field(max_length=100)
     base_type: PortfolioBaseType = PortfolioBaseType.STOCK_ONLY
-    account_ids: list[uuid.UUID] | None = None  # null이면 모든 활성 주식 계좌 사용
+    account_ids: list[uuid.UUID] | None = Field(default=None, max_length=200)  # null이면 모든 활성 주식 계좌 사용
     # 명시적 기간/세제유형 태그 — 미지정이면 기준 포트폴리오 지정 계좌들의 태그로부터 추론
     investment_horizon: InvestmentHorizon | None = None
     tax_type: AccountTaxType | None = None
@@ -65,7 +65,8 @@ class PortfolioUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     items: list[PortfolioItem] | None = Field(default=None, max_length=100)
     base_type: PortfolioBaseType | None = None
-    account_ids: list[uuid.UUID] | None = None  # [] 전송 시 null로 초기화 (전체 계좌 사용)
+    # [] 전송 시 null로 초기화 (전체 계좌 사용)
+    account_ids: list[uuid.UUID] | None = Field(default=None, max_length=200)
     # None/미전송 구분은 model_fields_set으로 판별 — 명시적으로 null을 보내면 태그 해제(추론으로 복귀)
     investment_horizon: InvestmentHorizon | None = None
     tax_type: AccountTaxType | None = None
@@ -84,7 +85,7 @@ class PortfolioReorderItem(BaseModel):
 
 
 class PortfolioReorderRequest(BaseModel):
-    items: list[PortfolioReorderItem]
+    items: list[PortfolioReorderItem] = Field(max_length=200)
 
     @model_validator(mode="after")
     def validate_not_empty(self) -> "PortfolioReorderRequest":

@@ -27,6 +27,16 @@ def redact_secrets(text: str) -> str:
     return _SECRET_PATTERN.sub(r"\1=[REDACTED]", text)
 
 
+# 이메일 링크 토큰은 경로에 실린다(`/rebalancing/plan-actions/{token}`). DB엔 해시만 있어 로그·Sentry의 원문이
+# 유일한 평문 사본이 된다 — 읽을 수 있으면 매도 leg 승인(실주문)까지 가능하다(plans/159 A1)
+_PATH_TOKEN_PATTERN = re.compile(r"(/plan-actions/)[^/?#]+")
+
+
+def redact_url_path(path: str) -> str:
+    """요청 경로·URL에서 링크 토큰 구간을 `{token}`으로 바꾼다."""
+    return _PATH_TOKEN_PATTERN.sub(r"\1{token}", path)
+
+
 SYNC_ERROR_MESSAGE_MAX_LENGTH = 200
 
 

@@ -24,9 +24,9 @@ from app.api.v1.router import router
 from app.core.cache_store import close_cache_store
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.logging import configure_logging, redact_secrets
+from app.core.logging import configure_logging, redact_secrets, redact_url_path
 from app.core.request_metrics import reset_request_metrics, start_request_metrics
-from app.core.sentry_options import SENTRY_DATA_COLLECTION
+from app.core.sentry_options import SENTRY_DATA_COLLECTION, scrub_event, scrub_span
 from app.exceptions import (
     AppError,
     ProviderApiError,
@@ -51,6 +51,8 @@ if settings.sentry_dsn:
         release=settings.sentry_release or None,
         traces_sample_rate=0.1,
         data_collection=SENTRY_DATA_COLLECTION,  # 항목별 수집 끄기 — core/sentry_options.py
+        before_send=scrub_event,  # 경로의 이메일 링크 토큰 — core/sentry_options.py
+        before_send_span=scrub_span,
     )
     logger.info(
         "sentry_initialized",
@@ -159,7 +161,7 @@ async def log_requests(request: Request, call_next):
     logger.info(
         "http_request",
         method=request.method,
-        path=request.url.path,
+        path=redact_url_path(request.url.path),
         status=response.status_code,
         duration_ms=duration_ms,
         db_queries=metrics.db_queries,

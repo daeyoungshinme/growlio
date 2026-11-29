@@ -48,6 +48,7 @@ async def search_stocks(
     request: Request,
     q: str = Query(..., min_length=1, max_length=100),
     limit: int = Query(8, ge=1, le=20),
+    _current_user: User = Depends(get_current_user),
 ):
     """종목명·티커 검색.
     한글 입력 → 네이버 금융, 영문/티커 → Yahoo Finance.
@@ -62,6 +63,7 @@ async def get_index_region(
     ticker: str = Query(..., min_length=1, max_length=20),
     market: str = Query(...),
     cache: CacheStore = Depends(get_cache_store),
+    _current_user: User = Depends(get_current_user),
 ):
     """종목이 추종하는 지수의 지역(DOMESTIC/OVERSEAS)을 조회한다.
 
@@ -91,7 +93,11 @@ async def get_index_region(
 
 @router.get("/exchange-rate")
 @limiter.limit("10/minute")
-async def get_exchange_rate(request: Request, cache: CacheStore = Depends(get_cache_store)):
+async def get_exchange_rate(
+    request: Request,
+    cache: CacheStore = Depends(get_cache_store),
+    _current_user: User = Depends(get_current_user),
+):
     """현재 USD/KRW 환율 조회 (캐시 → yfinance, ~15분 지연)."""
     cached = await cache.get(_USD_KRW_KEY)
     if cached:

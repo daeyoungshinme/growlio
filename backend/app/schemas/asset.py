@@ -306,4 +306,4 @@ class TossCredentialVerifyRequest(BaseModel):
 
 class BatchSetTargetPortfolioRequest(BaseModel):
     portfolio_id: UUID | None
-    account_ids: list[UUID]
+    account_ids: list[UUID] = Field(max_length=200)
