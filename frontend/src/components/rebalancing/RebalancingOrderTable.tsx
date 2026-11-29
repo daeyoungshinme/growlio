@@ -143,7 +143,7 @@ export function RebalancingOrderTable({
                       maxQty={currentQty}
                       extra={
                         <p className="text-xs text-gray-500 dark:text-gray-500 mt-0.5 text-right">
-                          현재 {currentQty.toLocaleString()}주 보유
+                          현재 {currentQty.toLocaleString("ko-KR")}주 보유
                         </p>
                       }
                       selected={selected}
@@ -257,7 +257,7 @@ export function RebalancingOrderTable({
                           item={item}
                           row={row}
                           isBuy={false}
-                          note={`현재 ${currentQty.toLocaleString()}주 보유`}
+                          note={`현재 ${currentQty.toLocaleString("ko-KR")}주 보유`}
                           selected={selected.has(row.key)}
                           {...priceProps}
                           dispatch={dispatch}

@@ -158,7 +158,7 @@ export default function TransactionTickerField({
               >
                 <span className="text-xs text-gray-700 dark:text-gray-300">{p.name}</span>
                 <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">
-                  {p.qty?.toLocaleString() ?? "—"}
+                  {p.qty?.toLocaleString("ko-KR") ?? "—"}
                 </span>
               </button>
             ))}
@@ -186,7 +186,7 @@ export default function TransactionTickerField({
                   >
                     <td className="py-1 text-gray-700 dark:text-gray-300">{p.name}</td>
                     <td className="py-1 text-right text-gray-500 dark:text-gray-400">
-                      {p.qty?.toLocaleString() ?? "—"}
+                      {p.qty?.toLocaleString("ko-KR") ?? "—"}
                     </td>
                   </tr>
                 ))}

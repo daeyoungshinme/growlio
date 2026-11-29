@@ -317,7 +317,7 @@ function PurchaseRow({
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
         <dt className="text-gray-500 dark:text-gray-400">매수</dt>
         <dd className="text-right text-gray-900 dark:text-gray-50">
-          {item.bought_qty.toLocaleString()}주 × {fmtKrwPrice(item.avg_buy_price_krw)}
+          {item.bought_qty.toLocaleString("ko-KR")}주 × {fmtKrwPrice(item.avg_buy_price_krw)}
           {item.price_estimated && " (추정)"}
         </dd>
         <dt className="text-gray-500 dark:text-gray-400">매수 금액</dt>
@@ -328,7 +328,7 @@ function PurchaseRow({
           <>
             <dt className="text-gray-500 dark:text-gray-400">현재 보유</dt>
             <dd className="text-right text-gray-900 dark:text-gray-50">
-              {item.held_qty.toLocaleString()}주
+              {item.held_qty.toLocaleString("ko-KR")}주
               {item.current_price_krw != null && ` × ${fmtKrwPrice(item.current_price_krw)}`}
             </dd>
           </>

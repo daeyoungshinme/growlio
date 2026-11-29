@@ -43,8 +43,9 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          # 태그 빌드는 main 조상 여부를 확인해야 해 전체 이력이 필요하다
-          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
+          # 태그 빌드는 main 조상 여부를 확인해야 해 전체 이력이 필요하다.
+          # `&& 0 || 1`은 0이 거짓이라 항상 1(얕은 클론)이 된다 — 문자열 '0'은 참이다(plans/159 D3)
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
 
       # 아무 커밋(PR 브랜치·로컬 실험)에 v* 태그를 달아도 서명된 release APK와 Release가 만들어졌다(plans/156 C2).
       # main에 머지된(=main CI를 거친) 커밋에만 release를 허용한다.

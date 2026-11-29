@@ -50,7 +50,7 @@ function ItemsTable({ items }: { items: RebalancingPlanItemOut[] }) {
                 </div>
                 <div className="text-xs text-gray-400">{item.ticker}</div>
               </td>
-              <td className="px-3 py-2 text-right">{item.quantity.toLocaleString()}주</td>
+              <td className="px-3 py-2 text-right">{item.quantity.toLocaleString("ko-KR")}주</td>
               <td className="hidden sm:table-cell px-3 py-2 text-center text-xs text-gray-500">
                 {item.order_type === "LIMIT" ? "지정가" : "시장가"}
               </td>

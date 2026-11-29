@@ -39,8 +39,8 @@ export interface TaxRecommendation {
 
 function sellLabel(pos: OverseasPositionDetail, shares: number): string {
   return shares >= pos.qty
-    ? `전량(${pos.qty.toLocaleString()}주) 매도`
-    : `${shares.toLocaleString()}주 매도`;
+    ? `전량(${pos.qty.toLocaleString("ko-KR")}주) 매도`
+    : `${shares.toLocaleString("ko-KR")}주 매도`;
 }
 
 /**
@@ -51,7 +51,7 @@ function sellLabel(pos: OverseasPositionDetail, shares: number): string {
  * 예전엔 미실현 손실 전체를 예산에 더하고 손실 매도는 빼고 보여줘서, 공제를 거의 다 쓴 해에도 큰 수익 실현을
  * "세금 없이"로 추천했다(따라 하면 과세).
  */
-export function buildTaxRecommendations(
+function buildTaxRecommendations(
   profitPositions: OverseasPositionDetail[],
   lossPositions: OverseasPositionDetail[],
   remainingDeduction: number,

@@ -37,8 +37,8 @@ export function describeDcaAutoBuy(alert: RebalancingAlert | null | undefined): 
 
 function formatManwon(krw: number): string {
   return krw % 10_000 === 0
-    ? `${(krw / 10_000).toLocaleString()}만원`
-    : `${krw.toLocaleString()}원`;
+    ? `${(krw / 10_000).toLocaleString("ko-KR")}만원`
+    : `${krw.toLocaleString("ko-KR")}원`;
 }
 
 export interface DcaSplitRow {

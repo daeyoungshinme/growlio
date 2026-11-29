@@ -15,9 +15,9 @@ function roundMan(n: number): number {
 export function fmtKrw(n: number): string {
   // 억 경계는 만 단위로 반올림한 값으로 판정 — 99,995,000이 "10,000만원"으로 보이지 않게(plans/116 C6)
   if (Math.abs(roundMan(n)) >= 1e4) return `${(n / 1e8).toFixed(2)}억원`;
-  if (Math.abs(n) >= 1e4) return `${roundMan(n).toLocaleString()}만원`;
+  if (Math.abs(n) >= 1e4) return `${roundMan(n).toLocaleString("ko-KR")}만원`;
   // 원 단위 절사는 0 방향 — floor면 음수가 커져 -0.3이 "-1원"이 된다
-  return `${(Math.trunc(n) || 0).toLocaleString()}원`;
+  return `${(Math.trunc(n) || 0).toLocaleString("ko-KR")}원`;
 }
 
 /** 금액을 모를 때(환율 미로딩 등) "—" — 그 외엔 fmtKrw */
@@ -30,7 +30,7 @@ export function fmtKrwOrDash(n: number | null | undefined): string {
  * 예: 20_000 → "20,000원", 150_000 → "150,000원"
  */
 export function fmtKrwPrice(n: number): string {
-  return `${(Math.trunc(n) || 0).toLocaleString()}원`;
+  return `${(Math.trunc(n) || 0).toLocaleString("ko-KR")}원`;
 }
 
 /**
@@ -66,8 +66,8 @@ export function fmtNativePrice(price: number, market: string): string {
  */
 export function fmtKrwShort(n: number): string {
   if (Math.abs(roundMan(n)) >= 1e4) return `${(n / 1e8).toFixed(1)}억`;
-  if (Math.abs(n) >= 1e4) return `${roundMan(n).toLocaleString()}만`;
-  return `${(Math.trunc(n) || 0).toLocaleString()}`;
+  if (Math.abs(n) >= 1e4) return `${roundMan(n).toLocaleString("ko-KR")}만`;
+  return `${(Math.trunc(n) || 0).toLocaleString("ko-KR")}`;
 }
 
 /**
@@ -75,7 +75,7 @@ export function fmtKrwShort(n: number): string {
  * 예: 5_000_000 → "5,000,000원 (500만원)", 3_000 → "3,000원"
  */
 export function fmtKrwPreview(n: number): string {
-  const exact = `${Math.floor(n).toLocaleString()}원`;
+  const exact = `${Math.floor(n).toLocaleString("ko-KR")}원`;
   if (Math.abs(n) < 1e4) return exact;
   return `${exact} (${fmtKrw(n)})`;
 }
@@ -116,7 +116,7 @@ export function formatUsdAsKrw(
 ): string | null {
   const krw = convertUsdToKrw(usd, rate);
   if (!krw) return null;
-  return `≈ ₩${krw.toLocaleString()}`;
+  return `≈ ₩${krw.toLocaleString("ko-KR")}`;
 }
 
 /**

@@ -42,7 +42,7 @@ export function buildScenarioCurve(
 }
 
 /** 시나리오 비교 폭 — 목표 수익률 ±3%p(보수 4·중립 7·공격 10% 프리셋과 같은 간격) */
-export const SCENARIO_SPREAD_PCT = 3;
+const SCENARIO_SPREAD_PCT = 3;
 /** 목표 도달 탐색 상한(50년) — 백엔드 `dca_service`의 600개월과 같다 */
 const MAX_GOAL_MONTHS = 600;
 

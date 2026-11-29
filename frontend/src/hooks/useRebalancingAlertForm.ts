@@ -196,7 +196,9 @@ export function useRebalancingAlertFormState({
         throw new Error("세금영향 게이트를 켰다면 추정 양도세 상한을 입력해야 합니다");
       }
       if (isDcaPreset && dcaAmountKrw !== null && dcaAmountKrw < DCA_AMOUNT_MIN_KRW) {
-        throw new Error(`적립 금액은 ${DCA_AMOUNT_MIN_KRW.toLocaleString()}원 이상이어야 합니다`);
+        throw new Error(
+          `적립 금액은 ${DCA_AMOUNT_MIN_KRW.toLocaleString("ko-KR")}원 이상이어야 합니다`,
+        );
       }
 
       const body = {

@@ -58,7 +58,7 @@ export function DcaAmountField({ form, portfolioId, autoExecutionAccounts }: Pro
       </div>
       {tooSmall && (
         <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-          {DCA_AMOUNT_MIN_KRW.toLocaleString()}원 이상 입력해주세요.
+          {DCA_AMOUNT_MIN_KRW.toLocaleString("ko-KR")}원 이상 입력해주세요.
         </p>
       )}
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
@@ -88,10 +88,10 @@ export function DcaAmountField({ form, portfolioId, autoExecutionAccounts }: Pro
             <li key={r.ticker} className="flex items-center justify-between gap-2 px-3 py-1.5">
               <span className="truncate text-gray-700 dark:text-gray-300">{r.name}</span>
               <span className="shrink-0 tabular-nums text-gray-900 dark:text-gray-100">
-                {r.amountKrw.toLocaleString()}원
+                {r.amountKrw.toLocaleString("ko-KR")}원
                 {r.usd !== null && (
                   <span className="ml-1 text-gray-400 dark:text-gray-500">
-                    (≈ ${r.usd.toLocaleString()})
+                    (≈ ${r.usd.toLocaleString("ko-KR")})
                   </span>
                 )}
               </span>

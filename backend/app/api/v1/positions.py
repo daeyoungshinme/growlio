@@ -242,6 +242,7 @@ async def sync_position_prices(
         )
         await sync_snapshot_positions(db, snapshot_id=snap.id, account_id=account.id, positions=list(pos_objs))
         await db.commit()
-        await invalidate_asset_account_caches(cache, account.user_id)
+        # 현재가만 바뀌었다 — 기본값은 MVO 추천·팩터·프론티어·리스크·KIS 실현손익까지 지운다(plans/159 D2)
+        await invalidate_asset_account_caches(cache, account.user_id, positions_changed=False, holdings_changed=False)
 
         return _enrich_positions(updated_dicts)

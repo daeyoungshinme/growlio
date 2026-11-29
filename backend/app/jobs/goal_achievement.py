@@ -9,7 +9,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import AsyncSessionLocal
+from app.core.database import AsyncSessionLocal, release_read_connection
 from app.core.job_runner import run_per_user
 from app.jobs._job_helpers import run_alert_job
 from app.models.alert import AlertHistory
@@ -151,6 +151,9 @@ async def _notify_goal(
     current = (
         float(summary.get("investable_assets_krw") or 0) if spec.current_from_investable_assets else goal * pct / 100
     )
+    # 메일 HTTP 응답을 기다리는 동안 커넥션을 쥐지 않는다 — 18:45는 18:00 동기화·18:30·18:40 잡과
+    # 풀(5+2)을 나눈다(plans/159 D1)
+    await release_read_connection(db)
     sent = await send_goal_achievement_email(
         to_email=to_email,
         goal_type=spec.goal_type,

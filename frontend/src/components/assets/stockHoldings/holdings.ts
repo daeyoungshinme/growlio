@@ -22,6 +22,6 @@ export function annualDividendLabel(divData: DividendYield, qty: number): string
   if (divData.dps <= 0) return null;
   const total = divData.dps * qty;
   return DOMESTIC_MARKETS.includes(divData.market.toUpperCase())
-    ? `${Math.round(total).toLocaleString()}원`
+    ? `${Math.round(total).toLocaleString("ko-KR")}원`
     : fmtUsd(total);
 }

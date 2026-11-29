@@ -52,7 +52,7 @@ function ReadonlyMobileCard({ row }: { row: Position }) {
         <div>
           <p className="text-xs text-gray-400 dark:text-gray-500">수량</p>
           <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mt-0.5">
-            {row.qty.toLocaleString()}주
+            {row.qty.toLocaleString("ko-KR")}주
           </p>
         </div>
         <div>
@@ -90,7 +90,7 @@ function ReadonlyDesktopRow({ row }: { row: Position }) {
       </td>
       <td className="py-3 pr-3 text-right">
         <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
-          {row.qty.toLocaleString()}
+          {row.qty.toLocaleString("ko-KR")}
         </span>
       </td>
       <td className="py-3 pr-3 text-right">
