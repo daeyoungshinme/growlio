@@ -40,6 +40,7 @@ import { rebalancingUrl } from "@/utils/rebalancingUrl";
 import { FX_PLAN_DEFAULT_MONTHS, fxPlanQuery, settingsQuery } from "@/api/queryOptions";
 import { INVEST_PLAN_TABS, type InvestPlanTab } from "@/constants/tabs";
 import { legacyInvestPlanTab } from "@/utils/legacyTabRedirect";
+import { trackUsage } from "@/utils/usageTracking";
 
 // 절세는 자산 › 투자현황 › 세금에서 이동(plans/50 M1) — 목표·배당·절세 "계획"을 한 탭에 모은다
 const TABS = INVEST_PLAN_TABS;
@@ -129,6 +130,11 @@ export default function InvestPlanPage() {
     false,
     "growlio:invest:savingsSimulatorOpen",
   );
+  // 열림 상태가 저장돼 마운트마다 세면 방문마다 사용으로 잡힌다 — 펼칠 때만 센다(plans/159 C1)
+  const handleSimulatorToggle = () => {
+    if (!isSimulatorOpen) trackUsage("tool:절약 복리 시뮬레이터");
+    toggleSimulatorOpen();
+  };
   // 낙폭 추매 안내 — 여윳돈을 쓰는 보조 도구라 기본 접힘(plans/147)
   const dipBuy = useAnchoredCollapsible(
     DIP_BUY_ANCHOR,
@@ -324,7 +330,7 @@ export default function InvestPlanPage() {
               iconColorClassName="text-emerald-600 dark:text-emerald-400"
               title="절약 복리 시뮬레이터"
               isOpen={isSimulatorOpen}
-              onToggle={toggleSimulatorOpen}
+              onToggle={handleSimulatorToggle}
               collapsedHint="매달 아낀 돈·목돈이 복리로 얼마나 커지는지 계산"
             >
               <ErrorBoundary variant="section">

@@ -164,3 +164,58 @@ def test_automation_health_endpoint(override_settings):
     finally:
         app.dependency_overrides.pop(get_current_user, None)
         app.dependency_overrides.pop(get_db, None)
+
+
+# ── 놓친 AUTO 실행 (plans/159 C5) ───────────────────────────────────────────────
+
+_C5_NOW = datetime(2026, 11, 26, 0, 0, tzinfo=UTC)  # 11/26 09:00 KST
+_C5_WINDOW = _C5_NOW - timedelta(days=7)
+
+
+def _alert(execution_time="10:00", trigger="BOTH", schedule="DAILY", day_of_month=None):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        auto_execution_time=execution_time,
+        trigger_condition=trigger,
+        schedule_type=schedule,
+        schedule_day_of_month=day_of_month,
+        schedule_day_of_week=None,
+    )
+
+
+def _utc(day, hour, minute=0):
+    return datetime(2026, 11, day, hour, minute, tzinfo=UTC)
+
+
+def test_missed_when_outage_covers_execution_time():
+    # 11/24(화) 10:00 KST = 01:00Z가 중단 안
+    outages = [svc.Outage(_utc(24, 0, 30), _utc(24, 1, 30))]
+    days = svc.missed_auto_run_days(_alert(), {"KR"}, outages, _C5_NOW, _C5_WINDOW)
+    assert [d.isoformat() for d in days] == ["2026-11-24"]
+
+
+def test_not_missed_when_outage_avoids_execution_time():
+    outages = [svc.Outage(_utc(24, 3), _utc(24, 4))]  # 12~13시 KST
+    assert svc.missed_auto_run_days(_alert(), {"KR"}, outages, _C5_NOW, _C5_WINDOW) == []
+
+
+def test_timeless_alert_missed_only_when_whole_session_slept():
+    whole = [svc.Outage(_utc(23, 23, 50), _utc(24, 6, 40))]  # 08:50~15:40 KST
+    assert svc.missed_auto_run_days(_alert(None), {"KR"}, whole, _C5_NOW, _C5_WINDOW)
+    # 10:00 KST에 깨면 10:05 tick이 평가한다 — 빠지지 않는다
+    morning = [svc.Outage(_utc(24, 0, 0), _utc(24, 1, 0))]
+    assert svc.missed_auto_run_days(_alert(None), {"KR"}, morning, _C5_NOW, _C5_WINDOW) == []
+
+
+def test_non_schedule_day_is_not_missed():
+    # 매월 20일 SCHEDULE_ONLY — 11/24 중단은 실행일이 아니다
+    outages = [svc.Outage(_utc(24, 0, 30), _utc(24, 1, 30))]
+    alert = _alert(trigger="SCHEDULE_ONLY", schedule="MONTHLY", day_of_month=20)
+    assert svc.missed_auto_run_days(alert, {"KR"}, outages, _C5_NOW, _C5_WINDOW) == []
+
+
+def test_today_not_counted_until_execution_window_passes():
+    # 지금 11/26 09:00 KST — 오늘 10:00 실행은 아직이다
+    outages = [svc.Outage(_utc(25, 20), _C5_NOW)]
+    assert svc.missed_auto_run_days(_alert(), {"KR"}, outages, _C5_NOW, _C5_WINDOW) == []

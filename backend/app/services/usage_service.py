@@ -12,12 +12,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.usage import UsageDaily
 from app.utils.kst import today_kst
 
+# 사용자·하루당 화면 키 수 상한 — 실제 화면·도구는 수십 개다. 넘는 새 키는 버리고 이미 있는 키는 계속 센다(plans/159 C4)
+MAX_SCREENS_PER_DAY = 200
+
 
 async def record_usage(db: AsyncSession, user_id: uuid.UUID, counts: dict[str, int], day: date | None = None) -> None:
     """화면별 횟수를 그날 행에 더한다. 같은 키를 동시에 올려도 행 잠금 순서가 같도록 키 순으로 넣는다."""
     if not counts:
         return
     day = day or today_kst()
+    existing = set(
+        (
+            await db.execute(select(UsageDaily.screen).where(UsageDaily.user_id == user_id, UsageDaily.day == day))
+        ).scalars()
+    )
+    room = MAX_SCREENS_PER_DAY - len(existing)
+    kept: dict[str, int] = {}
+    for screen in sorted(counts):
+        if screen in existing:
+            kept[screen] = counts[screen]
+        elif room > 0:
+            kept[screen] = counts[screen]
+            room -= 1
+    counts = kept
+    if not counts:
+        return
     rows = [{"user_id": user_id, "day": day, "screen": screen, "count": n} for screen, n in sorted(counts.items())]
     stmt = insert(UsageDaily).values(rows)
     stmt = stmt.on_conflict_do_update(

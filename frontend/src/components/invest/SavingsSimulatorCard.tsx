@@ -29,7 +29,6 @@ import {
 import { INPUT_SM } from "@/constants/inputStyles";
 import { TOUCH_TARGET_COMPACT_MOBILE_ONLY } from "@/constants/uiSizes";
 import Tabs from "@/components/common/Tabs";
-import { useTrackToolUsage } from "@/hooks/useUsageTracking";
 
 const CHART_YEARS = Array.from({ length: 31 }, (_, i) => i); // 0~30년
 const STAT_YEARS = [10, 20, 30] as const;
@@ -42,7 +41,6 @@ interface Props {
 }
 
 export default function SavingsSimulatorCard({ goalReturnPct }: Props) {
-  useTrackToolUsage("절약 복리 시뮬레이터");
   const isDark = useThemeStore((s) => s.isDark);
   const [mode, setMode] = useState<SavingsMode>("적립식");
   const [monthlyAmountInput, setMonthlyAmountInput] = useState(

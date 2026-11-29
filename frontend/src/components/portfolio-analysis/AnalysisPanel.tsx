@@ -21,8 +21,9 @@ const BacktestTab = lazy(() => import("@/components/rebalancing/BacktestTab"));
 
 type AnalysisView = "rebalancing" | "strategy" | "backtest";
 
+const REBALANCING_VIEW_LABEL = "리밸런싱 분석";
 const VIEW_OPTIONS: { value: AnalysisView; label: string }[] = [
-  { value: "rebalancing", label: "리밸런싱 분석" },
+  { value: "rebalancing", label: REBALANCING_VIEW_LABEL },
   { value: "strategy", label: "효율 분석" },
   { value: "backtest", label: "백테스트" },
 ];
@@ -105,16 +106,23 @@ export function AnalysisPanel({
     return () => clearTimeout(timer);
   }, [portfolioId, analysis, scrollToResult]);
 
+  // 보기 사용 횟수(plans/159 C2): 기본 보기(리밸런싱 분석)는 고르지 않아도 보이므로 직접 분석을 돌렸을 때,
+  // 다른 보기는 그 보기로 바꿨을 때 센다. 이미 보고 있는 보기를 다시 눌러도 세지 않는다
+  const trackView = (value: AnalysisView) => {
+    const label = VIEW_OPTIONS.find((o) => o.value === value)?.label;
+    if (label) trackUsage(`tool:${label}`);
+  };
   const handleRebalancingAnalysis = useCallback(() => {
+    trackUsage(`tool:${REBALANCING_VIEW_LABEL}`);
     void triggerRebalancingAnalysis(portfolioId);
   }, [portfolioId, triggerRebalancingAnalysis]);
   const handleLiveAnalysis = useCallback(() => {
+    trackUsage(`tool:${REBALANCING_VIEW_LABEL}`);
     void triggerRebalancingAnalysis(portfolioId, { live: true });
   }, [portfolioId, triggerRebalancingAnalysis]);
 
   const handleViewChange = (next: AnalysisView) => {
-    const label = VIEW_OPTIONS.find((o) => o.value === next)?.label;
-    if (label) trackUsage(`tool:${label}`);
+    if (next !== view) trackView(next);
     if (next === "backtest") {
       setBacktestFor(portfolioId);
       return;

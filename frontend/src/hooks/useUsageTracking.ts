@@ -9,15 +9,15 @@ const FLUSH_INTERVAL_MS = 5 * 60_000;
  * 같은 화면 안에서 URL만 바뀐 경우(포트폴리오 선택 등)는 다시 세지 않는다.
  */
 export function useUsageTracking(): void {
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const lastKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const key = screenKeyFromLocation(pathname, search);
+    const key = screenKeyFromLocation(pathname, search, hash);
     if (!key || key === lastKeyRef.current) return;
     lastKeyRef.current = key;
     trackUsage(key);
-  }, [pathname, search]);
+  }, [pathname, search, hash]);
 
   useEffect(() => {
     const onVisibility = () => {
@@ -31,11 +31,4 @@ export function useUsageTracking(): void {
       void flushUsage();
     };
   }, []);
-}
-
-/** 도구가 열렸을 때(또는 `enabled`가 참이 될 때) 한 번 센다 — 보조 도구 사용 빈도 판단용 */
-export function useTrackToolUsage(name: string, enabled = true): void {
-  useEffect(() => {
-    if (enabled) trackUsage(`tool:${name}`);
-  }, [name, enabled]);
 }
