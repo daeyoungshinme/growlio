@@ -175,6 +175,7 @@ class TestSearchYahooUnit:
         assert result[0]["index_region"] == "OVERSEAS"
 
 
+@pytest.mark.usefixtures("auth_app")
 class TestStockSearch:
     def test_search_returns_200(self, override_settings):
         from app.main import app
@@ -222,6 +223,7 @@ class TestStockSearch:
             assert isinstance(resp.json(), list)
 
 
+@pytest.mark.usefixtures("auth_app")
 class TestIndexRegion:
     def test_overseas_market_returns_immediately_without_network_call(self, override_settings):
         """해외거래소 상장은 시장구분만으로 자명하므로 네이버 조회 함수를 호출하지 않는다."""
@@ -290,6 +292,7 @@ class TestIndexRegion:
         mock_fetch.assert_not_called()
 
 
+@pytest.mark.usefixtures("auth_app")
 class TestExchangeRate:
     def test_returns_200_with_cached_rate(self, override_settings):
         """Cache 캐시에서 환율 반환."""
@@ -656,3 +659,24 @@ class TestPriceViaKisMarketCase:
         assert price == 70000.0
         dom.assert_awaited_once()
         ovs.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/stocks/search?q=samsung",
+        "/api/v1/stocks/index-region?ticker=069500&market=KOSPI",
+        "/api/v1/stocks/exchange-rate",
+    ],
+)
+def test_lookup_routes_require_auth(path, override_settings):
+    # 인증 없이 기본 키(검증 안 한 JWT sub)를 쓰면 위조 토큰으로 한도를 우회해 외부 시세 호출을 소진시킨다(plans/159 A3)
+    from app.main import app
+
+    with (
+        patch("app.api.v1.stocks.search_stocks_by_query", new_callable=AsyncMock) as search,
+        TestClient(app, raise_server_exceptions=False) as client,
+    ):
+        resp = client.get(path, headers={"Authorization": "Bearer forged.token.value"})
+    assert resp.status_code == 401
+    search.assert_not_awaited()

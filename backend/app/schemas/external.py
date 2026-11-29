@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.enums import AssetType, TransactionType
-from app.schemas._validators import PositiveAmount
+from app.schemas._validators import NotFutureDate, PositiveAmount
 
 
 class ExternalAccountBalance(BaseModel):
@@ -68,7 +68,7 @@ class ExternalTransactionCreate(BaseModel):
     transaction_type: TransactionType
     # 내부 TransactionCreate와 같은 규칙 — 음수 DEPOSIT이 MANUAL 계좌 예수금을 깎거나 Numeric 오버플로로 500이 나지 않게
     amount: PositiveAmount
-    transaction_date: date
+    transaction_date: NotFutureDate
     notes: str | None = Field(default=None, max_length=1000)
     # 멱등 키 — 같은 사용자가 같은 키로 다시 보내면 새로 기록하지 않는다(nestlio: "nestlio:{거래id}:{동작}").
     external_ref: str | None = Field(default=None, min_length=1, max_length=100)

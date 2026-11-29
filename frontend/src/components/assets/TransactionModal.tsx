@@ -10,7 +10,7 @@ import {
   Transaction,
   updateTransaction,
 } from "@/api/transactions";
-import { fmtKrwPreview, formatUsdAsKrw } from "@/utils/format";
+import { fmtKrwPreview, formatUsdAsKrw, localToday } from "@/utils/format";
 import { invalidateTransactionData } from "@/utils/queryInvalidation";
 import { toast } from "@/utils/toast";
 import { extractErrorMessage } from "@/utils/error";
@@ -280,6 +280,7 @@ export default function TransactionModal({
                 id="tx-date"
                 type="date"
                 className={`mt-1 w-full ${INPUT_SM}`}
+                max={localToday()}
                 value={form.transaction_date}
                 onChange={(e) => set("transaction_date", e.target.value)}
               />

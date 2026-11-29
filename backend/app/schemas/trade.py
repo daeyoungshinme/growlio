@@ -3,18 +3,10 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from app.enums import TradeSide
-from app.schemas._validators import NonNegativeAmount, PositiveAmount
-from app.utils.kst import today_kst
-
-
-def _not_future(v: date | None) -> date | None:
-    # 미래 날짜 기록은 기간별 매수(오늘까지만 집계)에 영영 잡히지 않으므로 입력 단계에서 막는다
-    if v is not None and v > today_kst():
-        raise ValueError("미래 날짜는 기록할 수 없습니다")
-    return v
+from app.schemas._validators import NonNegativeAmount, NotFutureDate, PositiveAmount
 
 
 class TradeCreate(BaseModel):
@@ -26,14 +18,8 @@ class TradeCreate(BaseModel):
     qty: float = Field(gt=0, le=1_000_000_000)
     price_krw: PositiveAmount
     fee: NonNegativeAmount | None = None
-    trade_date: date
+    trade_date: NotFutureDate
     notes: str | None = Field(default=None, max_length=500)
-
-    @field_validator("trade_date")
-    @classmethod
-    def trade_date_not_future(cls, v: date) -> date:
-        _not_future(v)
-        return v
 
 
 # 수정 시 명시적 null로 비울 수 있는 선택 필드 — 나머지(side·qty·price_krw·trade_date)의 null은 "변경 없음"
@@ -45,13 +31,8 @@ class TradeUpdate(BaseModel):
     qty: float | None = Field(default=None, gt=0, le=1_000_000_000)
     price_krw: PositiveAmount | None = None
     fee: NonNegativeAmount | None = None
-    trade_date: date | None = None
+    trade_date: NotFutureDate | None = None
     notes: str | None = Field(default=None, max_length=500)
-
-    @field_validator("trade_date")
-    @classmethod
-    def trade_date_not_future(cls, v: date | None) -> date | None:
-        return _not_future(v)
 
 
 class TradeResponse(BaseModel):

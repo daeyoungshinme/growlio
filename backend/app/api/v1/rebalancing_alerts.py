@@ -234,8 +234,13 @@ async def upsert_rebalancing_alert(
     return _build_response(alert)
 
 
+# 테스트는 실제 메일을 검증 안 된 notification_email로 보낸다. 분당 한도만으론 두 라우트 합쳐 하루 8천 통이 가능해
+# /settings/test-email과 같은 시간·일 상한을 두 라우트가 한 버킷으로 나눠 쓴다(plans/159 A2)
+ALERT_TEST_EMAIL_LIMIT = "3/minute;10/hour;20/day"
+
+
 @router.post("/rebalancing/{portfolio_id}/test", response_model=TestAlertResponse)
-@limiter.limit("3/minute")
+@limiter.shared_limit(ALERT_TEST_EMAIL_LIMIT, scope="rebalancing_alert_test")
 async def trigger_rebalancing_alert_test(
     request: Request,
     portfolio_id: uuid.UUID,
@@ -386,7 +391,7 @@ async def delete_account_rebalancing_alert(
 
 
 @router.post("/rebalancing/{portfolio_id}/accounts/{account_id}/test", response_model=TestAlertResponse)
-@limiter.limit("3/minute")
+@limiter.shared_limit(ALERT_TEST_EMAIL_LIMIT, scope="rebalancing_alert_test")
 async def trigger_account_rebalancing_alert_test(
     request: Request,
     portfolio_id: uuid.UUID,

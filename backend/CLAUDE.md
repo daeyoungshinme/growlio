@@ -91,7 +91,7 @@ rebalancing_execution.py 주문 실행·이력 + 미체결 취소(POST /history/
 rebalancing_plan.py      대기 플랜 조회/취소/승인 + 환전 대기 재매수(retry-fx) (인증 필요)
 rebalancing_plan_public.py 이메일 링크 토큰 액션 — **인증 없음, Depends(get_current_user) 사용 금지**
 settings.py              DART 키 + 목표/알림 설정 + GET /automation-health(서버 자동 점검 중단 구간, 전역 값) (브로커 자격증명은 assets.py 소관)
-stocks.py                종목 검색 + /stocks/{index-region,exchange-rate,exchange-rate/on,price,prices-batch} — `exchange-rate/on?date=`은 지난 날짜 종가(수기 해외 매매 환산, 오늘·미래는 400)
+stocks.py                종목 검색 + /stocks/{index-region,exchange-rate,exchange-rate/on,price,prices-batch} — **전부 인증 필요**(기본 한도 키가 검증 안 한 JWT sub라 비인증이면 위조 토큰으로 우회). `exchange-rate/on?date=`은 지난 날짜 종가(수기 해외 매매 환산, 오늘·미래는 400)
 tax.py                   /tax/{summary,overseas-positions,overseas-realized,isa-status,pension-contribution,action-plan}
 transactions.py          입출금/배당 CRUD
 trades.py                수기 매매 CRUD + GET /trades/period-summary (기본 KST 이번 달, 미래 기간 400)
@@ -222,12 +222,12 @@ _alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토�
 ### 그 외 패키지
 
 ```
-schemas/        Pydantic(라우터 인라인 스키마 금지 — 알림은 schemas/alert.py). rebalancing/ 패키지는 __init__.py 재노출(from app.schemas.rebalancing import X 유지). service_dtypes.py는 서비스 내부 TypedDict, _validators.py는 공용 금액 검증(NaN·Infinity 거부)
+schemas/        Pydantic(라우터 인라인 스키마 금지 — 알림은 schemas/alert.py). rebalancing/ 패키지는 __init__.py 재노출(from app.schemas.rebalancing import X 유지). service_dtypes.py는 서비스 내부 TypedDict, _validators.py는 공용 금액 검증(NaN·Infinity 거부)·KST 미래 날짜 거부(`NotFutureDate`)
 core/
   config.py     Settings(pydantic-settings)
   database.py   async engine/session. `release_read_connection(db)` — 외부 I/O 직전에 읽기 트랜잭션을 끝내 커넥션 반납(풀 5+2 고갈 방지). 읽기 경로에서만
   request_metrics.py 요청 단위 DB 쿼리 수·시간(ContextVar). 잡에선 no-op
-  sentry_options.py `data_collection` — 쿼리스트링은 끈다(KIS `CANO` 계좌번호가 기본 denylist에 안 걸림)
+  sentry_options.py `data_collection` — 쿼리스트링은 끈다(KIS `CANO` 계좌번호가 기본 denylist에 안 걸림). 경로의 이메일 링크 토큰은 `scrub_event`(before_send)·`scrub_span`(before_send_span — 3.0은 트랜잭션 대신 span) + 요청 로그 `redact_url_path`. 3.0엔 `before_send_transaction`이 없다
   timing.py     `StepTimer` — 단계 계측은 이것만. 로그 요약은 `scripts/summarize_timing_logs.py`
   job_runner.py report_job_failure · report_handled_failure(스택 없는 capture — 자격증명 지역변수 보호) · run_per_user. **`except`+`logger.error`만으로는 Sentry에 안 간다**(structlog는 stdlib logging 미경유)
   logging.py    structlog 시크릿 redact. **응답·DB·알림에 예외 사유는 str(e) 대신 public_error_message(e)**(계좌번호 유출 방지). 마스킹은 utils/masking.py

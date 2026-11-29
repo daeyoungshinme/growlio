@@ -4,14 +4,14 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.enums import TransactionType
-from app.schemas._validators import NonNegativeAmount, PositiveAmount
+from app.schemas._validators import NonNegativeAmount, NotFutureDate, PositiveAmount
 
 
 class TransactionCreate(BaseModel):
     account_id: UUID | None = None
     transaction_type: TransactionType
     amount: PositiveAmount
-    transaction_date: date
+    transaction_date: NotFutureDate
     ticker: str | None = Field(default=None, max_length=50)
     notes: str | None = Field(default=None, max_length=2000)
     fee: NonNegativeAmount | None = None
@@ -20,7 +20,7 @@ class TransactionCreate(BaseModel):
 class TransactionUpdate(BaseModel):
     transaction_type: TransactionType | None = None
     amount: PositiveAmount | None = None
-    transaction_date: date | None = None
+    transaction_date: NotFutureDate | None = None
     ticker: str | None = Field(default=None, max_length=50)
     notes: str | None = Field(default=None, max_length=2000)
     fee: NonNegativeAmount | None = None

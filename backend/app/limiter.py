@@ -59,7 +59,8 @@ def ip_rate_limit_key(request: Request) -> str:
 
     첫 hop은 origin 직접 호출 시 위조 가능하므로 단독으로 쓰지 말고 `peer_rate_limit_key` 상한을 겹쳐
     건다. 종목 검색·환율처럼 로그인 사용자가 주로 부르는 저가치 조회 라우트는 공용 IP(통신사 CGNAT·사무실)
-    버킷을 나눠 쓰지 않도록 기본 `rate_limit_key`를 쓴다.
+    버킷을 나눠 쓰지 않도록 기본 `rate_limit_key`를 쓰고, 대신 **인증을 요구한다** — 인증 없이 기본 키를 쓰면
+    위조 토큰의 `sub`를 바꿔 가며 한도를 우회해 외부 시세 API를 소진시킬 수 있다(plans/159 A3).
 
     남은 한계: 데코레이터 없는 인증 라우트의 기본 한도(120/min)는 SlowAPIMiddleware가 인증 전에 키를
     계산하므로, 피해자의 사용자 UUID를 아는 사람이 위조 토큰으로 그 버킷을 소진시킬 수 있다. UUID는

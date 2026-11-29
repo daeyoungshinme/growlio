@@ -37,18 +37,26 @@ async def validate_owned_account_ids(
     db: AsyncSession,
     user_id: uuid.UUID,
     account_ids: list[uuid.UUID] | None,
+    *,
+    already_linked: Collection[uuid.UUID] = (),
 ) -> None:
-    """account_ids가 모두 user_id 소유인지 확인한다. 아니면 400."""
+    """account_ids가 모두 user_id 소유의 활성 계좌인지 확인한다. 아니면 400.
+
+    삭제(비활성) 계좌는 새로 연결하지 못한다 — 연결되면 `_claim_target`이 목표 포트폴리오를 써 넣고 범위에
+    남는다(plans/159 A5). 계좌 삭제는 소프트 삭제라 기존 연결이 남아 있어 편집기가 그 id를 다시 보낸다 —
+    이미 연결된 계좌(`already_linked`)는 저장을 막지 않는다(빼면 범위가 "전체 계좌"로 넓어질 수 있다).
+    """
     if not account_ids:
         return
     result = await db.execute(
-        select(AssetAccount.id).where(
+        select(AssetAccount.id, AssetAccount.is_active).where(
             AssetAccount.id.in_(account_ids),
             AssetAccount.user_id == user_id,
         )
     )
-    owned = {row[0] for row in result.all()}
-    invalid = [str(aid) for aid in account_ids if aid not in owned]
+    keep = set(already_linked)
+    usable = {aid for aid, active in result.all() if active or aid in keep}
+    invalid = [str(aid) for aid in account_ids if aid not in usable]
     if invalid:
         raise BadRequestError(f"유효하지 않은 계좌 ID: {', '.join(invalid)}")
 
@@ -129,7 +137,11 @@ async def _claim_target(db: AsyncSession, portfolio_id: uuid.UUID, account_ids: 
         return
     await db.execute(
         update(AssetAccount)
-        .where(AssetAccount.id.in_(list(account_ids)), AssetAccount.target_portfolio_id.is_(None))
+        .where(
+            AssetAccount.id.in_(list(account_ids)),
+            AssetAccount.target_portfolio_id.is_(None),
+            AssetAccount.is_active == True,
+        )
         .values(target_portfolio_id=portfolio_id)
     )
 
@@ -201,7 +213,8 @@ async def update_portfolio(
         raise NotFoundError(PORTFOLIO_NOT_FOUND)
 
     if body.account_ids is not None:
-        await validate_owned_account_ids(db, user_id, body.account_ids)
+        linked = {pa.account_id for pa in portfolio.linked_accounts}
+        await validate_owned_account_ids(db, user_id, body.account_ids, already_linked=linked)
     if body.name is not None:
         portfolio.name = body.name
     if body.base_type is not None:
