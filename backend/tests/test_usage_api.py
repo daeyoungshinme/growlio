@@ -53,6 +53,8 @@ def test_report_merges_duplicate_screens(client):
     [
         {"screen": "x" * 61, "count": 1},  # 너무 긴 키
         {"screen": "<script>", "count": 1},  # 허용 안 된 문자
+        {"screen": "random-key-42", "count": 1},  # 정해진 접두사 밖(plans/159 C4)
+        {"screen": "tool:" + "x" * 56, "count": 1},
         {"screen": "home", "count": 0},
         {"screen": "home", "count": 1001},
     ],
@@ -96,3 +98,37 @@ async def test_record_usage_skips_empty():
     db = AsyncMock()
     await record_usage(db, make_user().id, {})
     db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_record_usage_caps_new_screens_per_day():
+    """plans/159 C4 — 하루 키 수 상한을 넘는 새 키는 버리고, 이미 있는 키는 계속 센다."""
+    from unittest.mock import MagicMock
+
+    from app.services import usage_service
+
+    existing = [f"tool:t{i}" for i in range(usage_service.MAX_SCREENS_PER_DAY)]
+    db = AsyncMock()
+    selected = MagicMock()
+    selected.scalars.return_value = iter(existing)
+    db.execute = AsyncMock(side_effect=[selected, MagicMock()])
+    await usage_service.record_usage(db, make_user().id, {"tool:t0": 2, "tool:new": 1})
+    insert_stmt = db.execute.await_args_list[1].args[0]
+    params = insert_stmt.compile().params
+    assert "tool:t0" in params.values()
+    assert "tool:new" not in params.values()
+
+
+@pytest.mark.asyncio
+async def test_record_usage_all_new_over_cap_writes_nothing():
+    from unittest.mock import MagicMock
+
+    from app.services import usage_service
+
+    db = AsyncMock()
+    selected = MagicMock()
+    selected.scalars.return_value = iter([f"tool:t{i}" for i in range(usage_service.MAX_SCREENS_PER_DAY)])
+    db.execute = AsyncMock(return_value=selected)
+    await usage_service.record_usage(db, make_user().id, {"tool:new": 1})
+    assert db.execute.await_count == 1
+    db.commit.assert_not_awaited()

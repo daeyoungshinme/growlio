@@ -13,8 +13,9 @@
 - TAX_WARNING: 건보 피부양자·금융소득 종합과세·국내 대주주 경고 (세금 추정 요약)
 - TAX_ACTION: 절세 액션 플랜 1순위 (손실수확도 이 플랜의 한 카테고리라 별도 항목을 만들지 않는다)
 - CHALLENGE: 이번 달 아직 입금하지 않은 적립 챌린지 (`get_challenge_summary` — 20일 이후만, BottomNav 배지와 같은 판정)
-- AUTOMATION_PAUSED: 자동 실행(AUTO) 알림이 있는데 최근 7일 서버 자동 점검이 멈춘 시간이 있음(plans/158 A —
-  AUTO 계획 생성은 지정 시각 ±4분에만 돌아 멈춘 동안의 실행은 늦게라도 돌지 않고 그냥 빠진다)
+- AUTOMATION_PAUSED: 최근 7일 서버가 멈춘 사이에 AUTO 실행 기회가 통째로 지나간 날이 있음(plans/158 A·159 C5 —
+  AUTO 계획 생성은 지정 시각 ±4분에만 돌아 멈춘 동안의 실행은 늦게라도 돌지 않고 그냥 빠진다. 중단 자체는 무료
+  플랜에서 거의 항상 있어 그것만으로는 띄우지 않는다 — `missed_auto_run_days`)
 
 추천 비중 변화는 MVO 계산 비용이 커서 제외한다(주간 이메일 알림이 담당).
 한 소스가 실패해도 나머지 항목은 반환한다. 같은 AsyncSession을 쓰므로 소스는 순차 호출한다.
@@ -25,7 +26,7 @@ from __future__ import annotations
 import calendar
 import uuid
 from collections.abc import Awaitable, Callable, Collection
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any, Literal
 
@@ -46,7 +47,7 @@ from app.schemas.rebalancing import PortfolioDriftSummary
 from app.services.challenge_service import get_challenge_summary
 from app.services.dca_cash_shortfall_service import NOTICE_WINDOW_DAYS, find_dca_cash_shortfalls, shortfall_detail
 from app.services.rebalancing.drift_summary_service import get_drift_summaries
-from app.services.scheduler_health_service import get_scheduler_health
+from app.services.scheduler_health_service import get_scheduler_health, missed_auto_run_days
 from app.services.tactical import tactical_allocation_service as tactical
 from app.services.tax.tax_action_service import TaxActionPlan, get_tax_action_plan_with_summary
 from app.utils.cache_keys import (
@@ -497,43 +498,60 @@ async def _recommendation_drift_items(user_id: uuid.UUID, db: AsyncSession, cach
     ]
 
 
-# 이보다 짧은 중단(재배포 겹침 등)은 알리지 않는다 — 중단 판정 자체는 20분(`OUTAGE_THRESHOLD`)
-AUTOMATION_PAUSED_MIN_MINUTES = 30
 _LINK_NOTIFICATION_SETTINGS = "/settings/notifications"
 
 
-def _fmt_minutes(minutes: int) -> str:
-    hours, mins = divmod(minutes, 60)
-    if hours == 0:
-        return f"{mins}분"
-    return f"{hours}시간" if mins == 0 else f"{hours}시간 {mins}분"
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def _portfolio_market_groups(portfolio: Portfolio) -> set[str]:
+    from app.services.rebalancing.order_builder import market_group
+
+    markets = {item.market for item in portfolio.items}
+    markets |= {member.market for item in portfolio.items for member in getattr(item, "members", None) or []}
+    return {market_group(m) for m in markets}
 
 
 async def _automation_items(user_id: uuid.UUID, db: AsyncSession, cache: CacheStoreType) -> list[ActionItem]:
-    # 전역 키 두 개 조회라 싸다 — 중단이 없으면(대부분) AUTO 알림 조회를 건너뛴다
+    # 전역 키 두 개 조회라 싸다 — 중단이 없으면 AUTO 알림 조회를 건너뛴다
     health = await get_scheduler_health(db)
-    if health.outage_minutes < AUTOMATION_PAUSED_MIN_MINUTES:
+    if not health.outages:
         return []
-    has_auto = await db.scalar(
-        select(RebalancingAlert.id)
-        .where(
-            RebalancingAlert.user_id == user_id,
-            RebalancingAlert.is_active == True,
-            RebalancingAlert.mode == "AUTO",
+    rows = (
+        await db.execute(
+            select(RebalancingAlert, Portfolio)
+            .join(Portfolio, Portfolio.id == RebalancingAlert.portfolio_id)
+            .where(
+                RebalancingAlert.user_id == user_id,
+                RebalancingAlert.is_active == True,
+                RebalancingAlert.mode == "AUTO",
+            )
+            .options(selectinload(Portfolio.items))
         )
-        .limit(1)
-    )
-    if has_auto is None:
+    ).all()
+    if not rows:
         return []
+    # 무료 플랜은 15분 무요청이면 잠들어 "중단 있음"은 거의 항상 참이다 — 실제로 빠진 AUTO 실행만 알린다(plans/159 C5)
+    now = _utcnow()
+    window_start = now - timedelta(days=health.window_days)
+    missed: set[tuple[str, str]] = set()
+    for alert, portfolio in rows:
+        for day in missed_auto_run_days(alert, _portfolio_market_groups(portfolio), health.outages, now, window_start):
+            missed.add((portfolio.name, day.isoformat()))
+    if not missed:
+        return []
+    names = sorted({name for name, _ in missed})
+    target = names[0] if len(names) == 1 else f"{names[0]} 외 {len(names) - 1}개"
     return [
         ActionItem(
             id="automation-paused",
             kind="AUTOMATION_PAUSED",
             priority="MEDIUM",
-            title="자동 실행이 멈춘 시간이 있었어요",
+            title="서버가 멈춰 자동 실행이 빠졌어요",
             detail=(
-                f"최근 {health.window_days}일 동안 서버가 {len(health.outages)}번, 모두 "
-                f"{_fmt_minutes(health.outage_minutes)} 멈춰 그사이 자동 실행·알림이 돌지 않았어요"
+                f"최근 {health.window_days}일 동안 {target} 자동 실행 {len(missed)}번이 서버가 멈춘 사이에 "
+                "지나가 실행되지 않았어요(늦게 실행하지 않아요)"
             ),
             cta_label="확인하기",
             link=_LINK_NOTIFICATION_SETTINGS,

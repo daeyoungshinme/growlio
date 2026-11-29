@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -515,27 +515,53 @@ async def test_dip_buy_no_row(summary):
     assert items == []
 
 
-@pytest.mark.asyncio
-async def test_automation_paused_shown_only_with_auto_alert_and_long_outage():
-    """plans/158 A — AUTO 알림이 있고 최근 7일 중단이 30분 이상일 때만 '자동 실행이 멈춘 시간' 항목."""
+def _auto_row(name="성장", execution_time="10:00", trigger="BOTH", market="KOSPI"):
+    alert = SimpleNamespace(auto_execution_time=execution_time, trigger_condition=trigger)
+    portfolio = SimpleNamespace(name=name, items=[SimpleNamespace(market=market, members=[])])
+    return alert, portfolio
+
+
+def _outage_health(start_utc, end_utc):
+    from app.services.scheduler_health_service import Outage, SchedulerHealth
+
+    return SchedulerHealth(last_heartbeat_at=end_utc, window_days=7, outages=[Outage(start_utc, end_utc)])
+
+
+async def _automation(health, rows, now=datetime(2026, 11, 25, 0, 0, tzinfo=UTC)):
     db = MagicMock()
-    db.scalar = AsyncMock(return_value=uuid.uuid4())
-    with patch.object(svc, "get_scheduler_health", new=AsyncMock(return_value=_health(outage_minutes=95, count=2))):
-        items = await svc._automation_items(uuid.uuid4(), db, None)
+    result = MagicMock()
+    result.all.return_value = rows
+    db.execute = AsyncMock(return_value=result)
+    with (
+        patch.object(svc, "get_scheduler_health", new=AsyncMock(return_value=health)),
+        patch.object(svc, "_utcnow", return_value=now),
+    ):
+        return await svc._automation_items(uuid.uuid4(), db, None), db
+
+
+@pytest.mark.asyncio
+async def test_automation_paused_when_outage_swallowed_auto_run():
+    """plans/159 C5 — 중단 구간이 AUTO 실행 시각(11/24 10:00 KST)을 덮어 실행이 빠졌을 때만 항목."""
+    health = _outage_health(datetime(2026, 11, 24, 0, 30, tzinfo=UTC), datetime(2026, 11, 24, 1, 30, tzinfo=UTC))
+    items, _ = await _automation(health, [_auto_row()])
     assert [i.kind for i in items] == ["AUTOMATION_PAUSED"]
     assert items[0].link == "/settings/notifications"
-    assert "2번" in items[0].detail
-    assert "3시간 10분" in items[0].detail
-
-    db.scalar = AsyncMock(return_value=None)  # AUTO 알림 없음
-    with patch.object(svc, "get_scheduler_health", new=AsyncMock(return_value=_health(outage_minutes=95))):
-        assert await svc._automation_items(uuid.uuid4(), db, None) == []
+    assert "성장" in items[0].detail
+    assert "1번" in items[0].detail
 
 
 @pytest.mark.asyncio
-async def test_automation_paused_skips_auto_query_when_outage_short():
-    db = MagicMock()
-    db.scalar = AsyncMock(return_value=uuid.uuid4())
-    with patch.object(svc, "get_scheduler_health", new=AsyncMock(return_value=_health(outage_minutes=25))):
-        assert await svc._automation_items(uuid.uuid4(), db, None) == []
-    db.scalar.assert_not_called()
+async def test_automation_paused_hidden_when_outage_misses_execution_time():
+    # 무료 플랜 슬립은 거의 항상 있다 — 실행 시각을 비껴간 중단(12~13시 KST)은 알리지 않는다
+    health = _outage_health(datetime(2026, 11, 24, 3, 0, tzinfo=UTC), datetime(2026, 11, 24, 4, 0, tzinfo=UTC))
+    items, _ = await _automation(health, [_auto_row()])
+    assert items == []
+
+
+@pytest.mark.asyncio
+async def test_automation_paused_skips_alert_query_without_outage():
+    from app.services.scheduler_health_service import SchedulerHealth
+
+    items, db = await _automation(SchedulerHealth(last_heartbeat_at=None, window_days=7, outages=[]), [_auto_row()])
+    assert items == []
+    db.execute.assert_not_called()

@@ -5,7 +5,7 @@ import CollapsibleCard from "@/components/common/CollapsibleCard";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import SegmentedControl from "@/components/common/SegmentedControl";
 import { useCollapsible } from "@/hooks/useCollapsible";
-import { useTrackToolUsage } from "@/hooks/useUsageTracking";
+import { trackUsage } from "@/utils/usageTracking";
 import { useTacticalBacktest } from "@/hooks/useTacticalAllocation";
 import { extractErrorMessage } from "@/utils/error";
 import { fmtPct } from "@/utils/format";
@@ -71,7 +71,11 @@ interface Props {
 /** 전술 배분 규칙을 과거 일봉에 재현한 백테스트 — 보조 도구라 기본 접힘(백테스트 카드와 같은 예외). */
 export default function TacticalBacktestSection({ portfolioId }: Props) {
   const [isOpen, toggle] = useCollapsible(false, "growlio:rebalancing:tactical-backtest-open");
-  useTrackToolUsage("전술 백테스트", isOpen);
+  // 열림 상태는 저장되므로 "열려 있음"을 세면 한 번 열어 둔 사용자가 방문마다 사용으로 잡힌다 — 펼칠 때만 센다(plans/159 C1)
+  const handleToggle = () => {
+    if (!isOpen) trackUsage("tool:전술 백테스트");
+    toggle();
+  };
   const [years, setYears] = useState<YearOption>("10");
   const { data, isLoading, isError, error } = useTacticalBacktest(
     portfolioId,
@@ -86,7 +90,7 @@ export default function TacticalBacktestSection({ portfolioId }: Props) {
       icon={History}
       title="규칙 백테스트"
       isOpen={isOpen}
-      onToggle={toggle}
+      onToggle={handleToggle}
       collapsedHint="이 국면 규칙을 과거에 적용했다면 같은 평균 비중 보유·SPY·QQQ와 어떻게 달랐는지 확인해요"
     >
       <div className="flex flex-col gap-3">

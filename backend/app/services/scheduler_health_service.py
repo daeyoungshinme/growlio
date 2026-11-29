@@ -14,8 +14,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -136,3 +138,68 @@ async def get_scheduler_health(
     clipped = [Outage(max(o.start, window_start), o.end, ongoing=o.ongoing) for o in outages if o.end > window_start]
     clipped.sort(key=lambda o: o.end, reverse=True)
     return SchedulerHealth(last_heartbeat_at=last, window_days=window_days, outages=clipped)
+
+
+_TICK = timedelta(minutes=5)  # `rebalancing_auto_execution_intraday`는 KST 매 5분(:00·:05…)
+
+
+def _covered(t: datetime, outages: list[Outage]) -> bool:
+    return any(o.start < t < o.end for o in outages)
+
+
+def missed_auto_run_days(
+    alert: Any,
+    market_groups: Collection[str],
+    outages: list[Outage],
+    now: datetime,
+    window_start: datetime,
+) -> list[date]:
+    """중단 구간 때문에 AUTO 실행 기회를 통째로 놓친 KST 날짜(plans/159 C5).
+
+    잡이 그 알림을 평가했을 5분 tick을 `rebalancing_auto_execution`과 같은 조건으로 다시 세운다 — 장(국내·미국)
+    열림, 실행 시각 ±4분(`is_alert_execution_time`), 시각 미지정이면 포트폴리오 시장 열림, BOTH가 아니면 스케줄일.
+    그날 tick이 하나 이상 있었는데 **전부** 중단 구간 안이면 놓친 것이다. 아직 tick이 남았을 수 있는 날은 보지
+    않는다(시각 지정은 그 시각 창이 지났을 때, 미지정은 KST 하루가 끝났을 때).
+
+    무료 플랜은 15분 무요청이면 잠들어 "7일 30분 이상 중단"은 거의 항상 참이다 — 그것만으로는 경고가 상시 떠서
+    아무것도 알리지 못한다. 실제로 빠진 실행만 센다.
+    """
+    from app.services.alerts.calculator import is_auto_schedule_day
+    from app.utils.kst import KST
+    from app.utils.market_hours import is_alert_execution_time, is_korean_market_open, is_us_market_open
+
+    if not outages:
+        return []
+    execution_time = getattr(alert, "auto_execution_time", None)
+    every_day = (getattr(alert, "trigger_condition", None) or "DRIFT_ONLY") == "BOTH"
+    last_tick = now - _TICK  # 지금 tick은 곧 돈다
+    today = now.astimezone(KST).date()
+    day = window_start.astimezone(KST).date()
+    missed: list[date] = []
+    while day <= today:
+        if every_day or is_auto_schedule_day(alert, day):
+            if execution_time is None and day >= today:
+                break
+            ticks: list[datetime] = []
+            t = datetime.combine(day, time(0, 0), tzinfo=KST)
+            end = t + timedelta(days=1)
+            complete = True
+            while t < end:
+                any_open = is_korean_market_open(t) or is_us_market_open(t)
+                if any_open and is_alert_execution_time(execution_time, t):
+                    groups_open = (
+                        execution_time is not None
+                        or ("KR" in market_groups and is_korean_market_open(t))
+                        or ("US" in market_groups and is_us_market_open(t))
+                    )
+                    if groups_open:
+                        if t > last_tick:
+                            complete = False
+                            break
+                        if t >= window_start:
+                            ticks.append(t)
+                t += _TICK
+            if complete and ticks and all(_covered(tick, outages) for tick in ticks):
+                missed.append(day)
+        day += timedelta(days=1)
+    return missed

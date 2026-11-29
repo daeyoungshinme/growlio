@@ -155,7 +155,7 @@ _모바일/네이티브_
 _기타_
 
 - `useInsights` · `useLogout` · `useOnlineStatus`
-- `useUsageTracking` — 화면 전환 사용 횟수(plans/158 C, `AppLayout`에서 1회 마운트). 보조 도구는 `useTrackToolUsage(이름, 열림)`·`trackUsage("tool:…")`(`utils/usageTracking` — 키 형식은 백엔드 `SCREEN_KEY_PATTERN`과 같게). 전송 실패는 삼킨다
+- `useUsageTracking` — 화면 전환 사용 횟수(plans/158 C, `AppLayout`에서 1회 마운트). 보조 도구는 **펼치거나 실행할 때** `trackUsage("tool:…")` — 열림 상태가 저장되므로 "열려 있음"을 세면 방문마다 잡힌다. 키 접두사(`USAGE_KEY_PREFIXES`)는 백엔드 `SCREEN_KEY_PATTERN`과 같게(밖의 키 하나면 묶음 전체 422). 옛 링크·모르는 탭 값은 세지 않는다(페이지가 URL을 고친 뒤 한 번). 전송 실패는 삼킨다
 
 ### constants/
 
