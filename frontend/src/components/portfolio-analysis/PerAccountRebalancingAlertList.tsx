@@ -18,7 +18,7 @@ import { extractErrorMessage } from "@/utils/error";
 import { toast } from "@/utils/toast";
 import { relativeTime } from "@/utils/format";
 import { buildAlertDescription } from "@/utils/rebalancingAlertDescription";
-import { useTimeout } from "@/hooks/useTimeout";
+import { useTapToConfirm } from "@/hooks/useTapToConfirm";
 
 const ORDER_TYPE_LABEL: Record<RebalancingAlert["order_type"], string> = {
   MARKET: "시장가",
@@ -44,8 +44,6 @@ export default function PerAccountRebalancingAlertList({
 }: Props) {
   const qc = useQueryClient();
   const [editingAccount, setEditingAccount] = useState<AssetAccount | null>(null);
-  const [confirmingSwitchBack, setConfirmingSwitchBack] = useState(false);
-  const scheduleTimeout = useTimeout();
 
   const {
     data: alertsRaw,
@@ -73,14 +71,9 @@ export default function PerAccountRebalancingAlertList({
     onError: (e) => toast(extractErrorMessage(e, "전환에 실패했습니다"), "error"),
   });
 
-  function handleSwitchBackClick() {
-    if (!confirmingSwitchBack) {
-      setConfirmingSwitchBack(true);
-      scheduleTimeout(() => setConfirmingSwitchBack(false), 3000);
-    } else {
-      switchToAggregateMut.mutate();
-    }
-  }
+  const [confirmingSwitchBack, handleSwitchBackClick] = useTapToConfirm(() =>
+    switchToAggregateMut.mutate(),
+  );
 
   return (
     <>

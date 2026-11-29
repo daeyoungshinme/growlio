@@ -34,7 +34,7 @@
 - [ ] 로그 `kiwoom_overseas_fractional_qty` 발생 여부 (131) → 발생하면 P3-B
 - [x] GitHub 저장소에서 Dependabot alerts가 꺼져 있는지 확인 (109) → 2026-11-27 꺼져 있음 확인(155) → 같은 날 켬. `vulnerability-alerts` 204, 의존성 그래프 패키지 1,052개, 경보 0건. Dependabot security updates(자동 수정 PR)는 꺼진 채로 둔다 (157)
 - [x] 마이그레이션 운영 적용 확인: rb1(136)·rb3(145)·db1(147) — 체인이 rb1→rb2→rb3→db1→db2로 선형이고 db2가 운영 적용됨(152 A10)이라 모두 적용된 상태 (156 E)
-- [ ] **마이그레이션 `us1_usage_daily` 운영 적용** (158 C) — 공유 Supabase에 `bootstrap_alembic.py` → `alembic upgrade head`. 적용 전 배포돼도 사용 기록 전송만 실패하고(프론트가 삼킴) 화면은 그대로다
+- [x] **마이그레이션 `us1_usage_daily` 운영 적용** (158 C) — 2026-11-29 확인: 공유 Supabase `alembic current`가 `us1_usage_daily (head)` (159)
 - [ ] **사용 기록 4~6주 뒤 확인** (158 C) — `GET /api/v1/usage/summary?days=42` 또는 `usage_daily` 직접 조회로 저사용 화면·도구를 보고 150 E3(저사용 도구 유지)·리밸런싱 5단·백테스트 2벌 정리 여부를 정한다
 - [ ] **계획 151 기준선 로그 수집** — `dashboard_summary_timing`(특히 `dividends_ms`)·`http_request duration_ms`·`db_queries`를 `scripts/summarize_timing_logs.py`로 요약 → P3-F 착수 여부 판단 (151)
 

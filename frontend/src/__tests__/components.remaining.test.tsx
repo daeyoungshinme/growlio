@@ -67,7 +67,16 @@ vi.mock("@/api/transactions", () => ({
 vi.mock("@/api/portfolios", () => ({
   fetchPortfolios: vi.fn().mockResolvedValue([]),
   fetchPortfolioOverview: vi.fn().mockResolvedValue({
-    all_positions: [{ ticker: "005930", name: "삼성전자", market: "KOSPI", value_krw: 1_000_000 }],
+    all_positions: [
+      {
+        ticker: "005930",
+        name: "삼성전자",
+        market: "KOSPI",
+        value_krw: 1_000_000,
+        account_id: "acc-1",
+      },
+      { ticker: "AAPL", name: "애플", market: "NASDAQ", value_krw: 2_000_000, account_id: "acc-2" },
+    ],
   }),
   fetchIndexGroupSuggestions: vi.fn().mockResolvedValue({ groups: [] }),
   createPortfolio: vi.fn().mockResolvedValue({}),
@@ -629,6 +638,27 @@ describe("UnifiedPortfolioEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: /현재 보유 종목으로 채우기/ }));
     expect(await screen.findByText("삼성전자")).toBeInTheDocument();
     expect(screen.queryByText(/보유 종목 데이터가 없습니다/)).toBeNull();
+  });
+
+  it("fills only from the selected accounts when the portfolio is scoped", async () => {
+    // 일부 계좌만 고른 포트폴리오에 다른 계좌 종목이 들어가지 않는다
+    renderWithProviders(
+      <MemoryRouter>
+        <UnifiedPortfolioEditor
+          onSave={vi.fn()}
+          onClose={vi.fn()}
+          saving={false}
+          accounts={[
+            makeTestAccount({ id: "acc-1" }),
+            makeTestAccount({ id: "acc-2", name: "다른 계좌" }),
+          ]}
+          initialAccountIds={["acc-1"]}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /현재 보유 종목으로 채우기/ }));
+    expect(await screen.findByText("삼성전자")).toBeInTheDocument();
+    expect(screen.queryByText("애플")).toBeNull();
   });
 
   it("renders create mode", () => {

@@ -5,7 +5,7 @@ import type { MarketConditionMode } from "@/api/alerts";
 import type { AssetAccount } from "@/api/assets";
 import type { MarketSignalResponse } from "@/api/marketSignals";
 import type { RebalancingAlertFormState } from "@/hooks/useRebalancingAlertForm";
-import { useTimeout } from "@/hooks/useTimeout";
+import { useTapToConfirm } from "@/hooks/useTapToConfirm";
 import { FORM_LABEL_XS, INPUT_SM } from "@/constants/inputStyles";
 import AutoExecutionAccountPicker from "./AutoExecutionAccountPicker";
 import {
@@ -49,16 +49,9 @@ export function AlertAutoModeSection({
   const [capEditOpen, setCapEditOpen] = useState(false);
   // 계좌별 전환은 지금 통합 설정을 실행 계좌 전용 설정으로 옮기거나(연결 계좌일 때) 지운다 — 한 번 더 눌러
   // 확인하게 하고 무엇이 바뀌는지 알린다(plans/63 P4-3, 반대 방향 전환과 같은 2단계 확인)
-  const [confirmingSwitch, setConfirmingSwitch] = useState(false);
-  const scheduleTimeout = useTimeout();
-  const handleSwitchClick = () => {
-    if (!confirmingSwitch) {
-      setConfirmingSwitch(true);
-      scheduleTimeout(() => setConfirmingSwitch(false), 3000);
-    } else {
-      switchToPerAccountMut.mutate();
-    }
-  };
+  const [confirmingSwitch, handleSwitchClick] = useTapToConfirm(() =>
+    switchToPerAccountMut.mutate(),
+  );
   const { data: settingsData } = useQuery(settingsQuery);
   const uid = useId();
 
