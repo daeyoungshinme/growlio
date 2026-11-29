@@ -194,7 +194,7 @@ describe("NotificationSettingsPage", () => {
       expect(screen.getByRole("heading", { name: "알림 설정", level: 1 })).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole("button", { name: /시장 모니터링/ }));
-    const link = await screen.findByRole("link", { name: /목표 조정 › 전술에서 설정/ });
+    const link = await screen.findByRole("link", { name: /비중 조정 › 전술에서 설정/ });
     expect(decodeURIComponent(link.getAttribute("href") ?? "")).toBe(
       "/rebalancing?rtab=목표 조정&gmode=전술",
     );

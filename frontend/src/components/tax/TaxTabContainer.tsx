@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { SELECT_SM } from "@/constants/inputStyles";
 import { isStockAccount } from "@/utils/accounts";
 import Tabs from "@/components/common/Tabs";
-import TaxLimitsSection from "@/components/portfolio-analysis/TaxLimitsSection";
-import TaxOptimizationCard from "@/components/portfolio-analysis/TaxOptimizationCard";
+import TaxLimitsSection from "@/components/tax/TaxLimitsSection";
+import TaxOptimizationCard from "@/components/tax/TaxOptimizationCard";
 import { accountsQuery } from "@/api/queryOptions";
 import { TAX_TABS, type TaxTab } from "@/constants/tabs";
 

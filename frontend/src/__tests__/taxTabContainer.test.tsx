@@ -9,16 +9,16 @@ vi.mock("@/api/assets", () => ({
     { id: "a2", name: "키움 ISA", asset_type: "STOCK_KIWOOM" },
   ]),
 }));
-vi.mock("@/components/portfolio-analysis/TaxLimitsSection", () => ({
+vi.mock("@/components/tax/TaxLimitsSection", () => ({
   default: () => <div data-testid="tax-limits-section" />,
 }));
-vi.mock("@/components/portfolio-analysis/TaxOptimizationCard", () => ({
+vi.mock("@/components/tax/TaxOptimizationCard", () => ({
   default: ({ accountId }: { accountId?: string | null }) => (
     <div data-testid="tax-optimization">{accountId ?? "all"}</div>
   ),
 }));
 
-import TaxTabContainer from "@/components/portfolio-analysis/TaxTabContainer";
+import TaxTabContainer from "@/components/tax/TaxTabContainer";
 import AssetsPage from "@/pages/AssetsPage";
 
 function LocationProbe() {

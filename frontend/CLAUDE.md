@@ -46,7 +46,7 @@ make build-android-debug / build-android-release
 - `/invest-plan` — `?tab=` 적립 계획/환전/배당 계획/절세/챌린지
 - `/settings`, `/settings/notifications` — 각 기능의 편집 UI는 해당 페이지에 있고 설정 탭엔 요약 + 딥링크만. 알림 설정 `?atab=`은 URL 동기화, 단 `atab=시장 신호 알림`(`MARKET_ALERT_SECTION`)은 탭이 아니라 시장 모니터링 카드를 펼치는 값(발송된 링크 호환)
 - **탭 계층**: 페이지 1단 = pill, 2단 = underline, 3단 = segmented. 4단 이상 금지 — 더 필요하면 select나 접기로
-- `/rebalancing` — `?rtab=` 진단/포트폴리오/목표 조정/이력, 목표 조정 안 `?gmode=` 추천/전술. **링크는 반드시 `utils/rebalancingUrl.ts`의 `rebalancingUrl()`로**, 페이지 내부 URL 상태는 `hooks/useRebalancingUrlState.ts`
+- `/rebalancing` — `?rtab=` 진단/포트폴리오/목표 조정/이력, 목표 조정 안 `?gmode=` 추천/전술. **`목표 조정` 탭은 화면에 "비중 조정"으로 보인다**(`REBALANCING_TAB_LABELS` — URL 값은 백엔드 링크·구버전 앱 호환으로 유지, 문구에는 "비중 조정"). **링크는 반드시 `utils/rebalancingUrl.ts`의 `rebalancingUrl()`로**, 페이지 내부 URL 상태는 `hooks/useRebalancingUrlState.ts`
 - `*` → `/dashboard`. `/market`·`/portfolio`·`/asset-management`·`/trend`는 없음. `BottomNav`(`constants/nav.ts`)는 5탭
 - 새 페이지는 `App.tsx`에 `<Route>` 등록 필수
 
@@ -86,7 +86,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 
 - `dashboard/ActionItemsCard` — 홈 "지금 할 일"(`GET /dashboard/action-items`). **홈에서 리밸런싱을 다루는 유일한 카드**(REBALANCE 행 + 시장 신호 배지). 배지 상수 `utils/marketSignalBadge.ts`, 우선순위·마감 라벨 `utils/actionPriority.ts`(둘 다 공용).
 - `tax/{IsaMaturityCard,PensionContributionCard,HealthInsuranceRiskCard}` — 계획탭 › 절세의 `TaxLimitsSection`이 렌더(건보 카드는 항상). ISA 카드 앵커 `#isa-status`는 백엔드 절세 CTA 링크와 같아야 함.
-- `portfolio-analysis/TaxTabContainer` — 계획탭 "절세"(`?taxTab=`, `?taxAccount=`). 옛 `/assets?portfolioTab=세금` 링크는 `utils/legacyTabRedirect.ts`가 옮김.
+- `tax/TaxTabContainer` — 계획탭 "절세"(절세 화면 컴포넌트는 전부 `tax/`)(`?taxTab=`, `?taxAccount=`). 옛 `/assets?portfolioTab=세금` 링크는 `utils/legacyTabRedirect.ts`가 옮김.
 - `dashboard/AllocationHistoryCard` — 홈 "자산 추이" + 자산탭 투자현황(계좌를 고른 경우만, `accountId`·별도 storageKey·기본 접힘). 접힌 동안 차트 청크·이력을 받지 않는다
 - `portfolio/AllocationCard` — 자산탭 비중 분석(국내/해외·지수). 하위 뷰 `portfolio/allocation/`. 종목별 비중은 아래 보유 종목 목록(비중 열·비중순)이 담당 — "종목" 보기를 다시 만들지 말 것.
 - `assets/AccountHistoryTab` — 계좌관리 "내역"(`?history=` 현금 흐름/매수 내역).

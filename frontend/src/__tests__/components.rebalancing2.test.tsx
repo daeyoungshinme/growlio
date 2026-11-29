@@ -245,7 +245,7 @@ describe("MarketSignalBanner", () => {
     const onOpenTactical = vi.fn();
     const { unmount } = renderBanner();
     openDetail();
-    expect(screen.queryByText(/목표 조정 › 전술/)).toBeNull();
+    expect(screen.queryByText(/비중 조정 › 전술/)).toBeNull();
     unmount();
     renderWithProviders(
       <MemoryRouter>
@@ -253,7 +253,7 @@ describe("MarketSignalBanner", () => {
       </MemoryRouter>,
     );
     openDetail();
-    fireEvent.click(screen.getByText(/목표 조정 › 전술/));
+    fireEvent.click(screen.getByText(/비중 조정 › 전술/));
     expect(onOpenTactical).toHaveBeenCalledTimes(1);
   });
 

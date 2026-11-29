@@ -10,7 +10,7 @@ import { useSwipeTabs } from "@/hooks/useSwipeNavigation";
 const DCAProjectionChart = lazy(() => import("../components/invest/DCAProjectionChart"));
 const DividendPlanSection = lazy(() => import("../components/invest/DividendPlanSection"));
 const ChallengeSection = lazy(() => import("../components/invest/ChallengeSection"));
-const TaxTabContainer = lazy(() => import("../components/portfolio-analysis/TaxTabContainer"));
+const TaxTabContainer = lazy(() => import("../components/tax/TaxTabContainer"));
 const SavingsSimulatorCard = lazy(() => import("../components/invest/SavingsSimulatorCard"));
 const FxPlanCard = lazy(() => import("../components/invest/FxPlanCard"));
 const DipBuyCard = lazy(() => import("../components/invest/DipBuyCard"));

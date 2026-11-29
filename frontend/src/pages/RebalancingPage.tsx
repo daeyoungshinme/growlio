@@ -14,7 +14,12 @@ import { DIAGNOSIS_ANCHORS } from "@/constants/rebalancingConfig";
 import { useSwipeTabs } from "@/hooks/useSwipeNavigation";
 import { useRebalancingUrlState } from "@/hooks/useRebalancingUrlState";
 import { useSelectedPortfolio } from "@/hooks/useSelectedPortfolio";
-import { REBALANCING_TABS, type GoalMode, type RebalancingTab } from "@/utils/rebalancingUrl";
+import {
+  REBALANCING_TAB_LABELS,
+  REBALANCING_TABS,
+  type GoalMode,
+  type RebalancingTab,
+} from "@/utils/rebalancingUrl";
 import {
   compositeSignalStatusQuery,
   driftSummaryQuery,
@@ -206,6 +211,7 @@ export default function RebalancingPage() {
       <div className="px-1">
         <Tabs
           tabs={REBALANCING_TABS}
+          labels={REBALANCING_TAB_LABELS}
           activeTab={localTab}
           onChange={handleTabChange}
           variant="pill"

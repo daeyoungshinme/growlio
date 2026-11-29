@@ -59,7 +59,9 @@ posthog·gtag 같은 분석 도구가 하나도 없다. "저사용 도구 유지
 - 이 계획서를 썼다.
 - README에 158 행을 추가하고 "경쟁앱 대비 기능격차" 절을 갱신했다.
 
-### A — 자동화 신뢰성 (코드, 위험 낮음, 마이그레이션 없음)
+### A — 자동화 신뢰성 (코드, 위험 낮음, 마이그레이션 없음) — 완료(PR #346)
+
+> 구현 결과: 잡별 리스너 대신 `scheduler_heartbeat` 잡 하나(5분 + 기동 직후)로 바꿨다. 잡은 프로세스가 잠들면 한꺼번에 멈추므로 잡별 기록은 정보가 늘지 않는다. A2는 7일 중단 구간으로 보여 준다(장중 판정 없음 — 슬립은 시장 시간과 무관하게 일어난다). 홈 항목은 AUTO 알림 사용자에게 7일 30분 이상일 때만 뜬다. A3 결과: AUTO 계획 생성은 지정 시각 ±4분 창(`is_alert_execution_time`)이라 놓친 실행은 늦게 돌지 않는다(늦은 주문 위험 없음, 대신 빠진다) — 코드 변경 없이 화면 안내로 대응했다.
 
 - **A1 하트비트.** `scheduler.py`에 `EVENT_JOB_EXECUTED` 리스너를 추가해, 잡 id별 마지막 성공 시각을 `app_state`에 남긴다(`utils/durable_state`, 키 예: `scheduler:last_ok:<job_id>`).
   - 1분 잡이 매번 DB에 쓰지 않도록, 프로세스 메모리 값과 비교해 N분(예: 5분)에 한 번만 쓴다.
@@ -95,7 +97,9 @@ posthog·gtag 같은 분석 도구가 하나도 없다. "저사용 도구 유지
 - 4~6주 쌓이면 150 E3, 리밸런싱 5단·백테스트 2벌 정리의 근거로 쓴다.
 - `frontend/vercel.json`의 rewrites가 `/api/*` 전체를 덮는지 확인한다.
 
-### D — IA 정리
+### D — IA 정리 — 완료
+
+> 구현 결과: D1은 **표시 이름만** 바꿨다(`REBALANCING_TAB_LABELS`, `Tabs`의 `labels`). URL 값 `rtab=목표 조정`은 백엔드 링크·발송된 메일·설치된 구버전 APK가 쓰므로 그대로 둔다. 백엔드 오류 문구 하나만 "비중 조정"으로 바꿨다. D2는 `TaxTabContainer`·`TaxOptimizationCard`·`TaxLimitsSection`을 `components/tax/`로 옮겼다. D3은 홈 `RecentTransactionsCard`(최근 3건, `useInView`로 화면 근처에서만 조회 — 홈 첫 요청 수는 그대로)로 구현했다.
 
 - **D1. 리밸런싱 탭 "목표 조정"을 "비중 조정"으로 바꾼다.**
   - 바꿀 곳: `frontend/src/constants/tabs.ts`, `frontend/src/utils/rebalancingUrl.ts`
