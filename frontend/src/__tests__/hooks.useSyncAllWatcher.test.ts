@@ -192,4 +192,45 @@ describe("useSyncAllWatcher", () => {
       vi.useRealTimers();
     }
   });
+  it("서버 진행 기록이 사라져 idle만 오면 연속 3회 뒤 폴링을 끝낸다", async () => {
+    // plans/159 B2 — 재시작·재배포로 메모리 캐시의 진행 기록이 사라지면 idle만 온다
+    vi.useFakeTimers();
+    try {
+      vi.mocked(getSyncAllStatus).mockResolvedValue({ status: "idle" });
+      useSyncStore.getState().startSyncAll(3);
+
+      renderHook(() => useSyncAllWatcher(), { wrapper: createWrapper() });
+
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(SYNC_ALL_POLL_INTERVAL);
+      expect(useSyncStore.getState().isSyncingAll).toBe(true);
+      await vi.advanceTimersByTimeAsync(SYNC_ALL_POLL_INTERVAL);
+      expect(useSyncStore.getState().isSyncingAll).toBe(false);
+      expect(invalidateSyncData).toHaveBeenCalled();
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("확인할 수 없어"), "info");
+
+      const calls = vi.mocked(getSyncAllStatus).mock.calls.length;
+      await vi.advanceTimersByTimeAsync(SYNC_ALL_POLL_INTERVAL * 3);
+      expect(getSyncAllStatus).toHaveBeenCalledTimes(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("시작 직후 idle 한 번 뒤 running이면 계속 진행한다", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(getSyncAllStatus)
+        .mockResolvedValueOnce({ status: "idle" })
+        .mockResolvedValueOnce({ status: "idle" })
+        .mockResolvedValue({ status: "running", total: 3, done: 1, failed: 0 });
+      useSyncStore.getState().startSyncAll(3);
+
+      renderHook(() => useSyncAllWatcher(), { wrapper: createWrapper() });
+      await vi.advanceTimersByTimeAsync(SYNC_ALL_POLL_INTERVAL * 4);
+      expect(useSyncStore.getState().isSyncingAll).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

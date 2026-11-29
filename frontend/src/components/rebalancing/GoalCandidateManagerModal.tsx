@@ -47,10 +47,13 @@ export default function GoalCandidateManagerModal({ onClose }: Props) {
   // 모달을 여는 시점에 백엔드가 방금 자동 추가한 큐레이션 ETF가 캐시에 아직 반영되지 않았을 수
   // 있다 — refetchOnMount로 STALE_TIME 캐시와 무관하게 항상 최신 DB 상태를 가져와, 전체교체 저장이
   // 스테일 데이터로 그 추가분을 지워버리는 것을 방지한다.
-  const { data: settingsData } = useQuery({
+  const { data: settingsData, isFetchedAfterMount } = useQuery({
     ...settingsQuery,
     refetchOnMount: "always",
   });
+  // 캐시가 있으면 data는 바로 있지만 강제 재조회는 아직일 수 있다 — 그 사이 편집하면 옛 목록 위에 쌓여
+  // 저장이 방금 자동 추가된 ETF를 지운다(plans/159 B4). 열고 난 뒤 받은 목록에서만 편집·저장한다
+  const savedListReady = settingsData !== undefined && isFetchedAfterMount;
 
   const savedCandidates = settingsData?.goal_candidate_tickers ?? [];
   const candidates = pendingCandidates ?? savedCandidates;
@@ -106,7 +109,7 @@ export default function GoalCandidateManagerModal({ onClose }: Props) {
     }
 
     // 전체 교체 저장이라 저장된 목록을 모른 채 추가하면 기존 후보가 지워진다
-    if (settingsData === undefined) {
+    if (!savedListReady) {
       toast("저장된 후보를 아직 불러오지 못했습니다. 잠시 후 다시 시도해주세요.", "error");
       return;
     }
@@ -127,6 +130,10 @@ export default function GoalCandidateManagerModal({ onClose }: Props) {
   };
 
   const removeCandidate = (ticker: string, market: string) => {
+    if (!savedListReady) {
+      toast("저장된 후보를 아직 불러오지 못했습니다. 잠시 후 다시 시도해주세요.", "error");
+      return;
+    }
     setPendingCandidates(candidates.filter((c) => !(c.ticker === ticker && c.market === market)));
   };
 
@@ -268,7 +275,7 @@ export default function GoalCandidateManagerModal({ onClose }: Props) {
         {pendingCandidates !== null && (
           <button
             type="button"
-            disabled={saveMutation.isPending || settingsData === undefined}
+            disabled={saveMutation.isPending || !savedListReady}
             onClick={() => saveMutation.mutate(candidates)}
             className={`${TOUCH_TARGET_MIN_MOBILE_ONLY} flex-1 sm:flex-none gap-1 px-4 py-2 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-50 rounded-lg transition-colors`}
           >

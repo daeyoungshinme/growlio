@@ -1,4 +1,6 @@
 import { TrendingUp } from "lucide-react";
+import EmptyState from "@/components/common/EmptyState";
+import SkeletonCard from "@/components/common/SkeletonCard";
 import { fmtKrw } from "@/utils/format";
 import { useOptimizationSuggestions } from "@/hooks/useOptimizationSuggestions";
 
@@ -18,15 +20,18 @@ const MONTH_KO = [
 ];
 
 export default function MonthlyOptimizationCard() {
-  const { suggestions, isLoading } = useOptimizationSuggestions();
+  const { suggestions, isLoading, isError, refetch } = useOptimizationSuggestions();
 
-  if (isLoading) {
+  if (isLoading) return <SkeletonCard rows={3} />;
+
+  // 실패를 빈 목록으로 두면 "균등하게 분배되어 있습니다"로 보인다(plans/159 B3)
+  if (isError && !suggestions) {
     return (
-      <div className="space-y-2">
-        {[...Array(3)].map((_, i) => (
-          <div key={i} className="h-16 bg-gray-100 dark:bg-gray-700 rounded-xl animate-pulse" />
-        ))}
-      </div>
+      <EmptyState
+        title="배당 균등화 제안을 불러오지 못했습니다."
+        action={{ label: "다시 시도", onClick: () => void refetch() }}
+        compact
+      />
     );
   }
 

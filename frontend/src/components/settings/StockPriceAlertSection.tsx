@@ -20,6 +20,7 @@ import {
   TOUCH_TARGET_MIN_MOBILE_ONLY,
 } from "@/constants/uiSizes";
 import ConfirmModal from "@/components/common/ConfirmModal";
+import EmptyState from "@/components/common/EmptyState";
 import { toast } from "@/utils/toast";
 import { extractErrorMessage } from "@/utils/error";
 import { QUERY_KEYS } from "@/constants/queryKeys";
@@ -62,6 +63,8 @@ export function StockPriceAlertSection() {
   const [pendingDelete, setPendingDelete] = useState<StockPriceAlert | null>(null);
   const {
     items: stockAlerts,
+    isError: alertsLoadFailed,
+    refetch: refetchAlerts,
     reactivateMutation,
     deleteMutation,
   } = useAlertCrud<StockPriceAlert>({
@@ -234,6 +237,13 @@ export function StockPriceAlertSection() {
           {createMutation.isPending ? "등록 중..." : "알림 추가"}
         </button>
       </div>
+      {alertsLoadFailed && stockAlerts.length === 0 && (
+        <EmptyState
+          title="등록한 주가 알림을 불러오지 못했습니다."
+          action={{ label: "다시 시도", onClick: () => void refetchAlerts() }}
+          compact
+        />
+      )}
       {stockAlerts.length > 0 && (
         <div className="mt-2 space-y-2">
           {stockAlerts.map((alert) => (

@@ -20,9 +20,8 @@ import { pnlColor } from "@/utils/colors";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import SkeletonStatBox from "@/components/common/SkeletonStatBox";
 import ErrorBoundary from "@/components/ErrorBoundary";
-import { STALE_TIME, REFETCH_INTERVAL } from "@/constants/queryConfig";
+import { REFETCH_INTERVAL } from "@/constants/queryConfig";
 import { isNativePlatform } from "@/utils/platform";
-import { QUERY_KEYS } from "@/constants/queryKeys";
 import { PORTFOLIO_TABS } from "@/constants/tabs";
 import {
   TOUCH_TARGET_MIN_MOBILE_ONLY,
@@ -36,8 +35,7 @@ import {
   isSyncableAccount,
 } from "@/utils/accounts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { fetchPortfolioOverview } from "@/api/portfolios";
-import { accountsQuery } from "@/api/queryOptions";
+import { accountsQuery, portfolioOverviewQuery } from "@/api/queryOptions";
 import PageLoadError from "@/components/common/PageLoadError";
 
 const AllocationCard = lazy(() => import("../components/portfolio/AllocationCard"));
@@ -115,9 +113,7 @@ export default function PortfolioPage() {
   const canSyncSelected = !!selectedAccount && isSyncableAccount(selectedAccount.data_source);
 
   const { data, isLoading, error, refetch, isPlaceholderData } = useQuery({
-    queryKey: QUERY_KEYS.portfolioOverview(selectedAccountId),
-    queryFn: () => fetchPortfolioOverview(selectedAccountId),
-    staleTime: STALE_TIME.EXCHANGE_RATE,
+    ...portfolioOverviewQuery(selectedAccountId),
     // 계좌를 바꿀 때 페이지 전체(계좌 선택 포함)가 스켈레톤으로 바뀌지 않게 이전 결과를 흐리게 남긴다(plans/125 E8)
     placeholderData: keepPreviousData,
     refetchInterval: isNativePlatform() ? false : REFETCH_INTERVAL.PORTFOLIO,

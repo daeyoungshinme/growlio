@@ -4,7 +4,11 @@ import { REFETCH_INTERVAL, STALE_TIME } from "@/constants/queryConfig";
 import { fetchAccounts, fetchExchangeRate } from "@/api/assets";
 import { fetchDipBuyStatus } from "@/api/dipBuy";
 import { fetchExchangeRateAlerts, fetchRebalancingAlerts } from "@/api/alerts";
-import { fetchPortfolioOverviewLite, fetchPortfolios } from "@/api/portfolios";
+import {
+  fetchPortfolioOverview,
+  fetchPortfolioOverviewLite,
+  fetchPortfolios,
+} from "@/api/portfolios";
 import { fetchSettings } from "@/api/settings";
 import { fetchMarketOutlook, fetchMarketSignal } from "@/api/marketSignals";
 import { fetchDCAAnalysis, fetchDividendPlan, fetchFxPlan } from "@/api/invest";
@@ -120,6 +124,14 @@ export const accountsQuery = queryOptions({
   queryFn: () => fetchAccounts(),
   staleTime: STALE_TIME.FIVE_MINUTES,
 });
+
+// 자산탭 투자현황(계좌 선택)과 편집기 "현재 보유 종목으로 채우기"가 공유한다 — null은 전체 계좌
+export const portfolioOverviewQuery = (accountId: string | null = null) =>
+  queryOptions({
+    queryKey: QUERY_KEYS.portfolioOverview(accountId),
+    queryFn: () => fetchPortfolioOverview(accountId),
+    staleTime: STALE_TIME.EXCHANGE_RATE,
+  });
 
 // 동기화·거래 입력 시 무효화된다 — 대시보드는 여기에 폴링만 덧붙인다
 export const portfolioOverviewLiteQuery = queryOptions({

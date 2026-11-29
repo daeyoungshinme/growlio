@@ -9,6 +9,9 @@ import { SYNC_ALL_POLL_INTERVAL } from "@/constants/timers";
 const MAX_NAMES_IN_TOAST = 2;
 // 상태 조회가 이만큼 연속 실패해야 진행 표시를 끝낸다 — 일시적 네트워크 오류 1번에 진행 중인 동기화를 놓치지 않게
 const MAX_CONSECUTIVE_POLL_ERRORS = 3;
+// 진행 기록은 서버 프로세스 메모리 캐시라 재시작·재배포 중이면 사라져 "idle"만 온다 — 끝내지 않으면 2초 폴링이
+// 새로고침 전까지 계속된다(plans/159 B2). 시작 직후 첫 기록 전의 idle 한두 번은 기다린다
+const MAX_CONSECUTIVE_IDLE = 3;
 
 function buildFailedAccountsMessage(
   failedAccounts: FailedSyncAccount[],
@@ -41,6 +44,7 @@ export function useSyncAllWatcher() {
     let cancelled = false;
     let inFlight = false;
     let consecutiveErrors = 0;
+    let consecutiveIdle = 0;
 
     const poll = async () => {
       // 응답이 폴링 간격보다 늦으면 요청이 겹쳐 완료 처리(토스트·무효화)가 두 번 날 수 있다
@@ -50,8 +54,16 @@ export function useSyncAllWatcher() {
         const status = await getSyncAllStatus();
         if (cancelled) return;
         consecutiveErrors = 0;
+        consecutiveIdle = status.status === "idle" ? consecutiveIdle + 1 : 0;
 
-        if (status.status === "running") {
+        if (status.status === "idle") {
+          if (consecutiveIdle >= MAX_CONSECUTIVE_IDLE) {
+            finishSyncAll(0);
+            // 일부 계좌는 이미 갱신됐을 수 있다
+            await invalidateSyncData(qc);
+            toast("전체 갱신 진행 상태를 확인할 수 없어 표시를 끝냈어요", "info");
+          }
+        } else if (status.status === "running") {
           updateProgress(status.done ?? 0, status.total ?? 0, status.failed ?? 0);
         } else if (status.status === "done" || status.status === "error") {
           finishSyncAll(status.failed ?? 0, status.failed_accounts ?? []);
