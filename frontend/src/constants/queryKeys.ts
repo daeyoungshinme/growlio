@@ -22,6 +22,8 @@ export const QUERY_KEYS = {
   allTransactions: (year: number) => ["transactions", "all", year] as const,
   /** 계좌·유형별 거래 합계 — transactionsBase 프리픽스로 함께 무효화된다 */
   transactionSummary: ["transactions", "summary"] as const,
+  /** 홈 최근 입출금 3건(plans/158 D3) — transactionsBase 프리픽스로 함께 무효화된다 */
+  recentTransactions: ["transactions", "recent"] as const,
   // 기간별 매수(계좌관리 › 기간별 매수). periodPurchasesBase는 무효화 프리픽스 전용
   periodPurchasesBase: ["period-purchases"] as const,
   periodPurchases: (

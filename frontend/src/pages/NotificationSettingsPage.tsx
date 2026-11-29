@@ -337,7 +337,7 @@ export default function NotificationSettingsPage() {
             to={rebalancingUrl({ tab: "목표 조정", mode: "전술" })}
             className={`${TOUCH_TARGET_ROW} text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline`}
           >
-            리밸런싱 › 목표 조정 › 전술에서 설정 →
+            리밸런싱 › 비중 조정 › 전술에서 설정 →
           </Link>
         </div>
       </CollapsibleCard>

@@ -89,7 +89,7 @@ async def _validate_tactical_gate(db: AsyncSession, body: RebalancingAlertCreate
     if exists is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="전술 연동은 목표 조정 › 전술에서 전술 배분을 먼저 켜야 사용할 수 있습니다",
+            detail="전술 연동은 비중 조정 › 전술에서 전술 배분을 먼저 켜야 사용할 수 있습니다",
         )
 
 

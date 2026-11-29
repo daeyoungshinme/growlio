@@ -21,6 +21,7 @@ import PageLoadError from "@/components/common/PageLoadError";
 const ActionItemsCard = lazy(() => import("../components/dashboard/ActionItemsCard"));
 
 const AllocationHistoryCard = lazy(() => import("../components/dashboard/AllocationHistoryCard"));
+const RecentTransactionsCard = lazy(() => import("../components/dashboard/RecentTransactionsCard"));
 
 const ONBOARDING_STEPS = [
   {
@@ -189,6 +190,15 @@ export default function DashboardPage() {
             <ChallengeEmptyStateCard />
           )}
         </ErrorBoundary>
+
+        {/* 최근 입출금 — 내역 탭(4단 깊이)으로 가는 요약 + 링크. 화면 근처에서만 조회(plans/158 D3) */}
+        {!isBrandNewUser && (
+          <ErrorBoundary variant="section">
+            <Suspense fallback={null}>
+              <RecentTransactionsCard />
+            </Suspense>
+          </ErrorBoundary>
+        )}
 
         {/* 자산 추이 — 과거지향 정보라 최하단 유지. 목표·포트폴리오 모두 없는 완전 신규 유저는 추이 데이터가
             없어 의미가 없으므로 생략(목표/포트폴리오를 하나라도 설정하면 다음 방문부터 노출됨) */}

@@ -375,7 +375,7 @@ function DipBuyRuleView({
             <p className="text-xs text-gray-500 dark:text-gray-400 break-keep">
               {hasCandidates
                 ? "이 지수를 추종하는 추천 후보 ETF의 시세를 받지 못했어요. 금액만큼 직접 사세요."
-                : "목표 조정 › 추천에서 이 지수를 추종하는 후보 ETF를 등록하면 수량을 계산해 드려요."}{" "}
+                : "비중 조정 › 추천에서 이 지수를 추종하는 후보 ETF를 등록하면 수량을 계산해 드려요."}{" "}
               {!hasCandidates && (
                 <Link to={rebalancingUrl({ tab: "목표 조정", mode: "추천" })} className="underline">
                   후보 ETF 관리

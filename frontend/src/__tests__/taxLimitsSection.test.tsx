@@ -27,7 +27,7 @@ vi.mock("@/api/portfolios", () => ({
   fetchPortfolioOverviewLite: (...args: unknown[]) => fetchPortfolioOverviewLite(...args),
 }));
 
-import TaxLimitsSection from "@/components/portfolio-analysis/TaxLimitsSection";
+import TaxLimitsSection from "@/components/tax/TaxLimitsSection";
 
 function renderSection(initialEntry = "/invest-plan?tab=절세") {
   return renderWithProviders(

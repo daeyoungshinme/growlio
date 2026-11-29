@@ -33,6 +33,8 @@ interface Props<T extends string> {
   className?: string;
   /** pill 변형 전용 — 버튼을 균등폭(모바일에서 flex-1)으로 채운다. 탭 2~3개짜리 세그먼트 컨트롤에 사용. */
   fullWidth?: boolean;
+  /** 화면 표시 이름 — 탭 값(URL·발송된 링크에 실림)을 바꾸지 않고 이름만 바꿀 때 */
+  labels?: Partial<Record<T, string>>;
 }
 
 export default function Tabs<T extends string>({
@@ -42,6 +44,7 @@ export default function Tabs<T extends string>({
   variant = "underline",
   className,
   fullWidth,
+  labels,
 }: Props<T>) {
   const { ref: scrollRef, hasMore, update: updateFade } = useHasMoreToRight();
 
@@ -67,7 +70,7 @@ export default function Tabs<T extends string>({
                 : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200",
             ].join(" ")}
           >
-            {tab}
+            {labels?.[tab] ?? tab}
           </button>
         ))}
       </div>
@@ -97,7 +100,7 @@ export default function Tabs<T extends string>({
               : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300",
           ].join(" ")}
         >
-          {tab}
+          {labels?.[tab] ?? tab}
         </button>
       ))}
     </div>

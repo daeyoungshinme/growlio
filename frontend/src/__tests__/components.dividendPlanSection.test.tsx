@@ -109,7 +109,7 @@ describe("DividendPlanSection — 배당 목표 추천 ETF 섹션", () => {
     expect(screen.getByText(/Nasdaq Equity Premium/)).toBeDefined();
     // 후보 추가는 목표 조정 › 추천에서만(계획 106 C1) — 여기는 요약 + 링크
     expect(screen.queryByText("후보에 추가")).toBeNull();
-    const link = screen.getByText("목표 조정에서 후보 추가·추천 비중 보기").closest("a");
+    const link = screen.getByText("비중 조정에서 후보 추가·추천 비중 보기").closest("a");
     expect(decodeURIComponent(link?.getAttribute("href") ?? "")).toBe(
       "/rebalancing?rtab=목표 조정&gmode=추천",
     );

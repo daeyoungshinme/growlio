@@ -337,7 +337,7 @@ export default function DividendPlanSection({ onOpenSettings }: Props) {
             className={`flex items-center gap-1.5 ${TOUCH_HEIGHT_MIN} text-xs font-medium text-violet-600 dark:text-violet-400 hover:underline`}
           >
             {recommendation.suggested_candidates.length > 0
-              ? "목표 조정에서 후보 추가·추천 비중 보기"
+              ? "비중 조정에서 후보 추가·추천 비중 보기"
               : "추천 포트폴리오 자세히 보기"}{" "}
             <ArrowRight size={12} />
           </Link>

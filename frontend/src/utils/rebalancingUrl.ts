@@ -6,6 +6,14 @@
 export const REBALANCING_TABS = ["진단", "포트폴리오", "목표 조정", "이력"] as const;
 export type RebalancingTab = (typeof REBALANCING_TABS)[number];
 
+/**
+ * 탭 표시 이름(plans/158 D1) — "목표"는 계획 탭의 재무 목표와 겹쳐 목표 **비중** 탭은 "비중 조정"으로 보인다.
+ * URL 값(`rtab=목표 조정`)은 그대로 둔다: 백엔드 메일·푸시·지금 할 일 링크와 설치된 구버전 앱이 이 값을 쓴다.
+ */
+export const REBALANCING_TAB_LABELS: Partial<Record<RebalancingTab, string>> = {
+  "목표 조정": "비중 조정",
+};
+
 /** 목표 조정 탭 안의 모드 — 둘 다 "목표 비중 자체를 바꾸는 제안"이라 한 탭에 묶었다 */
 export const GOAL_MODES = ["추천", "전술"] as const;
 export type GoalMode = (typeof GOAL_MODES)[number];

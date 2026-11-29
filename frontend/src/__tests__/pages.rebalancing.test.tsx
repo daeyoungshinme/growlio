@@ -139,15 +139,21 @@ describe("RebalancingPage", () => {
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
       "진단",
       "포트폴리오",
-      "목표 조정",
+      "비중 조정",
       "이력",
     ]);
+  });
+
+  it("비중 조정 탭은 표시 이름만 바뀌고 URL 값은 rtab=목표 조정 그대로다 (plans/158 D1)", async () => {
+    renderPage("?rtab=목표 조정");
+    expect(await screen.findByTestId("recommendation-card")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "비중 조정" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("예전 링크 rtab=추천은 목표 조정 탭의 추천 모드로 연다", async () => {
     renderPage("?rtab=추천");
     expect(await screen.findByTestId("recommendation-card")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "목표 조정" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "비중 조정" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "추천" })).toHaveAttribute("aria-selected", "true");
   });
 

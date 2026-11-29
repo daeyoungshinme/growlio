@@ -160,7 +160,7 @@ vi.mock("../components/portfolio-analysis/PortfolioManageTab", () => ({
 vi.mock("../components/portfolio-analysis/PortfolioExecutionTab", () => ({
   default: () => <div data-testid="portfolio-execution-tab">Portfolio Execution</div>,
 }));
-vi.mock("../components/portfolio-analysis/TaxOptimizationCard", () => ({
+vi.mock("../components/tax/TaxOptimizationCard", () => ({
   default: () => <div data-testid="tax-optimization">Tax Optimization</div>,
 }));
 vi.mock("../components/portfolio/TreemapChart", () => ({
