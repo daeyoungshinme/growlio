@@ -7,6 +7,8 @@
 조회(`get_scheduler_health`)는 마지막 하트비트가 이미 오래됐으면 "지금까지"를 진행 중 구간으로 더한다 —
 깨어난 직후 첫 하트비트가 기록되기 전의 요청에서도 중단이 보이게 한다.
 전역 상태(사용자 무관)라 `app_state` 키 두 개만 쓴다. 만료 없음 — `app_state_sweep` 대상이 아니다.
+스케줄러는 환경과 무관하게 기동하므로, 운영이 아닌 환경(로컬 `.env`가 공유 Supabase를 가리킬 수 있다)은 키에
+환경 이름을 붙인다 — 그러지 않으면 로컬 서버의 하트비트가 운영의 슬립 구간을 "정상"으로 가린다.
 """
 
 from __future__ import annotations
@@ -18,12 +20,22 @@ from datetime import UTC, datetime, timedelta
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.utils.durable_state import get_durable, set_durable
 
 logger = structlog.get_logger()
 
 HEARTBEAT_KEY = "scheduler:heartbeat"
 OUTAGES_KEY = "scheduler:outages"
+
+
+def state_keys() -> tuple[str, str]:
+    """(하트비트 키, 중단 구간 키). 운영은 접미사 없는 키 — 이미 배포된 기록을 그대로 잇는다."""
+    if settings.app_env == "production":
+        return HEARTBEAT_KEY, OUTAGES_KEY
+    return f"{HEARTBEAT_KEY}:{settings.app_env}", f"{OUTAGES_KEY}:{settings.app_env}"
+
+
 HEARTBEAT_INTERVAL_MINUTES = 5
 # 하트비트 4번을 놓친 간격 — 재배포 재기동(수 분)은 중단으로 세지 않는다
 OUTAGE_THRESHOLD = timedelta(minutes=20)
@@ -88,15 +100,16 @@ def _dump_outages(outages: list[Outage]) -> str:
 async def record_heartbeat(db: AsyncSession, now: datetime | None = None) -> Outage | None:
     """하트비트를 남기고, 직전 기록과 멀리 떨어져 있으면 그 사이를 중단 구간으로 저장한다. 새 구간을 돌려준다."""
     now = now or datetime.now(UTC)
-    prev_raw = await get_durable(db, HEARTBEAT_KEY, commit=False)
+    heartbeat_key, outages_key = state_keys()
+    prev_raw = await get_durable(db, heartbeat_key, commit=False)
     prev = _parse_dt(prev_raw) if prev_raw else None
     outage: Outage | None = None
     if prev is not None and now - prev >= OUTAGE_THRESHOLD:
         outage = Outage(prev, now)
-        kept = [o for o in _load_outages(await get_durable(db, OUTAGES_KEY, commit=False)) if o.end >= now - _RETENTION]
+        kept = [o for o in _load_outages(await get_durable(db, outages_key, commit=False)) if o.end >= now - _RETENTION]
         kept.append(outage)
-        await set_durable(db, OUTAGES_KEY, _dump_outages(kept[-_MAX_OUTAGES:]), commit=False)
-    await set_durable(db, HEARTBEAT_KEY, now.isoformat(), commit=False)
+        await set_durable(db, outages_key, _dump_outages(kept[-_MAX_OUTAGES:]), commit=False)
+    await set_durable(db, heartbeat_key, now.isoformat(), commit=False)
     await db.commit()
     if outage is not None:
         logger.warning(
@@ -114,9 +127,10 @@ async def get_scheduler_health(
     """최근 `window_days`일 동안의 중단 구간(진행 중 구간 포함)과 마지막 하트비트."""
     now = now or datetime.now(UTC)
     window_start = now - timedelta(days=window_days)
-    heartbeat_raw = await get_durable(db, HEARTBEAT_KEY, commit=False)
+    heartbeat_key, outages_key = state_keys()
+    heartbeat_raw = await get_durable(db, heartbeat_key, commit=False)
     last = _parse_dt(heartbeat_raw) if heartbeat_raw else None
-    outages = _load_outages(await get_durable(db, OUTAGES_KEY, commit=False))
+    outages = _load_outages(await get_durable(db, outages_key, commit=False))
     if last is not None and now - last >= OUTAGE_THRESHOLD:
         outages.append(Outage(last, now, ongoing=True))
     clipped = [Outage(max(o.start, window_start), o.end, ongoing=o.ongoing) for o in outages if o.end > window_start]

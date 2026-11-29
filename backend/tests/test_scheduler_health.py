@@ -13,6 +13,13 @@ from app.services import scheduler_health_service as svc
 from tests.api_helpers import make_mock_db, make_user, setup_app
 
 NOW = datetime(2026, 11, 29, 3, 0, tzinfo=UTC)
+HB, OUT = svc.HEARTBEAT_KEY, svc.OUTAGES_KEY
+
+
+@pytest.fixture(autouse=True)
+def _production_env(monkeypatch):
+    # 운영 키(접미사 없음) 기준으로 본다 — 환경별 분리는 test_state_keys_separate_non_production
+    monkeypatch.setattr(svc.settings, "app_env", "production")
 
 
 class _Store:
@@ -57,16 +64,16 @@ async def _health(store: _Store, now: datetime):
 async def test_first_heartbeat_records_no_outage():
     store = _Store()
     assert await _record(store, NOW) is None
-    assert store.data[svc.HEARTBEAT_KEY] == NOW.isoformat()
-    assert svc.OUTAGES_KEY not in store.data
+    assert store.data[HB] == NOW.isoformat()
+    assert OUT not in store.data
 
 
 @pytest.mark.asyncio
 async def test_short_gap_is_not_an_outage():
     """재배포 재기동처럼 짧은 간격(20분 미만)은 중단으로 세지 않는다."""
-    store = _Store({svc.HEARTBEAT_KEY: (NOW - timedelta(minutes=15)).isoformat()})
+    store = _Store({HB: (NOW - timedelta(minutes=15)).isoformat()})
     assert await _record(store, NOW) is None
-    assert svc.OUTAGES_KEY not in store.data
+    assert OUT not in store.data
 
 
 @pytest.mark.asyncio
@@ -74,16 +81,16 @@ async def test_long_gap_records_outage_and_prunes_old():
     old = [(NOW - timedelta(days=20)).isoformat(), (NOW - timedelta(days=20) + timedelta(hours=1)).isoformat()]
     store = _Store(
         {
-            svc.HEARTBEAT_KEY: (NOW - timedelta(hours=6)).isoformat(),
-            svc.OUTAGES_KEY: json.dumps([old]),
+            HB: (NOW - timedelta(hours=6)).isoformat(),
+            OUT: json.dumps([old]),
         }
     )
     outage = await _record(store, NOW)
     assert outage is not None
     assert outage.minutes == 360
-    saved = json.loads(store.data[svc.OUTAGES_KEY])
+    saved = json.loads(store.data[OUT])
     assert saved == [[(NOW - timedelta(hours=6)).isoformat(), NOW.isoformat()]]  # 14일 지난 구간은 지움
-    assert store.data[svc.HEARTBEAT_KEY] == NOW.isoformat()
+    assert store.data[HB] == NOW.isoformat()
 
 
 @pytest.mark.asyncio
@@ -93,8 +100,8 @@ async def test_health_includes_ongoing_gap_and_clips_window():
     recent = [(NOW - timedelta(days=1)).isoformat(), (NOW - timedelta(days=1) + timedelta(minutes=90)).isoformat()]
     store = _Store(
         {
-            svc.HEARTBEAT_KEY: (NOW - timedelta(minutes=45)).isoformat(),
-            svc.OUTAGES_KEY: json.dumps([straddling, recent]),
+            HB: (NOW - timedelta(minutes=45)).isoformat(),
+            OUT: json.dumps([straddling, recent]),
         }
     )
     health = await _health(store, NOW)
@@ -106,7 +113,7 @@ async def test_health_includes_ongoing_gap_and_clips_window():
 
 @pytest.mark.asyncio
 async def test_health_ignores_corrupt_values():
-    store = _Store({svc.HEARTBEAT_KEY: "not-a-date", svc.OUTAGES_KEY: "{bad json"})
+    store = _Store({HB: "not-a-date", OUT: "{bad json"})
     health = await _health(store, NOW)
     assert health.outages == []
     assert health.last_heartbeat_at is None
@@ -122,6 +129,14 @@ async def test_job_reports_failure_without_raising():
     ):
         await job.run_scheduler_heartbeat()
     report.assert_called_once()
+
+
+def test_state_keys_separate_non_production(monkeypatch):
+    """로컬 서버가 공유 DB에 하트비트를 써서 운영 슬립 구간을 가리지 않게 — 운영만 접미사 없는 키."""
+    monkeypatch.setattr(svc.settings, "app_env", "production")
+    assert svc.state_keys() == ("scheduler:heartbeat", "scheduler:outages")
+    monkeypatch.setattr(svc.settings, "app_env", "development")
+    assert svc.state_keys() == ("scheduler:heartbeat:development", "scheduler:outages:development")
 
 
 def test_automation_health_endpoint(override_settings):
