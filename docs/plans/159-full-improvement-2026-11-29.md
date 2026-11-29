@@ -24,7 +24,7 @@
   - P3-H에 `jobs/challenge_deposit_reminder.py`를 추가한다. 이 잡은 같은 claim 방식(savepoint 미커밋 INSERT → 발송 → 커밋)이라 커밋이 실패하면 다시 보낸다.
   - "사용자 단위 생성 개수 상한 없음"(계좌·포트폴리오·챌린지·전술·리밸런싱 알림)을 관찰 항목으로 적는다.
 
-## 배치 A — 백엔드 실버그·보안 (마이그레이션 없음) — 구현
+## 배치 A — 백엔드 실버그·보안 (마이그레이션 없음) — 구현(PR #351)
 
 > 구현 결과: A1은 요청 로그 경로를 `redact_url_path`로, Sentry는 `before_send`(`scrub_event`)와 `before_send_span`(`scrub_span`)으로 가린다 — sentry-sdk 3.0에는 `before_send_transaction`이 없고 트랜잭션 대신 span이 따로 나간다. A2는 두 라우트가 `shared_limit(scope="rebalancing_alert_test")` 한 버킷. A4 미래 날짜 검증은 `_validators.NotFutureDate`로 합쳐 매매·입출금·nestlio가 같이 쓴다(patch 경로 `app.schemas._validators.today_kst`). A5는 소프트 삭제라 남아 있는 **기존 연결은 저장을 막지 않는다**(빼면 범위가 "전체 계좌"로 넓어질 수 있어 거부만 새 연결에), `_claim_target`도 활성 계좌만. A6 상한: 수기 포지션 500, 계좌 id 목록·순서 변경 200.
 - **A1. 주문 승인 토큰이 로그에 남는다.** `app/main.py:162`의 `http_request` 로그가 `path=request.url.path`를 그대로 남긴다.
@@ -45,7 +45,9 @@
 - **A5. 삭제된 계좌가 포트폴리오에 연결된다.** `services/portfolio/portfolio_crud_service.py:43` `validate_owned_account_ids`에 `is_active` 조건을 추가한다.
 - **A6. 요청 목록에 길이 상한이 없다.** 기존 패턴대로 `max_length`를 붙인다. 대상은 `api/v1/positions.py:100`의 `positions`, `schemas/asset.py:309` `account_ids`, `schemas/portfolio.py:51,68,87`이다.
 
-## 배치 B — 프론트 실버그
+## 배치 B — 프론트 실버그 — 구현(PR #352)
+
+> 구현 결과: B1은 공용 `portfolioOverviewQuery`를 `fetchQuery`로(자산탭 `PortfolioPage`도 같은 정의). 편집기에서 고른 계좌로 한정하는 것은 기존 동작(전체 보유)과 범위가 달라 하지 않았다. B2는 연속 3회 `idle`(시작 직후 기록 전 idle 한두 번은 기다림). B4는 `isFetchedAfterMount`로 편집·저장을 막는다.
 - **B1. "현재 보유 종목으로 채우기".** `components/portfolio-analysis/UnifiedPortfolioEditor.tsx:297`이 `qc.getQueryData(portfolioOverview())`를 쓴다.
   - 이 캐시는 자산 › 투자현황 › 전체를 거쳐야 생긴다. 그래서 리밸런싱으로 바로 들어오면 "보유 종목 데이터가 없습니다"가 뜬다.
   - 수정: `await qc.fetchQuery(portfolioOverviewQuery…)`(기존 `queryOptions.ts` 재사용)로 바꾸고, 로딩 중에는 버튼을 비활성화한다.
@@ -58,7 +60,9 @@
   - `useOptimizationSuggestions` → `MonthlyOptimizationCard`가 실패해도 "배당이 균등하게 분배되어 있습니다"를 보여 준다.
 - **B4. 후보 ETF가 옛 목록으로 저장된다.** `GoalCandidateManagerModal.tsx:50-53`의 가드가 `isFetching` 중에도 저장을 허용한다. 그러면 백엔드가 방금 자동으로 추가한 ETF가 덮인다. 가드에 `isFetching`을 추가한다.
 
-## 배치 C — 158 후속 (계측 신뢰도·홈 경고)
+## 배치 C — 158 후속 (계측 신뢰도·홈 경고) — 구현(PR #353)
+
+> 구현 결과: C1은 `useTrackToolUsage`를 없애고 펼칠 때 `trackUsage`. C2는 기본 보기를 직접 분석 실행 때 센다. C4는 접두사 패턴 + 사용자·하루 키 200개(`MAX_SCREENS_PER_DAY`), 프론트도 같은 접두사만 모은다. C5는 `missed_auto_run_days`가 잡과 같은 tick 조건을 다시 세워 그날 tick이 전부 중단 안일 때만 — 문구는 "서버가 멈춰 자동 실행이 빠졌어요".
 - **C1. 도구 카운터가 "열려 있음"을 셉다.**
   - 대상: `TacticalBacktestSection.tsx:73`(열림 상태 localStorage 유지)과 `SavingsSimulatorCard.tsx:270`(마운트마다 셈).
   - 지금은 한 번 열어 두면 방문할 때마다 사용으로 집계된다. 사용자가 직접 열거나 실행한 순간에만 세도록 바꾼다.
@@ -74,7 +78,9 @@
     - 깨운 요청 자체가 "진행 중 중단"으로 잡히는 경계도 함께 처리한다.
   - 설정 › 알림의 `AutomationHealthNote`는 지금처럼 전체 중단을 보여 준다.
 
-## 배치 D — 신뢰성·정리 (위험 낮음)
+## 배치 D — 신뢰성·정리 (위험 낮음) — 구현(PR #354)
+
+> 구현 결과: D4는 `toLocaleString()` 47곳 전부. D6의 `queryOptions` 이동·`holdings.ts` 포매터는 동작 차이(반올림 vs 절사)가 있어 하지 않았다. D2는 sync-prices 성공 경로 테스트가 없어 기존 테스트 통과로만 확인했다.
 - **D1. 외부 HTTP 호출 중에 DB 커넥션을 잡고 있는 잡.** `jobs/dca_cash_shortfall.py:59`, `jobs/goal_achievement.py:186`이 해당한다. 발송 전에 `release_read_connection`이나 `commit()`으로 커넥션을 반납한다(124·125 패턴).
 - **D2. 가격만 바뀌었는데 비싼 캐시를 지운다.** `api/v1/positions.py:241`(`sync-prices`)와 `api/v1/external.py:352`(nestlio 입금)가 `invalidate_asset_account_caches`를 기본값으로 부른다. 그래서 MVO·팩터·프론티어·리스크와 KIS 실현손익 캐시까지 지워진다. `positions_changed=False`를 넘긴다.
 - **D3. CI fetch-depth.** `build-android.yml` checkout의 `${{ github.event_name == 'push' && 0 || 1 }}`는 항상 1이 된다(GitHub 표현식에서 `0`은 거짓으로 취급된다). `fromJSON`이나 문자열로 고친다.
