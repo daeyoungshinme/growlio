@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -187,3 +187,22 @@ class SettingsResponse(BaseModel):
     auto_rebalancing_max_order_value_krw: float = 50_000_000.0
     # 유저 단위 하루 합산 거래대금 상한 — None이면 무제한(기본값). 위 1건당 상한과 별개(app/models/user.py 참고).
     auto_rebalancing_daily_value_cap_krw: float | None = None
+
+
+class SchedulerOutageOut(BaseModel):
+    """자동 점검(스케줄러)이 멈춰 있던 구간 — 조회 창 시작 이전 부분은 잘라 낸 값."""
+
+    start: datetime
+    end: datetime
+    minutes: int
+    ongoing: bool  # 마지막 하트비트 이후 아직 기록이 없는 구간(깨어난 직후 첫 기록 전)
+
+
+class AutomationHealthResponse(BaseModel):
+    """GET /settings/automation-health — 서버 자동 점검이 멈춘 시간(plans/158 A). 사용자 무관 전역 값."""
+
+    last_heartbeat_at: datetime | None
+    window_days: int
+    outage_count: int
+    outage_minutes: int
+    outages: list[SchedulerOutageOut]  # 최근 것부터 최대 5건

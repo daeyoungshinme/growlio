@@ -15,6 +15,7 @@ import CollapsibleCard from "@/components/common/CollapsibleCard";
 import EmptyState from "@/components/common/EmptyState";
 import Tabs from "@/components/common/Tabs";
 import RebalancingAlertSummaryCard from "@/components/settings/RebalancingAlertSummaryCard";
+import AutomationHealthNote from "@/components/settings/AutomationHealthNote";
 import { ExchangeRateAlertSection } from "@/components/settings/ExchangeRateAlertSection";
 import { StockPriceAlertSection } from "@/components/settings/StockPriceAlertSection";
 import { MarketSignalAlertSection } from "@/components/settings/MarketSignalAlertSection";
@@ -220,6 +221,7 @@ export default function NotificationSettingsPage() {
       {/* 카드 중첩(외곽 SectionCard 안에 SectionCard 3개)을 평탄화 — 각 섹션이 최상위 카드(U14) */}
       <SectionCard title="리밸런싱 자동화">
         <RebalancingAlertSummaryCard />
+        <AutomationHealthNote />
       </SectionCard>
 
       {/* 공통 알림 수신 이메일 — 전체 알림 유형에 적용 */}

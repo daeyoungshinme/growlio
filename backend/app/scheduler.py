@@ -67,12 +67,14 @@ def init_scheduler() -> None:
     from app.jobs.rebalancing_plan_buy_execution import run_rebalancing_plan_buy_execution
     from app.jobs.rebalancing_plan_sell_expiry import run_rebalancing_plan_sell_expiry
     from app.jobs.recommendation_drift_alert import run_recommendation_drift_alert
+    from app.jobs.scheduler_heartbeat import run_scheduler_heartbeat
     from app.jobs.startup_warmup import run_startup_warmup
     from app.jobs.stock_price_alert import run_stock_price_alert_check
     from app.jobs.tactical_regime_check import run_tactical_regime_check
     from app.jobs.token_refresh import refresh_all_user_tokens
     from app.jobs.year_end_tax_reminder import run_year_end_tax_reminder
     from app.services.market_data.yahoo_price import refresh_kosdaq_tickers
+    from app.services.scheduler_health_service import HEARTBEAT_INTERVAL_MINUTES
 
     def kst(**kwargs: str | int) -> CronTrigger:
         return CronTrigger(timezone="Asia/Seoul", **kwargs)
@@ -112,6 +114,8 @@ def init_scheduler() -> None:
         (run_app_state_sweep, kst(hour=4, minute=10), "app_state_sweep"),
         (refresh_kosdaq_tickers, kst(hour=7, minute=0), "kosdaq_tickers_refresh"),
         (run_periodic_catchup, kst(hour="10-21", minute=25), "periodic_catchup"),
+        # 중단 구간 기록(plans/158 A) — 무료 플랜 슬립 동안 AUTO 실행·알림이 멈춘 사실을 화면에 보이기 위함
+        (run_scheduler_heartbeat, IntervalTrigger(minutes=HEARTBEAT_INTERVAL_MINUTES), "scheduler_heartbeat"),
     ]
     for func, trigger, job_id in jobs:
         scheduler.add_job(func, trigger, id=job_id, replace_existing=True)
@@ -122,6 +126,8 @@ def init_scheduler() -> None:
 
     # 슬립에서 깨어난 직후에도 보충한다 — 예열이 끝날 시간을 두고
     scheduler.modify_job("periodic_catchup", next_run_time=now_kst() + timedelta(minutes=2))
+    # 깨어난 직후 바로 — 잠든 구간을 첫 요청 직후부터 기록해 둔다
+    scheduler.modify_job("scheduler_heartbeat", next_run_time=now_kst())
 
     scheduler.add_listener(_on_job_event, EVENT_JOB_ERROR | EVENT_JOB_MISSED)
     scheduler.start()
