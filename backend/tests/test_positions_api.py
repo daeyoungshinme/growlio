@@ -441,6 +441,7 @@ class TestSyncPositionPrices:
                 patch("app.api.v1.positions.fetch_usd_krw", AsyncMock(return_value=None)),
                 patch("app.api.v1.positions.upsert_snapshot", AsyncMock(return_value=mock_snap)),
                 patch("app.api.v1.positions.sync_snapshot_positions", AsyncMock()),
+                patch("app.api.v1.positions.invalidate_asset_account_caches", AsyncMock()) as invalidate,
                 TestClient(app, raise_server_exceptions=False) as client,
             ):
                 resp = client.post(f"/api/v1/assets/{account.id}/positions/sync-prices")
@@ -448,6 +449,8 @@ class TestSyncPositionPrices:
         data = resp.json()
         assert "positions" in data
         assert account.manual_amount == pytest.approx(mock_pos.current_price * mock_pos.qty + 100_000.0)
+        # 현재가만 바뀌었다 — 추천·위험·실현손익 캐시는 지우지 않는다(plans/159 D2)
+        assert invalidate.await_args.kwargs == {"positions_changed": False, "holdings_changed": False}
 
     def test_sync_prices_overseas_applies_usd_rate(self, override_settings):
         """해외 종목 환율 적용 경로 (lines 181, 187)."""

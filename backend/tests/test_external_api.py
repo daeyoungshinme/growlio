@@ -232,7 +232,7 @@ class TestCreateExternalTransaction:
             patches[2],
             patches[3],
             patches[4] as upsert_mock,
-            patches[5],
+            patches[5] as invalidate,
             TestClient(app, raise_server_exceptions=False) as client,
         ):
             resp = client.post(
@@ -247,6 +247,8 @@ class TestCreateExternalTransaction:
             )
 
         assert resp.status_code == 201
+        # 입출금은 보유를 바꾸지 않는다 — 무거운 추천·위험 캐시는 남긴다(plans/159 D2)
+        assert invalidate.await_args.kwargs == {"positions_changed": False, "holdings_changed": False}
         body = resp.json()
         assert body["deposit_krw_adjusted"] is True
         assert body["deposit_krw"] == 150_000.0

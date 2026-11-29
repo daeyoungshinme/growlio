@@ -70,17 +70,6 @@ export default function UnifiedPortfolioEditor({
   const qc = useQueryClient();
   const [fillingHoldings, setFillingHoldings] = useState(false);
 
-  // 캐시를 읽기만 하면 자산탭(전체)을 거치지 않고 들어온 경우 "보유 종목 데이터가 없습니다"가 뜨고, 동기화 뒤
-  // stale 표시된 옛 보유로 채운다 — 신선하면 캐시, 아니면 받아 온다(plans/159 B1)
-  const handleFillFromHoldings = async () => {
-    setFillingHoldings(true);
-    try {
-      const overview = await qc.fetchQuery(portfolioOverviewQuery()).catch(() => undefined);
-      fillFromHoldings(overview);
-    } finally {
-      setFillingHoldings(false);
-    }
-  };
   const uid = useId();
   const [name, setName] = useState(initial?.name ?? initialName ?? "");
   const [baseType, setBaseType] = useState(initial?.base_type ?? BASE_TYPE_STOCK_ONLY);
@@ -141,6 +130,28 @@ export default function UnifiedPortfolioEditor({
 
   const isAllSelected =
     userOverrideIds === null || accounts.every((a) => selectedAccountIds.has(a.id));
+
+  // 캐시를 읽기만 하면 자산탭(전체)을 거치지 않고 들어온 경우 "보유 종목 데이터가 없습니다"가 뜨고, 동기화 뒤
+  // stale 표시된 옛 보유로 채운다 — 신선하면 캐시, 아니면 받아 온다(plans/159 B1). 일부 계좌만 고른
+  // 포트폴리오는 그 계좌 보유로만 채운다 — 전체 보유로 채우면 이 포트폴리오가 거래할 수 없는 종목이 들어간다
+  const handleFillFromHoldings = async () => {
+    setFillingHoldings(true);
+    try {
+      const overview = await qc.fetchQuery(portfolioOverviewQuery()).catch(() => undefined);
+      fillFromHoldings(
+        overview && !isAllSelected
+          ? {
+              ...overview,
+              all_positions: overview.all_positions.filter((p) =>
+                selectedAccountIds.has(p.account_id),
+              ),
+            }
+          : overview,
+      );
+    } finally {
+      setFillingHoldings(false);
+    }
+  };
 
   // "지수로 묶기"(plans/74) — 분석 대상 계좌의 보유 종목 기준 제안. 펼칠 때만 조회한다
   const [groupPickerOpen, setGroupPickerOpen] = useState(false);

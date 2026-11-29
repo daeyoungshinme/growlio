@@ -47,7 +47,7 @@
 
 ## 배치 B — 프론트 실버그 — 구현(PR #352)
 
-> 구현 결과: B1은 공용 `portfolioOverviewQuery`를 `fetchQuery`로(자산탭 `PortfolioPage`도 같은 정의). 편집기에서 고른 계좌로 한정하는 것은 기존 동작(전체 보유)과 범위가 달라 하지 않았다. B2는 연속 3회 `idle`(시작 직후 기록 전 idle 한두 번은 기다림). B4는 `isFetchedAfterMount`로 편집·저장을 막는다.
+> 구현 결과: B1은 공용 `portfolioOverviewQuery`를 `fetchQuery`로(자산탭 `PortfolioPage`도 같은 정의). 후속(사용자 결정)으로 일부 계좌만 고른 포트폴리오는 그 계좌 보유로만 채운다 — 전체 조회 overview라 합산 제외 계좌만 고르면 보유가 비어 보인다. B2는 연속 3회 `idle`(시작 직후 기록 전 idle 한두 번은 기다림). B4는 `isFetchedAfterMount`로 편집·저장을 막는다.
 - **B1. "현재 보유 종목으로 채우기".** `components/portfolio-analysis/UnifiedPortfolioEditor.tsx:297`이 `qc.getQueryData(portfolioOverview())`를 쓴다.
   - 이 캐시는 자산 › 투자현황 › 전체를 거쳐야 생긴다. 그래서 리밸런싱으로 바로 들어오면 "보유 종목 데이터가 없습니다"가 뜬다.
   - 수정: `await qc.fetchQuery(portfolioOverviewQuery…)`(기존 `queryOptions.ts` 재사용)로 바꾸고, 로딩 중에는 버튼을 비활성화한다.
@@ -80,7 +80,7 @@
 
 ## 배치 D — 신뢰성·정리 (위험 낮음) — 구현(PR #354)
 
-> 구현 결과: D4는 `toLocaleString()` 47곳 전부. D6의 `queryOptions` 이동·`holdings.ts` 포매터는 동작 차이(반올림 vs 절사)가 있어 하지 않았다. D2는 sync-prices 성공 경로 테스트가 없어 기존 테스트 통과로만 확인했다.
+> 구현 결과: D4는 `toLocaleString()` 47곳 전부. D2는 후속으로 sync-prices·nestlio 입금 테스트가 무효화 인자를 검사한다. 3초 재탭 확인은 후속으로 `useTapToConfirm` 하나로 합쳤다(3곳). 하지 않은 것: 환율 알림 쿼리 이동(이미 같은 키·같은 설정이고 `useAlertCrud`에 넘기려면 타입 캐스트만 는다), `holdings.ts` 배당 표시 포매터(반올림 vs `fmtKrwPrice` 절사 — 표시값이 바뀐다).
 - **D1. 외부 HTTP 호출 중에 DB 커넥션을 잡고 있는 잡.** `jobs/dca_cash_shortfall.py:59`, `jobs/goal_achievement.py:186`이 해당한다. 발송 전에 `release_read_connection`이나 `commit()`으로 커넥션을 반납한다(124·125 패턴).
 - **D2. 가격만 바뀌었는데 비싼 캐시를 지운다.** `api/v1/positions.py:241`(`sync-prices`)와 `api/v1/external.py:352`(nestlio 입금)가 `invalidate_asset_account_caches`를 기본값으로 부른다. 그래서 MVO·팩터·프론티어·리스크와 KIS 실현손익 캐시까지 지워진다. `positions_changed=False`를 넘긴다.
 - **D3. CI fetch-depth.** `build-android.yml` checkout의 `${{ github.event_name == 'push' && 0 || 1 }}`는 항상 1이 된다(GitHub 표현식에서 `0`은 거짓으로 취급된다). `fromJSON`이나 문자열로 고친다.
