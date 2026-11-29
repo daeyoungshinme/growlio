@@ -358,3 +358,19 @@ async def test_batch_sync_does_not_revert_concurrent_account_edits():
             await cleanup.execute(delete(User).where(User.id == user_id))
             await cleanup.commit()
         await engine.dispose()
+
+
+class TestUsageDaily:
+    async def test_record_usage_accumulates_per_day(self, pg: AsyncSession):
+        """plans/158 C — 같은 날 같은 화면은 횟수가 더해지고(ON CONFLICT 복합 PK), 요약은 합계순."""
+        from app.services.usage_service import record_usage, summarize_usage
+
+        user, _ = await _user_and_account(pg)
+        today = today_kst()
+        await record_usage(pg, user.id, {"rebalancing:진단": 2, "home": 1}, day=today)
+        await record_usage(pg, user.id, {"rebalancing:진단": 3}, day=today)
+        await record_usage(pg, user.id, {"home": 1}, day=today - timedelta(days=1))
+
+        summary = await summarize_usage(pg, user.id, days=7)
+        assert summary[0] == ("rebalancing:진단", 5, 1, today)
+        assert summary[1] == ("home", 2, 2, today)

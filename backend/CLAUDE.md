@@ -100,6 +100,7 @@ insights.py              인사이트·진단
 market_signals.py        복합 시장 신호
 tactical.py              전술 배분. GET /tactical/market은 **/{portfolio_id}보다 먼저 선언**. POST /{id}/apply는 목표만 저장(**주문 없음**, fraction<1은 분할)
 positions.py             포지션 CRUD + 현재가 sync (/assets/{id}/positions)
+usage.py                 화면 사용 횟수 기록(POST /usage, 화면 키별 일 합산)·요약(GET /usage/summary) — 내부 계측(plans/158 C), 외부 전송 없음
 external.py              자매 앱 nestlio 전용(같은 Supabase JWT, growlio 프론트 미사용). 조회는 services/external_queries.py. POST /external/transactions의 external_ref는 멱등 키(재전송 → duplicate=True). GET /external/goal은 요약 실패 시 그 필드만 None
 _account_deps.py         계좌 소유권 검증(get_owned_account) + get_owned_or_404 재노출
 _alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토리, `count_user_alerts`(생성 상한)
@@ -204,6 +205,7 @@ _alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토�
 - `risk_service.py` — 진단 위험 지표. 종가를 **날짜로** 맞추고(국내·미국 휴장일 차이) 미국 상장은 `USDKRW=X`로 원화 환산, 증권 계좌 예수금은 수익률 0 자산, 베타는 주간 수익률. `fetch_yf_daily_returns`(날짜 없는 list)를 다시 쓰면 순번 정렬 버그가 돌아온다
 - `estimation.py` — Ledoit-Wolf 공분산·James-Stein 기대수익률 축소(고정 노이즈분산 사용 — 표본분산 재사용 시 축소 상쇄 버그). `goal/goal_portfolio_optimizer`·`portfolio_optimizer` 공용이라 평면
 - `action_items_service.py` — 홈 "지금 할 일" 최대 5건, 소스별 실패 격리. `REBALANCE_GROUP_ID`·`TIMING_LABEL`은 프론트(`api/dashboard.ts`·`rebalancingTiming`)와 같은 값. `RECOMMENDATION_DRIFT`는 **캐시에 있는 추천만**(`peek_drifted_portfolios` — 홈에서 계산 안 함), 적용한 추천 종류를 저장하지 않으므로 캐시된 추천 **모두와** 3%p 넘게 다를 때만. 세금 소스만 15분 캐시 — 세금 입력이 바뀌는 새 경로는 `invalidate_tax_action_items_cache`도 부를 것
+- `usage_service.py` — 화면 사용 횟수 upsert(복합 PK `user_id·day·screen`, `count` 가산)·기간 요약. 키 형식은 `schemas/usage.SCREEN_KEY_PATTERN`(프론트 `utils/usageTracking`과 같게)
 - `scheduler_health_service.py` — 스케줄러 하트비트·중단 구간(`app_state` 전역 키 2개, 20분 이상 간격만 중단). 조회는 마지막 하트비트가 오래됐으면 진행 중 구간을 더한다(깨어난 직후 첫 기록 전 요청). 홈 `AUTOMATION_PAUSED`는 AUTO 알림 사용자에게 7일 30분 이상일 때만
 - `challenge_service.py` — 스트릭 단위는 "월 순입금>0"(목표액 수정해도 과거 스트릭 불변). `deadline_month`가 지나면 그 달까지만 세고(`is_expired`, status는 그대로) 독려·결산·배지 쿼리는 `not_expired_clause`로 거른다
 - `dca_service.py` · `dca_cash_shortfall_service.py`(적립 자동매수 전 예수금 부족 판정, 잡·action-items 공유 — 원화·달러를 따로 비교하고 분할은 실행과 같은 규칙) · `backtest/`(`backtest_service.py` + `backtest_metrics.py`) · `dart_service.py`

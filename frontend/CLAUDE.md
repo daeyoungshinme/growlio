@@ -155,6 +155,7 @@ _모바일/네이티브_
 _기타_
 
 - `useInsights` · `useLogout` · `useOnlineStatus`
+- `useUsageTracking` — 화면 전환 사용 횟수(plans/158 C, `AppLayout`에서 1회 마운트). 보조 도구는 `useTrackToolUsage(이름, 열림)`·`trackUsage("tool:…")`(`utils/usageTracking` — 키 형식은 백엔드 `SCREEN_KEY_PATTERN`과 같게). 전송 실패는 삼킨다
 
 ### constants/
 

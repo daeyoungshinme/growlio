@@ -5,6 +5,7 @@ import CollapsibleCard from "@/components/common/CollapsibleCard";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import SegmentedControl from "@/components/common/SegmentedControl";
 import { useCollapsible } from "@/hooks/useCollapsible";
+import { useTrackToolUsage } from "@/hooks/useUsageTracking";
 import { useTacticalBacktest } from "@/hooks/useTacticalAllocation";
 import { extractErrorMessage } from "@/utils/error";
 import { fmtPct } from "@/utils/format";
@@ -70,6 +71,7 @@ interface Props {
 /** 전술 배분 규칙을 과거 일봉에 재현한 백테스트 — 보조 도구라 기본 접힘(백테스트 카드와 같은 예외). */
 export default function TacticalBacktestSection({ portfolioId }: Props) {
   const [isOpen, toggle] = useCollapsible(false, "growlio:rebalancing:tactical-backtest-open");
+  useTrackToolUsage("전술 백테스트", isOpen);
   const [years, setYears] = useState<YearOption>("10");
   const { data, isLoading, isError, error } = useTacticalBacktest(
     portfolioId,

@@ -8,6 +8,7 @@ import RebalancingTable from "@/components/rebalancing/RebalancingTable";
 import RebalancingStrategyCard from "@/components/rebalancing/RebalancingStrategyCard";
 import AutomationStatusBar from "@/components/rebalancing/AutomationStatusBar";
 import SegmentedControl from "@/components/common/SegmentedControl";
+import { trackUsage } from "@/utils/usageTracking";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import { useAnalysisState } from "@/hooks/useAnalysisState";
 import {
@@ -112,6 +113,8 @@ export function AnalysisPanel({
   }, [portfolioId, triggerRebalancingAnalysis]);
 
   const handleViewChange = (next: AnalysisView) => {
+    const label = VIEW_OPTIONS.find((o) => o.value === next)?.label;
+    if (label) trackUsage(`tool:${label}`);
     if (next === "backtest") {
       setBacktestFor(portfolioId);
       return;
