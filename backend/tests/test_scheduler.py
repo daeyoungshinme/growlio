@@ -35,6 +35,7 @@ EXPECTED_JOB_IDS = {
     "kosdaq_tickers_refresh",
     "periodic_catchup",
     "startup_warmup",
+    "scheduler_heartbeat",
 }
 
 

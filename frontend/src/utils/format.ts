@@ -220,3 +220,11 @@ export function relativeTime(at: string | number): string {
   if (diffMin >= 1) return `${diffMin}분 전`;
   return "방금 전";
 }
+
+/** 분 → "45분" / "2시간" / "3시간 10분" */
+export function fmtDurationMinutes(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  if (hours === 0) return `${mins}분`;
+  return mins === 0 ? `${hours}시간` : `${hours}시간 ${mins}분`;
+}

@@ -64,6 +64,28 @@ export interface SettingsData {
 
 export const fetchSettings = (): Promise<SettingsData> => apiGet<SettingsData>("/settings");
 
+/** 서버 자동 점검(스케줄러)이 멈춰 있던 구간 — 조회 창 이전 부분은 잘라 낸 값 */
+export interface SchedulerOutage {
+  start: string;
+  end: string;
+  minutes: number;
+  /** 마지막 하트비트 이후 아직 기록이 없는 구간(깨어난 직후 첫 기록 전) */
+  ongoing: boolean;
+}
+
+/** GET /settings/automation-health — 무료 서버 슬립으로 자동 실행·알림이 멈춘 시간(plans/158 A) */
+export interface AutomationHealth {
+  last_heartbeat_at: string | null;
+  window_days: number;
+  outage_count: number;
+  outage_minutes: number;
+  /** 최근 것부터 최대 5건 */
+  outages: SchedulerOutage[];
+}
+
+export const fetchAutomationHealth = (): Promise<AutomationHealth> =>
+  apiGet<AutomationHealth>("/settings/automation-health");
+
 /** 목표 설정 부분 갱신 — 보낸 필드만 바뀐다(배당 계획 화면은 annual_dividend_goal만 보냄). */
 export interface GoalSettingsPayload {
   monthly_deposit_amount?: number | null;

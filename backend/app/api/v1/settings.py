@@ -19,6 +19,7 @@ from app.limiter import limiter
 from app.models.user import User, UserSettings
 from app.schemas.rebalancing.goal import GoalCandidateTicker
 from app.schemas.settings import (
+    AutomationHealthResponse,
     AutoRebalancingDailyCapUpdate,
     DartApiKeyUpdate,
     GoalCandidateTickersUpdate,
@@ -27,6 +28,7 @@ from app.schemas.settings import (
     IncomeBracketUpdate,
     NotificationEmailUpdate,
     PushTokenUpdate,
+    SchedulerOutageOut,
     SettingsResponse,
     ToggleUpdate,
 )
@@ -34,6 +36,7 @@ from app.services._settings_queries import get_or_create_settings, get_settings_
 from app.services.accounts.credential_service import encrypt
 from app.services.dart_service import reset_corp_code_failures
 from app.services.goal.goal_age_recommendation_service import age_group_from_birth_year
+from app.services.scheduler_health_service import get_scheduler_health
 from app.utils.cache_invalidation import (
     invalidate_dividend_caches,
     invalidate_goal_recommendation_caches,
@@ -122,6 +125,27 @@ async def get_settings(
         income_bracket=IncomeBracket(row.income_bracket) if row.income_bracket else None,
         auto_rebalancing_max_order_value_krw=settings.auto_rebalancing_max_order_value_krw,
         auto_rebalancing_daily_value_cap_krw=opt_float(row.auto_rebalancing_daily_value_cap_krw),
+    )
+
+
+@router.get("/automation-health", response_model=AutomationHealthResponse)
+@limiter.limit("30/minute")
+async def get_automation_health(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """서버 자동 점검(AUTO 실행·알림 잡)이 최근 며칠 동안 멈춰 있던 구간(plans/158 A)."""
+    health = await get_scheduler_health(db)
+    return AutomationHealthResponse(
+        last_heartbeat_at=health.last_heartbeat_at,
+        window_days=health.window_days,
+        outage_count=len(health.outages),
+        outage_minutes=health.outage_minutes,
+        outages=[
+            SchedulerOutageOut(start=o.start, end=o.end, minutes=o.minutes, ongoing=o.ongoing)
+            for o in health.outages[:5]
+        ],
     )
 
 

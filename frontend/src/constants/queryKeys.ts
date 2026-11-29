@@ -53,6 +53,8 @@ export const QUERY_KEYS = {
   dipBuy: ["dip-buy"] as const,
   challenges: ["challenges"] as const,
   settings: ["settings"] as const,
+  /** 서버 자동 점검 중단 구간(plans/158 A) — 사용자 무관 전역 값 */
+  automationHealth: ["automation-health"] as const,
   exchangeRate: ["exchange-rate"] as const,
   usdKrwOn: (date: string) => ["usd-krw-on", date] as const,
   exchangeRateAlerts: ["exchange-rate-alerts"] as const,

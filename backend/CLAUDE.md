@@ -90,7 +90,7 @@ rebalancing.py           리밸런싱 분석(portfolios/{id}/analyze) + 목표 �
 rebalancing_execution.py 주문 실행·이력 + 미체결 취소(POST /history/results/{id}/cancel)
 rebalancing_plan.py      대기 플랜 조회/취소/승인 + 환전 대기 재매수(retry-fx) (인증 필요)
 rebalancing_plan_public.py 이메일 링크 토큰 액션 — **인증 없음, Depends(get_current_user) 사용 금지**
-settings.py              DART 키 + 목표/알림 설정 (브로커 자격증명은 assets.py 소관)
+settings.py              DART 키 + 목표/알림 설정 + GET /automation-health(서버 자동 점검 중단 구간, 전역 값) (브로커 자격증명은 assets.py 소관)
 stocks.py                종목 검색 + /stocks/{index-region,exchange-rate,exchange-rate/on,price,prices-batch} — `exchange-rate/on?date=`은 지난 날짜 종가(수기 해외 매매 환산, 오늘·미래는 400)
 tax.py                   /tax/{summary,overseas-positions,overseas-realized,isa-status,pension-contribution,action-plan}
 transactions.py          입출금/배당 CRUD
@@ -204,6 +204,7 @@ _alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토�
 - `risk_service.py` — 진단 위험 지표. 종가를 **날짜로** 맞추고(국내·미국 휴장일 차이) 미국 상장은 `USDKRW=X`로 원화 환산, 증권 계좌 예수금은 수익률 0 자산, 베타는 주간 수익률. `fetch_yf_daily_returns`(날짜 없는 list)를 다시 쓰면 순번 정렬 버그가 돌아온다
 - `estimation.py` — Ledoit-Wolf 공분산·James-Stein 기대수익률 축소(고정 노이즈분산 사용 — 표본분산 재사용 시 축소 상쇄 버그). `goal/goal_portfolio_optimizer`·`portfolio_optimizer` 공용이라 평면
 - `action_items_service.py` — 홈 "지금 할 일" 최대 5건, 소스별 실패 격리. `REBALANCE_GROUP_ID`·`TIMING_LABEL`은 프론트(`api/dashboard.ts`·`rebalancingTiming`)와 같은 값. `RECOMMENDATION_DRIFT`는 **캐시에 있는 추천만**(`peek_drifted_portfolios` — 홈에서 계산 안 함), 적용한 추천 종류를 저장하지 않으므로 캐시된 추천 **모두와** 3%p 넘게 다를 때만. 세금 소스만 15분 캐시 — 세금 입력이 바뀌는 새 경로는 `invalidate_tax_action_items_cache`도 부를 것
+- `scheduler_health_service.py` — 스케줄러 하트비트·중단 구간(`app_state` 전역 키 2개, 20분 이상 간격만 중단). 조회는 마지막 하트비트가 오래됐으면 진행 중 구간을 더한다(깨어난 직후 첫 기록 전 요청). 홈 `AUTOMATION_PAUSED`는 AUTO 알림 사용자에게 7일 30분 이상일 때만
 - `challenge_service.py` — 스트릭 단위는 "월 순입금>0"(목표액 수정해도 과거 스트릭 불변). `deadline_month`가 지나면 그 달까지만 세고(`is_expired`, status는 그대로) 독려·결산·배지 쿼리는 `not_expired_clause`로 거른다
 - `dca_service.py` · `dca_cash_shortfall_service.py`(적립 자동매수 전 예수금 부족 판정, 잡·action-items 공유 — 원화·달러를 따로 비교하고 분할은 실행과 같은 규칙) · `backtest/`(`backtest_service.py` + `backtest_metrics.py`) · `dart_service.py`
 - `fx_plan_service.py` — 환율 1년 위치와 해외 적립 필요 달러의 분할 환전 구간(**예측 아님**). 보유 달러는 **활성 증권 계좌 전체의 동기화 `deposit_usd`** — 로딩 경로에서 증권사 실시간 조회 금지(plans/127). `WAITING_FX` 부족분은 **그 leg 실행 계좌 달러로만** 상쇄. 구간 알림은 `fx_plan_alerts.sync_fx_plan_alerts`(`source=FX_PLAN`) — **MANUAL 알림은 건드리지 않고**, 범위(`portfolio_id`/`fx_need_id`)끼리 서로 안 건드린다(`_in_scope`, 프론트 `utils/fxPlanAlerts`와 같은 규칙). 포트폴리오 계획끼리 목표 환율이 같으면 알림은 하나(`skipped_shared`). 링크 탭 이름은 프론트 `INVEST_PLAN_TABS`와 같아야 함
@@ -280,6 +281,7 @@ scheduler.py    init_scheduler()의 jobs 스펙 리스트
 | `startup_warmup.py` | 기동 직후 1회 | 환율·JWKS·시장신호·차트 지표·환율 1년 일봉·전술 틸트 입력 예열 |
 | `periodic_catchup.py` | 기동 2분 뒤 + 10~21시 매시 25분 | 놓친 월간 잡 보충(1~3일: 리포트·챌린지 결산, 25~28일: 독려). 월 단위 dedup이 있는 잡만 넣을 것 |
 | `cache_sweep.py` / `app_state_sweep.py` | 15분 / 04:10 | 만료 캐시 / durable row 청소 |
+| `scheduler_heartbeat.py` | 5분 + 기동 직후 | 마지막 실행 시각·중단 구간 기록(`scheduler_health_service`) — 슬립 동안 AUTO 실행이 빠진 걸 화면에 보이기 위함 |
 | `kosdaq_tickers_refresh` (`market_data/yahoo_price.py`, jobs 파일 없음) | 기동 직후 + 07:00 | KOSDAQ 종목 목록(`.KQ` 교정용) |
 | `_job_helpers.py` | — | job 공통 헬퍼(`run_alert_job`·`peak_rss_mb`·`challenge_reminder_recipients`). 유저별 루프 `run_per_user`·`report_job_failure`는 `core/job_runner.py`(알림 서비스도 쓰므로 core) |
 
@@ -288,7 +290,7 @@ scheduler.py    init_scheduler()의 jobs 스펙 리스트
 ### 스케줄러 실행 제약 (운영)
 
 - 잡은 전부 웹 프로세스 안 APScheduler(메모리 jobstore). **Render 무료 플랜은 15분 무요청 시 잠들고, 그동안 AUTO 실행 포함 모든 잡이 멈춘다.** `keep-alive.yml`(cron 10분)은 GitHub 스로틀로 실측 2~9시간 간격이라 효과 없음 — 외부 핑(UptimeRobot 등 5분)이나 유료 플랜 필요.
-- 재시작 사이 놓친 실행은 복구 안 됨. `misfire_grace_time`(900초)은 살아 있는 동안의 지연만 커버 — 월/주 1회 잡은 서비스 쪽 "오늘 이미 발송" dedup 유지.
+- 재시작 사이 놓친 실행은 복구 안 됨(AUTO 계획 생성은 지정 시각 ±4분 창이라 늦게도 안 돈다 — 중단 구간은 `scheduler_heartbeat`가 기록해 설정 › 알림·홈에 보인다). `misfire_grace_time`(900초)은 살아 있는 동안의 지연만 커버 — 월/주 1회 잡은 서비스 쪽 "오늘 이미 발송" dedup 유지.
 - 단일 인스턴스 전제 — 2개↑(무중단 재배포 겹침 포함)면 잡이 중복 실행된다.
 
 ### 횡단 관심사

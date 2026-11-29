@@ -235,6 +235,13 @@ vi.mock("@/api/settings", () => ({
     .fn()
     .mockResolvedValue({ annual_deposit_goal: null, retirement_target_year: null }),
   updateAutoRebalancingDailyCap: vi.fn().mockResolvedValue({}),
+  fetchAutomationHealth: vi.fn().mockResolvedValue({
+    last_heartbeat_at: null,
+    window_days: 7,
+    outage_count: 0,
+    outage_minutes: 0,
+    outages: [],
+  }),
 }));
 
 vi.mock("@/api/invest", () => ({

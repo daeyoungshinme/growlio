@@ -14,6 +14,7 @@ ActionItemKind = Literal[
     "CHALLENGE",
     "PARTIAL_FAILURE",
     "RECOMMENDATION_DRIFT",
+    "AUTOMATION_PAUSED",
 ]
 ActionItemPriority = Literal["HIGH", "MEDIUM", "LOW"]
 

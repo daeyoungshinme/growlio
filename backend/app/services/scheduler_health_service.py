@@ -1,0 +1,124 @@
+"""스케줄러 하트비트·중단 구간 기록 (plans/158 A).
+
+잡은 전부 웹 프로세스 안 APScheduler에서 돈다. Render 무료 플랜이 잠들면 AUTO 실행·알림이 함께 멈추는데,
+지금까지는 그 사실이 어디에도 남지 않았다. 5분 잡(`jobs/scheduler_heartbeat.py`)이 마지막 실행 시각을 남기고,
+직전 기록과의 간격이 `OUTAGE_THRESHOLD` 이상이면 그 사이를 중단 구간으로 기록한다.
+
+조회(`get_scheduler_health`)는 마지막 하트비트가 이미 오래됐으면 "지금까지"를 진행 중 구간으로 더한다 —
+깨어난 직후 첫 하트비트가 기록되기 전의 요청에서도 중단이 보이게 한다.
+전역 상태(사용자 무관)라 `app_state` 키 두 개만 쓴다. 만료 없음 — `app_state_sweep` 대상이 아니다.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.utils.durable_state import get_durable, set_durable
+
+logger = structlog.get_logger()
+
+HEARTBEAT_KEY = "scheduler:heartbeat"
+OUTAGES_KEY = "scheduler:outages"
+HEARTBEAT_INTERVAL_MINUTES = 5
+# 하트비트 4번을 놓친 간격 — 재배포 재기동(수 분)은 중단으로 세지 않는다
+OUTAGE_THRESHOLD = timedelta(minutes=20)
+_RETENTION = timedelta(days=14)
+_MAX_OUTAGES = 100
+HEALTH_WINDOW_DAYS = 7
+
+
+@dataclass(frozen=True)
+class Outage:
+    start: datetime
+    end: datetime
+    ongoing: bool = False
+
+    @property
+    def minutes(self) -> int:
+        return max(0, int((self.end - self.start).total_seconds() // 60))
+
+
+@dataclass(frozen=True)
+class SchedulerHealth:
+    last_heartbeat_at: datetime | None
+    window_days: int
+    outages: list[Outage]  # 최근 것부터, 조회 창 시작 이전 부분은 잘라 낸 값
+
+    @property
+    def outage_minutes(self) -> int:
+        return sum(o.minutes for o in self.outages)
+
+
+def _parse_dt(raw: str) -> datetime | None:
+    try:
+        value = datetime.fromisoformat(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def _load_outages(raw: str | None) -> list[Outage]:
+    if not raw:
+        return []
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        return []
+    outages: list[Outage] = []
+    if not isinstance(items, list):
+        return outages
+    for item in items:
+        if not isinstance(item, list) or len(item) != 2:
+            continue
+        start, end = _parse_dt(item[0]), _parse_dt(item[1])
+        if start is not None and end is not None and end > start:
+            outages.append(Outage(start, end))
+    return outages
+
+
+def _dump_outages(outages: list[Outage]) -> str:
+    return json.dumps([[o.start.isoformat(), o.end.isoformat()] for o in outages])
+
+
+async def record_heartbeat(db: AsyncSession, now: datetime | None = None) -> Outage | None:
+    """하트비트를 남기고, 직전 기록과 멀리 떨어져 있으면 그 사이를 중단 구간으로 저장한다. 새 구간을 돌려준다."""
+    now = now or datetime.now(UTC)
+    prev_raw = await get_durable(db, HEARTBEAT_KEY, commit=False)
+    prev = _parse_dt(prev_raw) if prev_raw else None
+    outage: Outage | None = None
+    if prev is not None and now - prev >= OUTAGE_THRESHOLD:
+        outage = Outage(prev, now)
+        kept = [o for o in _load_outages(await get_durable(db, OUTAGES_KEY, commit=False)) if o.end >= now - _RETENTION]
+        kept.append(outage)
+        await set_durable(db, OUTAGES_KEY, _dump_outages(kept[-_MAX_OUTAGES:]), commit=False)
+    await set_durable(db, HEARTBEAT_KEY, now.isoformat(), commit=False)
+    await db.commit()
+    if outage is not None:
+        logger.warning(
+            "scheduler_outage_detected",
+            minutes=outage.minutes,
+            start=outage.start.isoformat(),
+            end=outage.end.isoformat(),
+        )
+    return outage
+
+
+async def get_scheduler_health(
+    db: AsyncSession, now: datetime | None = None, window_days: int = HEALTH_WINDOW_DAYS
+) -> SchedulerHealth:
+    """최근 `window_days`일 동안의 중단 구간(진행 중 구간 포함)과 마지막 하트비트."""
+    now = now or datetime.now(UTC)
+    window_start = now - timedelta(days=window_days)
+    heartbeat_raw = await get_durable(db, HEARTBEAT_KEY, commit=False)
+    last = _parse_dt(heartbeat_raw) if heartbeat_raw else None
+    outages = _load_outages(await get_durable(db, OUTAGES_KEY, commit=False))
+    if last is not None and now - last >= OUTAGE_THRESHOLD:
+        outages.append(Outage(last, now, ongoing=True))
+    clipped = [Outage(max(o.start, window_start), o.end, ongoing=o.ongoing) for o in outages if o.end > window_start]
+    clipped.sort(key=lambda o: o.end, reverse=True)
+    return SchedulerHealth(last_heartbeat_at=last, window_days=window_days, outages=clipped)
