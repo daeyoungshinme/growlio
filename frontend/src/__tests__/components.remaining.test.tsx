@@ -66,6 +66,10 @@ vi.mock("@/api/transactions", () => ({
 
 vi.mock("@/api/portfolios", () => ({
   fetchPortfolios: vi.fn().mockResolvedValue([]),
+  fetchPortfolioOverview: vi.fn().mockResolvedValue({
+    all_positions: [{ ticker: "005930", name: "삼성전자", market: "KOSPI", value_krw: 1_000_000 }],
+  }),
+  fetchIndexGroupSuggestions: vi.fn().mockResolvedValue({ groups: [] }),
   createPortfolio: vi.fn().mockResolvedValue({}),
   updatePortfolio: vi.fn().mockResolvedValue({}),
   deletePortfolio: vi.fn().mockResolvedValue({}),
@@ -614,6 +618,18 @@ describe("UnifiedPortfolioEditor", () => {
       ...overrides,
     };
   }
+
+  it("fills from holdings even when the overview is not cached yet", async () => {
+    // plans/159 B1 — 자산탭(전체)을 거치지 않고 들어와도 받아 와서 채운다
+    renderWithProviders(
+      <MemoryRouter>
+        <UnifiedPortfolioEditor onSave={vi.fn()} onClose={vi.fn()} saving={false} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /현재 보유 종목으로 채우기/ }));
+    expect(await screen.findByText("삼성전자")).toBeInTheDocument();
+    expect(screen.queryByText(/보유 종목 데이터가 없습니다/)).toBeNull();
+  });
 
   it("renders create mode", () => {
     renderWithProviders(

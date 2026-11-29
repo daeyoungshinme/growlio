@@ -21,9 +21,9 @@ import { ModalBody } from "@/components/common/Modal";
 import { FORM_LABEL, INPUT_SM } from "@/constants/inputStyles";
 import { CASH_TICKER } from "@/constants/assets";
 import { QUERY_KEYS } from "@/constants/queryKeys";
+import { portfolioOverviewQuery } from "@/api/queryOptions";
 import { STALE_TIME } from "@/constants/queryConfig";
 import { TOUCH_TARGET_COMPACT_MOBILE_ONLY } from "@/constants/uiSizes";
-import type { PortfolioOverview } from "@/types";
 import { useCollapsible } from "@/hooks/useCollapsible";
 import { useModalBehavior } from "@/hooks/useModalBehavior";
 import {
@@ -68,6 +68,19 @@ export default function UnifiedPortfolioEditor({
   saving,
 }: Props) {
   const qc = useQueryClient();
+  const [fillingHoldings, setFillingHoldings] = useState(false);
+
+  // 캐시를 읽기만 하면 자산탭(전체)을 거치지 않고 들어온 경우 "보유 종목 데이터가 없습니다"가 뜨고, 동기화 뒤
+  // stale 표시된 옛 보유로 채운다 — 신선하면 캐시, 아니면 받아 온다(plans/159 B1)
+  const handleFillFromHoldings = async () => {
+    setFillingHoldings(true);
+    try {
+      const overview = await qc.fetchQuery(portfolioOverviewQuery()).catch(() => undefined);
+      fillFromHoldings(overview);
+    } finally {
+      setFillingHoldings(false);
+    }
+  };
   const uid = useId();
   const [name, setName] = useState(initial?.name ?? initialName ?? "");
   const [baseType, setBaseType] = useState(initial?.base_type ?? BASE_TYPE_STOCK_ONLY);
@@ -293,12 +306,9 @@ export default function UnifiedPortfolioEditor({
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <button
                     type="button"
-                    onClick={() =>
-                      fillFromHoldings(
-                        qc.getQueryData<PortfolioOverview>(QUERY_KEYS.portfolioOverview()),
-                      )
-                    }
-                    className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} gap-1 text-xs text-purple-600 dark:text-purple-400 hover:text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-900/20 px-2 py-1 rounded-lg transition-colors`}
+                    onClick={() => void handleFillFromHoldings()}
+                    disabled={fillingHoldings}
+                    className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} disabled:opacity-50 gap-1 text-xs text-purple-600 dark:text-purple-400 hover:text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-900/20 px-2 py-1 rounded-lg transition-colors`}
                   >
                     <WandSparkles size={12} /> 현재 보유 종목으로 채우기
                   </button>

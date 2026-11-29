@@ -20,7 +20,12 @@ export function useAlertCrud<TItem>({
 }: UseAlertCrudOptions<TItem>) {
   const qc = useQueryClient();
 
-  const { data: items = [] as TItem[] } = useQuery<TItem[]>({ queryKey, queryFn });
+  // 실패를 빈 목록으로 두면 등록한 알림이 사라진 것처럼 보여 같은 알림을 다시 만든다(plans/159 B3)
+  const {
+    data: items = [] as TItem[],
+    isError,
+    refetch,
+  } = useQuery<TItem[]>({ queryKey, queryFn });
 
   const reactivateMutation = useMutation({
     mutationFn: reactivateFn,
@@ -37,5 +42,5 @@ export function useAlertCrud<TItem>({
     onError: (e) => toast(extractErrorMessage(e, "알림 삭제에 실패했습니다"), "error"),
   });
 
-  return { items, reactivateMutation, deleteMutation };
+  return { items, isError, refetch, reactivateMutation, deleteMutation };
 }
