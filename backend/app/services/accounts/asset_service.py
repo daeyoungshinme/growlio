@@ -22,7 +22,7 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.logging import format_sync_error
-from app.exceptions import ProviderNetworkError
+from app.exceptions import NotFoundError, ProviderNetworkError
 from app.models.asset import AssetAccount, AssetSnapshot, Position
 from app.providers.base import BalanceResult, BrokerProvider
 from app.providers.kis_provider import KISProvider
@@ -285,8 +285,12 @@ async def sync_account_now(account: AssetAccount, cache: CacheStoreType) -> dict
     if cache is not None:
         await cache.delete(has_overseas_key(account.id))
     async with AsyncSessionLocal() as db:
-        merged_account = await db.merge(account)
-        sync_result = await sync_account(merged_account, db, cache)
+        # merge 금지 — 요청 세션에서 읽은 detached 값이 새 행에 복사돼, 그 사이 들어온 삭제·이름 수정을 sync 커밋이
+        # 되돌린다(sync_all_service와 같은 규칙, plans/156 A1). 새로 읽어 sync가 바꾼 컬럼만 쓰게 한다.
+        fresh = await db.get(AssetAccount, account.id)
+        if fresh is None or not fresh.is_active:
+            raise NotFoundError(detail="계좌를 찾을 수 없습니다")
+        sync_result = await sync_account(fresh, db, cache)
 
     # 계좌 단위 캐시 무효화는 sync_account()가 이미 한다.
     return {

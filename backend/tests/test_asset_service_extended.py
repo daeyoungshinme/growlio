@@ -591,9 +591,9 @@ class TestSyncAccountPositionReplacement:
 
 class TestSyncAccountNow:
     @pytest.mark.asyncio
-    async def test_uses_own_short_lived_session_and_merges_account(self, mock_db, override_settings, make_account):
-        """요청 세션이 아닌 AsyncSessionLocal()로 연 별도 세션을 사용하고, account를 merge해야 한다
-        (커넥션 풀 슬롯을 브로커 HTTP 호출 동안 오래 붙잡지 않기 위한 구조 — QueuePool 고갈 수정)."""
+    async def test_uses_own_short_lived_session_and_rereads_account(self, mock_db, override_settings, make_account):
+        """요청 세션이 아닌 AsyncSessionLocal()로 연 별도 세션을 사용하고(QueuePool 고갈 수정), account는 merge하지 않고
+        새로 읽는다 — merge는 요청 시점 값을 복사해 그 사이 삭제·수정을 되돌린다(plans/156 A1)."""
         from app.services.accounts.asset_service import sync_account_now
 
         account = make_account(data_source="MANUAL")
@@ -601,7 +601,10 @@ class TestSyncAccountNow:
 
         mock_db.__aenter__ = AsyncMock(return_value=mock_db)
         mock_db.__aexit__ = AsyncMock(return_value=None)
-        mock_db.merge = AsyncMock(return_value=account)
+        fresh = make_account(data_source="MANUAL")
+        fresh.id = account.id
+        mock_db.get = AsyncMock(return_value=fresh)
+        mock_db.merge = AsyncMock()
 
         from app.services.accounts.asset_service import SyncAccountResult
 
@@ -615,8 +618,8 @@ class TestSyncAccountNow:
         ):
             result = await sync_account_now(account, cache=cache)
 
-        mock_db.merge.assert_awaited_once_with(account)
-        mock_sync.assert_awaited_once_with(account, mock_db, cache)
+        mock_db.merge.assert_not_awaited()
+        mock_sync.assert_awaited_once_with(fresh, mock_db, cache)
         # plans/128 A1 — 사용자가 누른 동기화는 "해외 없음" 표식을 지워 달러 예수금을 다시 조회한다
         from app.utils.cache_keys import has_overseas_key
 
@@ -626,6 +629,26 @@ class TestSyncAccountNow:
             "snapshot_date": "2026-09-12",
             "amount_krw": 1_000_000.0,
         }
+
+    @pytest.mark.asyncio
+    async def test_inactive_account_is_not_synced(self, mock_db, override_settings, make_account):
+        """요청과 동기화 사이에 삭제(is_active=False)된 계좌는 동기화하지 않고 404 — merge였다면 삭제를 되돌렸다."""
+        from app.exceptions import NotFoundError
+        from app.services.accounts.asset_service import sync_account_now
+
+        account = make_account(data_source="MANUAL")
+        mock_db.__aenter__ = AsyncMock(return_value=mock_db)
+        mock_db.__aexit__ = AsyncMock(return_value=None)
+        mock_db.get = AsyncMock(return_value=make_account(data_source="MANUAL", is_active=False))
+
+        with (
+            patch("app.services.accounts.asset_service.AsyncSessionLocal", return_value=mock_db),
+            patch("app.services.accounts.asset_service.sync_account", new=AsyncMock()) as mock_sync,
+            pytest.raises(NotFoundError),
+        ):
+            await sync_account_now(account, cache=AsyncMock())
+
+        mock_sync.assert_not_awaited()
 
 
 class TestSyncSnapshotConsistency:
