@@ -58,7 +58,8 @@ async def index_group_suggestions(
     db: AsyncSession = Depends(get_db),
 ):
     """보유 종목 기준 지수 그룹 제안(plans/74) — 같은 지수 추종 ETF 묶음 + 대표·국내 대체 매수 종목. 저장 안 함."""
-    await crud.validate_owned_account_ids(db, current_user.id, account_ids)
+    # 읽기 전용 — 편집기가 보내는 삭제된 연결 계좌 id도 소유만 맞으면 받는다(plans/160 B1)
+    await crud.validate_owned_account_ids(db, current_user.id, account_ids, allow_inactive=True)
     cache = await get_cache_store()
     return await get_index_group_suggestions(cache, db, current_user.id, account_ids or None)
 

@@ -163,6 +163,9 @@ def missed_auto_run_days(
 
     무료 플랜은 15분 무요청이면 잠들어 "7일 30분 이상 중단"은 거의 항상 참이다 — 그것만으로는 경고가 상시 떠서
     아무것도 알리지 못한다. 실제로 빠진 실행만 센다.
+
+    알림이 생기기 전 날짜는 보지 않고, 창 시작(또는 알림 생성)이 하루 중간에 걸친 날도 보지 않는다 — 그 전 tick이
+    돌았는지 모른 채 남은 tick만으로 "놓침"을 판정하게 된다(plans/160 B2).
     """
     from app.services.alerts.calculator import is_auto_schedule_day
     from app.utils.kst import KST
@@ -174,7 +177,13 @@ def missed_auto_run_days(
     every_day = (getattr(alert, "trigger_condition", None) or "DRIFT_ONLY") == "BOTH"
     last_tick = now - _TICK  # 지금 tick은 곧 돈다
     today = now.astimezone(KST).date()
-    day = window_start.astimezone(KST).date()
+    start = window_start
+    created_at = getattr(alert, "created_at", None)
+    if isinstance(created_at, datetime):
+        start = max(start, created_at if created_at.tzinfo else created_at.replace(tzinfo=UTC))
+    day = start.astimezone(KST).date()
+    if datetime.combine(day, time(0, 0), tzinfo=KST) < start:
+        day += timedelta(days=1)
     missed: list[date] = []
     while day <= today:
         if every_day or is_auto_schedule_day(alert, day):
@@ -196,8 +205,7 @@ def missed_auto_run_days(
                         if t > last_tick:
                             complete = False
                             break
-                        if t >= window_start:
-                            ticks.append(t)
+                        ticks.append(t)
                 t += _TICK
             if complete and ticks and all(_covered(tick, outages) for tick in ticks):
                 missed.append(day)

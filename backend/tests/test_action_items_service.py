@@ -517,7 +517,7 @@ async def test_dip_buy_no_row(summary):
 
 def _auto_row(name="성장", execution_time="10:00", trigger="BOTH", market="KOSPI"):
     alert = SimpleNamespace(auto_execution_time=execution_time, trigger_condition=trigger)
-    portfolio = SimpleNamespace(name=name, items=[SimpleNamespace(market=market, members=[])])
+    portfolio = SimpleNamespace(id=uuid.uuid4(), name=name, items=[SimpleNamespace(market=market, members=[])])
     return alert, portfolio
 
 
@@ -548,6 +548,15 @@ async def test_automation_paused_when_outage_swallowed_auto_run():
     assert items[0].link == "/settings/notifications"
     assert "성장" in items[0].detail
     assert "1번" in items[0].detail
+
+
+@pytest.mark.asyncio
+async def test_automation_paused_counts_same_name_portfolios_separately():
+    """plans/160 B2 — 이름이 같은 두 포트폴리오의 놓친 실행이 하나로 합쳐지지 않는다."""
+    health = _outage_health(datetime(2026, 11, 24, 0, 30, tzinfo=UTC), datetime(2026, 11, 24, 1, 30, tzinfo=UTC))
+    items, _ = await _automation(health, [_auto_row(), _auto_row()])
+    assert "2번" in items[0].detail
+    assert "성장 외 1개" in items[0].detail
 
 
 @pytest.mark.asyncio
