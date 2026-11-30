@@ -4,7 +4,7 @@ import { render } from "@testing-library/react";
 import { renderWithProviders } from "@/test/renderWithProviders";
 
 vi.mock("@/utils/format", () => ({
-  fmtKrwPrice: vi.fn((n: number) => `${n.toLocaleString()}원`),
+  fmtKrwPrice: vi.fn((n: number) => `${n.toLocaleString("ko-KR")}원`),
   fmtUsd: vi.fn((n: number) => `$${n.toLocaleString("en-US")}`),
 }));
 

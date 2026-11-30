@@ -66,18 +66,27 @@ vi.mock("@/api/transactions", () => ({
 
 vi.mock("@/api/portfolios", () => ({
   fetchPortfolios: vi.fn().mockResolvedValue([]),
-  fetchPortfolioOverview: vi.fn().mockResolvedValue({
-    all_positions: [
-      {
-        ticker: "005930",
-        name: "삼성전자",
-        market: "KOSPI",
-        value_krw: 1_000_000,
-        account_id: "acc-1",
-      },
-      { ticker: "AAPL", name: "애플", market: "NASDAQ", value_krw: 2_000_000, account_id: "acc-2" },
-    ],
-  }),
+  // 계좌 지정 조회는 그 계좌 보유만 돌려준다(plans/160 C4 — 편집기가 계좌별로 받아 합친다)
+  fetchPortfolioOverview: vi.fn((accountId?: string | null) =>
+    Promise.resolve({
+      all_positions: [
+        {
+          ticker: "005930",
+          name: "삼성전자",
+          market: "KOSPI",
+          value_krw: 1_000_000,
+          account_id: "acc-1",
+        },
+        {
+          ticker: "AAPL",
+          name: "애플",
+          market: "NASDAQ",
+          value_krw: 2_000_000,
+          account_id: "acc-2",
+        },
+      ].filter((p) => !accountId || p.account_id === accountId),
+    }),
+  ),
   fetchIndexGroupSuggestions: vi.fn().mockResolvedValue({ groups: [] }),
   createPortfolio: vi.fn().mockResolvedValue({}),
   updatePortfolio: vi.fn().mockResolvedValue({}),
@@ -659,6 +668,28 @@ describe("UnifiedPortfolioEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: /현재 보유 종목으로 채우기/ }));
     expect(await screen.findByText("삼성전자")).toBeInTheDocument();
     expect(screen.queryByText("애플")).toBeNull();
+  });
+
+  it("fills from an excluded-from-total account by fetching it directly", async () => {
+    // plans/160 C4 — 전체 조회 overview는 합산 제외 계좌를 빼서, 그 계좌만 고르면 비어 "동기화 후" 안내가 떴다
+    const { fetchPortfolioOverview } = await import("@/api/portfolios");
+    renderWithProviders(
+      <MemoryRouter>
+        <UnifiedPortfolioEditor
+          onSave={vi.fn()}
+          onClose={vi.fn()}
+          saving={false}
+          accounts={[
+            makeTestAccount({ id: "acc-1" }),
+            makeTestAccount({ id: "acc-2", name: "제외 계좌", include_in_total: false }),
+          ]}
+          initialAccountIds={["acc-2"]}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /현재 보유 종목으로 채우기/ }));
+    expect(await screen.findByText("애플")).toBeInTheDocument();
+    expect(fetchPortfolioOverview).toHaveBeenCalledWith("acc-2");
   });
 
   it("renders create mode", () => {

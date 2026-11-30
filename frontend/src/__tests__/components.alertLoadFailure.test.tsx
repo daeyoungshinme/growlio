@@ -2,7 +2,9 @@
  * 조회 실패가 "등록 없음·미설정·균등" 같은 빈 상태로 보이지 않는다 (plans/159 B3).
  */
 import { describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QUERY_KEYS } from "@/constants/queryKeys";
 import { MemoryRouter } from "react-router-dom";
 import { renderWithProviders } from "@/test/renderWithProviders";
 
@@ -53,6 +55,30 @@ describe("조회 실패 표시", () => {
       await screen.findByText("계좌별 자동화 설정을 불러오지 못했습니다."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/미설정/)).toBeNull();
+  });
+
+  it("이미 받은 계좌별 목록은 백그라운드 재조회 실패로 지우지 않는다 (plans/160 C3)", async () => {
+    const account = { id: "acc-1", name: "키움 계좌" } as AssetAccount;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // 오래된 캐시 → 마운트 시 재조회가 나가고 실패한다
+    qc.setQueryData(QUERY_KEYS.rebalancingAlertsByAccount("p1"), [], { updatedAt: 0 });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <PerAccountRebalancingAlertList
+            portfolioId="p1"
+            portfolioName="포트폴리오"
+            linkedAccounts={[account]}
+            onClose={vi.fn()}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(qc.getQueryState(QUERY_KEYS.rebalancingAlertsByAccount("p1"))?.status).toBe("error"),
+    );
+    expect(screen.getByText("키움 계좌")).toBeInTheDocument();
+    expect(screen.queryByText("계좌별 자동화 설정을 불러오지 못했습니다.")).toBeNull();
   });
 
   it("배당 균등화 제안 실패는 '균등하게 분배'로 보이지 않는다", async () => {

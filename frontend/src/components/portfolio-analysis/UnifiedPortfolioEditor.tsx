@@ -32,6 +32,7 @@ import {
 } from "@/hooks/usePortfolioItemsEditor";
 import { inferHorizonTaxTypeFromAccounts } from "@/utils/portfolio";
 import { applyIndexGroup } from "@/utils/portfolioGroups";
+import { toast } from "@/utils/toast";
 const PortfolioWeightChart = lazy(() => import("./PortfolioWeightChart"));
 import IndexGroupPicker from "./IndexGroupPicker";
 import PortfolioAccountSelector from "./PortfolioAccountSelector";
@@ -133,20 +134,23 @@ export default function UnifiedPortfolioEditor({
 
   // 캐시를 읽기만 하면 자산탭(전체)을 거치지 않고 들어온 경우 "보유 종목 데이터가 없습니다"가 뜨고, 동기화 뒤
   // stale 표시된 옛 보유로 채운다 — 신선하면 캐시, 아니면 받아 온다(plans/159 B1). 일부 계좌만 고른
-  // 포트폴리오는 그 계좌 보유로만 채운다 — 전체 보유로 채우면 이 포트폴리오가 거래할 수 없는 종목이 들어간다
+  // 포트폴리오는 그 계좌 보유로만 채운다 — 전체 보유로 채우면 이 포트폴리오가 거래할 수 없는 종목이 들어간다.
+  // 전체 조회 overview는 합산 제외 계좌를 빼므로 계좌별로 받아 합친다(plans/160 C4)
   const handleFillFromHoldings = async () => {
     setFillingHoldings(true);
     try {
-      const overview = await qc.fetchQuery(portfolioOverviewQuery()).catch(() => undefined);
+      const ids = isAllSelected ? [null] : Array.from(selectedAccountIds);
+      let overviews;
+      try {
+        overviews = await Promise.all(ids.map((id) => qc.fetchQuery(portfolioOverviewQuery(id))));
+      } catch {
+        // 실패를 "동기화 후 다시 시도"로 보이면 원인을 잘못 안내한다
+        toast("보유 종목을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.", "error");
+        return;
+      }
+      const [first] = overviews;
       fillFromHoldings(
-        overview && !isAllSelected
-          ? {
-              ...overview,
-              all_positions: overview.all_positions.filter((p) =>
-                selectedAccountIds.has(p.account_id),
-              ),
-            }
-          : overview,
+        first && { ...first, all_positions: overviews.flatMap((o) => o.all_positions) },
       );
     } finally {
       setFillingHoldings(false);

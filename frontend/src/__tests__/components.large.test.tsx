@@ -212,6 +212,7 @@ import TransactionHistoryTab from "@/components/assets/TransactionHistoryTab";
 import StockHoldingsTable from "@/components/assets/StockHoldingsTable";
 import DividendTab from "@/components/portfolio/DividendTab";
 import { AnalysisPanel } from "@/components/portfolio-analysis/AnalysisPanel";
+import { pendingUsageForTest, resetUsageForTest } from "@/utils/usageTracking";
 import { clearAnalysisCache } from "@/hooks/useAnalysisState";
 import RebalancingStatusCard from "@/components/rebalancing/RebalancingStatusCard";
 import { fetchPortfolios } from "@/api/portfolios";
@@ -687,6 +688,24 @@ describe("AnalysisPanel", () => {
       "true",
     );
     expect(await screen.findByRole("checkbox", { name: /테스트 포트폴리오/ })).toBeChecked();
+  });
+
+  it("효율 분석에서 리밸런싱 분석으로 돌아오면 사용 횟수를 한 번만 센다 (plans/160 C2)", () => {
+    renderWithProviders(
+      <MemoryRouter>
+        <AnalysisPanel
+          portfolioId="p1"
+          portfolios={[mockPortfolio]}
+          activeAccounts={[mockStockAccount]}
+          onOpenAlertModal={vi.fn()}
+          alertByPortfolioId={{}}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "효율 분석" }));
+    resetUsageForTest();
+    fireEvent.click(screen.getByRole("button", { name: "리밸런싱 분석" }));
+    expect(pendingUsageForTest()).toEqual({ "tool:리밸런싱 분석": 1 });
   });
 
   it("다른 포트폴리오로 전환해 분석이 완료되면 결과로 다시 스크롤한다", async () => {

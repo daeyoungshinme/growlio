@@ -91,8 +91,9 @@ export default function PerAccountRebalancingAlertList({
             <div className="flex justify-center py-4">
               <Loader2 size={20} className="animate-spin text-gray-400" />
             </div>
-          ) : isError ? (
-            // 실패를 빈 목록으로 두면 AUTO가 켜진 계좌까지 "미설정"으로 보인다(plans/159 B3)
+          ) : isError && alertsRaw === undefined ? (
+            // 실패를 빈 목록으로 두면 AUTO가 켜진 계좌까지 "미설정"으로 보인다(plans/159 B3). 이미 받은 목록이
+            // 있으면 백그라운드 재조회 실패로 지우지 않는다(plans/160 C3)
             <EmptyState
               title="계좌별 자동화 설정을 불러오지 못했습니다."
               action={{ label: "다시 시도", onClick: () => void refetch() }}

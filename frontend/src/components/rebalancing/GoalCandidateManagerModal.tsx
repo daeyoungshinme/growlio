@@ -138,6 +138,11 @@ export default function GoalCandidateManagerModal({ onClose }: Props) {
   };
 
   const changeAssetClass = (ticker: string, market: string, assetClass: AssetClass) => {
+    // 추가·삭제와 같은 가드 — 옛 목록을 바탕으로 바꾸면 저장 때 서버가 더한 후보가 지워진다(plans/160 C1)
+    if (!savedListReady) {
+      toast("저장된 후보를 아직 불러오지 못했습니다. 잠시 후 다시 시도해주세요.", "error");
+      return;
+    }
     setPendingCandidates(
       candidates.map((c) =>
         c.ticker === ticker && c.market === market ? { ...c, asset_class: assetClass } : c,

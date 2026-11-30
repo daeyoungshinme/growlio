@@ -19,7 +19,7 @@ function makeDiv(overrides: Partial<DividendYield> = {}): DividendYield {
 
 describe("annualDividendLabel", () => {
   it("국내 종목은 원 단위로 반올림한다", () => {
-    expect(annualDividendLabel(makeDiv({ dps: 361.5 }), 3)).toBe(`${(1085).toLocaleString()}원`);
+    expect(annualDividendLabel(makeDiv({ dps: 361.5 }), 3)).toBe("1,085원");
   });
 
   it("해외 종목은 달러로 표시한다", () => {
