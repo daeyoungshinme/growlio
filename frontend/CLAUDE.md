@@ -263,6 +263,7 @@ _기타_
 - `portfolioTargetSource.ts` — 추천을 적용·생성하는 경로는 `target_source: "RECOMMENDATION"`을 보내야 홈 "추천이 바뀜"이 뜬다
 - `accountReturn.ts` — 배당은 평가액에 이미 있어 더하지 않고, 순입금 0 이하면 null
 - `marketOutlook.ts` — **표시 전용**(판정은 서버). `dividendUtils.weightBarColor` — 비중 막대 색 인라인 금지
+- `usageTracking.ts` — 사용 횟수 집계·전송(`trackUsage`, 화면 키 `USAGE_KEY_PREFIXES`). 훅은 `useUsageTracking`
 - 그 외: `portfolio`, `marketSignalRows`, `dividendGoalTimeline`, `riskLevel`, `diagnosisSummary`, `rebalancingAlertDescription`, `rebalancingThresholdRecommendation`, `etfOverlap`, `diagnosisInsights`, `savingsProjection`, `goalFeasibility`, `actionPriority`, `marketSignalBadge`, `notificationAlertGroups`
 
 **마켓 (`constants/markets.ts`)** — 인라인 문자열 비교 금지.
