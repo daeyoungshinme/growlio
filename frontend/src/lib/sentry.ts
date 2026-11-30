@@ -1,5 +1,7 @@
 import type * as SentryNs from "@sentry/react";
 
+import { scrubSentryBreadcrumb, scrubSentryEvent } from "./sentryScrub";
+
 /**
  * Sentry 지연 초기화. `@sentry/react`(+browser)가 엔트리 청크에 들어가 부팅 시 수십 KB를 먼저 파싱하던 것을
  * 첫 렌더 이후 유휴 시간에 동적 import로 옮겼다(plans/72 3-3). 그 전에 난 오류는 버퍼링했다가 init 후 넘긴다.
@@ -34,6 +36,10 @@ function load(): Promise<typeof SentryNs> {
       release: import.meta.env.VITE_SENTRY_RELEASE as string | undefined,
       integrations: [Sentry.browserTracingIntegration()],
       tracesSampleRate: 0.1,
+      // 메일 링크 승인 토큰(페이지 URL·API 경로)을 가린다(plans/160 A4)
+      beforeSend: scrubSentryEvent,
+      beforeSendTransaction: scrubSentryEvent,
+      beforeBreadcrumb: scrubSentryBreadcrumb,
     });
     // 이후로는 Sentry가 전역 핸들러를 직접 단다
     window.removeEventListener("error", onWindowError);
