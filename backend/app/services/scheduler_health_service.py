@@ -164,8 +164,9 @@ def missed_auto_run_days(
     무료 플랜은 15분 무요청이면 잠들어 "7일 30분 이상 중단"은 거의 항상 참이다 — 그것만으로는 경고가 상시 떠서
     아무것도 알리지 못한다. 실제로 빠진 실행만 센다.
 
-    알림이 생기기 전 날짜는 보지 않고, 창 시작(또는 알림 생성)이 하루 중간에 걸친 날도 보지 않는다 — 그 전 tick이
-    돌았는지 모른 채 남은 tick만으로 "놓침"을 판정하게 된다(plans/160 B2).
+    AUTO가 켜지기 전 날짜(`auto_enabled_at`, 없으면 `created_at`)는 보지 않고, 창 시작(또는 AUTO 시작)이 하루
+    중간에 걸친 날도 보지 않는다 — 그 전 tick이 돌았는지 모른 채 남은 tick만으로 "놓침"을 판정하게 된다
+    (plans/160 B2·161 B).
     """
     from app.services.alerts.calculator import is_auto_schedule_day
     from app.utils.kst import KST
@@ -178,9 +179,12 @@ def missed_auto_run_days(
     last_tick = now - _TICK  # 지금 tick은 곧 돈다
     today = now.astimezone(KST).date()
     start = window_start
-    created_at = getattr(alert, "created_at", None)
-    if isinstance(created_at, datetime):
-        start = max(start, created_at if created_at.tzinfo else created_at.replace(tzinfo=UTC))
+    # AUTO가 켜진 시각부터 — 없으면(plans/161 B 이전 행) 생성 시각
+    enabled_at = getattr(alert, "auto_enabled_at", None)
+    if not isinstance(enabled_at, datetime):
+        enabled_at = getattr(alert, "created_at", None)
+    if isinstance(enabled_at, datetime):
+        start = max(start, enabled_at if enabled_at.tzinfo else enabled_at.replace(tzinfo=UTC))
     day = start.astimezone(KST).date()
     if datetime.combine(day, time(0, 0), tzinfo=KST) < start:
         day += timedelta(days=1)

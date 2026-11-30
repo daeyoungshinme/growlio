@@ -122,6 +122,9 @@ class RebalancingAlert(_AlertMixin, Base):
     # 최소 거래 금액(원, plans/145 B3) — 이보다 작은 주문은 플랜에 담지 않는다. None이면 제한 없음
     min_trade_krw: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # AUTO가 켜진(또는 실행 시각·스케줄이 바뀐) 시각(plans/161 B) — "자동 실행 빠짐" 판정이 여기부터 센다.
+    # None이면 created_at. updated_at은 아무 필드 변경에도 바뀌어 기준이 될 수 없다
+    auto_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )

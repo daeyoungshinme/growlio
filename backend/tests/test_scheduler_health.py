@@ -172,11 +172,14 @@ _C5_NOW = datetime(2026, 11, 26, 0, 0, tzinfo=UTC)  # 11/26 09:00 KST
 _C5_WINDOW = _C5_NOW - timedelta(days=7)
 
 
-def _alert(execution_time="10:00", trigger="BOTH", schedule="DAILY", day_of_month=None, created_at=None):
+def _alert(
+    execution_time="10:00", trigger="BOTH", schedule="DAILY", day_of_month=None, created_at=None, auto_enabled_at=None
+):
     from types import SimpleNamespace
 
     return SimpleNamespace(
         created_at=created_at,
+        auto_enabled_at=auto_enabled_at,
         auto_execution_time=execution_time,
         trigger_condition=trigger,
         schedule_type=schedule,
@@ -230,6 +233,18 @@ def test_days_before_alert_created_are_not_missed():
     # 전날 만든 알림이면 센다
     before = _alert(created_at=_utc(22, 5))
     assert [d.isoformat() for d in svc.missed_auto_run_days(before, {"KR"}, outages, _C5_NOW, _C5_WINDOW)] == [
+        "2026-11-24"
+    ]
+
+
+def test_days_before_auto_enabled_are_not_missed():
+    """plans/161 B — 오래전 NOTIFY로 만든 알림을 11/24 오후 AUTO로 바꿨다. 그날 오전은 AUTO가 아니었다."""
+    outages = [svc.Outage(_utc(24, 0, 30), _utc(24, 1, 30))]
+    alert = _alert(created_at=_utc(1, 0), auto_enabled_at=_utc(24, 5))
+    assert svc.missed_auto_run_days(alert, {"KR"}, outages, _C5_NOW, _C5_WINDOW) == []
+    # AUTO가 전날 켜졌으면 센다
+    earlier = _alert(created_at=_utc(1, 0), auto_enabled_at=_utc(22, 5))
+    assert [d.isoformat() for d in svc.missed_auto_run_days(earlier, {"KR"}, outages, _C5_NOW, _C5_WINDOW)] == [
         "2026-11-24"
     ]
 

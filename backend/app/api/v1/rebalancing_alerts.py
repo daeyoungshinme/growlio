@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
@@ -116,6 +117,24 @@ _ALERT_BODY_FIELDS = (
 )
 """요청 본문에서 그대로 옮기는 알림 설정 필드 — account_id/alert_scope는 호출부 책임."""
 
+_AUTO_RUN_FIELDS = (
+    "schedule_type",
+    "schedule_day_of_week",
+    "schedule_day_of_month",
+    "trigger_condition",
+    "auto_execution_time",
+)
+"""바뀌면 AUTO가 도는 날·시각이 달라지는 필드 — 지난 날짜를 새 조건으로 "놓침" 판정하지 않게 시작 시각을 다시 찍는다."""
+
+
+def _auto_run_restarts(alert: RebalancingAlert, body: RebalancingAlertCreate) -> bool:
+    """이 저장으로 AUTO 실행 조건이 새로 시작되는지 — 신규·NOTIFY→AUTO·재활성·실행 날짜/시각 변경."""
+    if body.mode != "AUTO":
+        return False
+    if alert.mode != "AUTO" or not alert.is_active:
+        return True
+    return any(getattr(alert, f) != getattr(body, f) for f in _AUTO_RUN_FIELDS)
+
 
 async def _cancel_pending_buys_if_auto_turned_off(
     db: AsyncSession, alert: RebalancingAlert, body: RebalancingAlertCreate
@@ -132,6 +151,9 @@ async def _invalidate_insights(user_id: uuid.UUID) -> None:
 
 def _apply_alert_fields(alert: RebalancingAlert, body: RebalancingAlertCreate) -> None:
     """AGGREGATE/PER_ACCOUNT 양쪽 upsert가 공유하는 필드 할당."""
+    # 홈 "자동 실행 빠짐"은 이 시각부터 센다(plans/161 B) — 비교는 값을 덮기 전에
+    if _auto_run_restarts(alert, body):
+        alert.auto_enabled_at = datetime.now(UTC)
     for field in _ALERT_BODY_FIELDS:
         setattr(alert, field, getattr(body, field))
     alert.is_active = True
