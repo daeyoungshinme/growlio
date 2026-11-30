@@ -227,7 +227,7 @@ core/
   config.py     Settings(pydantic-settings)
   database.py   async engine/session. `release_read_connection(db)` — 외부 I/O 직전에 읽기 트랜잭션을 끝내 커넥션 반납(풀 5+2 고갈 방지). 읽기 경로에서만
   request_metrics.py 요청 단위 DB 쿼리 수·시간(ContextVar). 잡에선 no-op
-  sentry_options.py `data_collection` — 쿼리스트링은 끈다(KIS `CANO` 계좌번호가 기본 denylist에 안 걸림). 경로의 이메일 링크 토큰은 `scrub_event`(before_send)·`scrub_span`(before_send_span — 3.0은 트랜잭션 대신 span) + 요청 로그 `redact_url_path`(경로·`token=` 쿼리 — 메일 링크 페이지가 Referer로 실린다, 헤더 span 속성은 리스트). 3.0엔 `before_send_transaction`이 없다. **토큰 경로가 찍히는 로그는 전부 `redact_url_path`로** — uvicorn 접속 로그는 structlog를 안 거쳐 이미지에서 끈다(`--no-access-log`)
+  sentry_options.py `data_collection` — 쿼리스트링은 끈다(KIS `CANO` 계좌번호가 기본 denylist에 안 걸림). 경로의 이메일 링크 토큰은 `scrub_event`(before_send)·`scrub_span`(before_send_span — 3.0은 트랜잭션 대신 span) + 요청 로그 `redact_url_path`(경로·`token=` 쿼리 — 메일 링크 페이지가 Referer로 실린다, 헤더 span 속성은 리스트). 3.0엔 `before_send_transaction`이 없다. **토큰 경로가 찍히는 로그는 전부 `redact_url_path`로** — uvicorn 접속 로그는 structlog를 안 거쳐 이미지에서 끈다(`--no-access-log`). 프론트는 `Referrer-Policy: strict-origin`으로 토큰이 Referer에 실리는 것 자체를 막는다(plans/161 C) — 마스킹은 이중 방어
   timing.py     `StepTimer` — 단계 계측은 이것만. 로그 요약은 `scripts/summarize_timing_logs.py`
   job_runner.py report_job_failure · report_handled_failure(스택 없는 capture — 자격증명 지역변수 보호) · run_per_user. **`except`+`logger.error`만으로는 Sentry에 안 간다**(structlog는 stdlib logging 미경유)
   logging.py    structlog 시크릿 redact. **응답·DB·알림에 예외 사유는 str(e) 대신 public_error_message(e)**(계좌번호 유출 방지). 마스킹은 utils/masking.py
