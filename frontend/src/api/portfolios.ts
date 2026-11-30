@@ -7,6 +7,13 @@ export const fetchPortfolioOverview = (accountId?: string | null) =>
     ? apiGet<PortfolioOverview>("/portfolio/overview", { params: { account_id: accountId } })
     : apiGet<PortfolioOverview>("/portfolio/overview");
 
+/** 여러 계좌를 한 요청으로 — 지정 조회라 합산 제외 계좌도 포함된다(plans/161 A) */
+export const fetchPortfolioOverviewForAccounts = (accountIds: string[]) => {
+  const params = new URLSearchParams();
+  for (const aid of accountIds) params.append("account_ids", aid);
+  return apiGet<PortfolioOverview>("/portfolio/overview", { params });
+};
+
 export const fetchPortfolioOverviewLite = () =>
   apiGet<PortfolioOverview>("/portfolio/overview", { params: { lite: true } });
 

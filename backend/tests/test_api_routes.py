@@ -210,6 +210,52 @@ class TestPortfolioRoutes:
         finally:
             app.dependency_overrides.pop(get_current_user, None)
 
+    def test_account_ids_one_request_deduped(self, override_settings):
+        """여러 계좌를 한 요청으로 — 지정 조회라 합산 제외 계좌도 포함된다(plans/161 A)."""
+        import uuid
+
+        from app.api.deps import get_current_user
+
+        app, user, db = _get_app_with_auth()
+        a, b = uuid.uuid4(), uuid.uuid4()
+        try:
+            with (
+                patch("app.api.v1.portfolio_analysis.get_cache_store", new_callable=AsyncMock),
+                patch(
+                    "app.api.v1.portfolio_analysis.build_portfolio_overview",
+                    new_callable=AsyncMock,
+                    return_value={"all_positions": []},
+                ) as build,
+                TestClient(app, raise_server_exceptions=False) as client,
+            ):
+                resp = client.get(
+                    "/api/v1/portfolio/overview",
+                    params=[("account_ids", str(a)), ("account_ids", str(b)), ("account_ids", str(a))],
+                )
+            assert resp.status_code == 200
+            assert build.await_args.kwargs["account_ids"] == [a, b]
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+
+    def test_account_id_and_account_ids_together_400(self, override_settings):
+        import uuid
+
+        from app.api.deps import get_current_user
+
+        app, user, db = _get_app_with_auth()
+        try:
+            with (
+                patch("app.api.v1.portfolio_analysis.get_cache_store", new_callable=AsyncMock),
+                TestClient(app, raise_server_exceptions=False) as client,
+            ):
+                resp = client.get(
+                    "/api/v1/portfolio/overview",
+                    params={"account_id": str(uuid.uuid4()), "account_ids": str(uuid.uuid4())},
+                )
+            assert resp.status_code == 400
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+
 
 class TestPortfolioIndexExposureRoutes:
     """GET /api/v1/portfolio/index-exposure — 추종 지수별 비중."""

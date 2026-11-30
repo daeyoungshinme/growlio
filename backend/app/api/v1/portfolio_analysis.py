@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
@@ -20,6 +20,9 @@ from app.services.rebalancing.strategy_service import get_rebalancing_strategy
 from app.services.risk_service import get_portfolio_risk_metrics
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
+
+# 캐시 키 suffix가 id를 이어 붙인다 — 길이를 묶는다
+_MAX_OVERVIEW_ACCOUNT_IDS = 50
 
 
 @router.get("/allocation-history")
@@ -48,12 +51,22 @@ async def portfolio_overview(
     request: Request,
     lite: bool = Query(default=False),
     account_id: uuid.UUID | None = Query(default=None),
+    account_ids: list[uuid.UUID] | None = Query(default=None, max_length=_MAX_OVERVIEW_ACCOUNT_IDS),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """계좌 자산을 통합해 포트폴리오 현황을 반환한다. account_id 미지정 시 전체 계좌 통합 기준."""
+    """계좌 자산을 통합해 포트폴리오 현황을 반환한다. account_id 미지정 시 전체 계좌 통합 기준.
+
+    `account_ids`(반복 파라미터)는 여러 계좌를 한 번에 — 포트폴리오 편집기 "보유 종목으로 채우기"가 계좌마다
+    따로 부르면 이 라우트 한도(10/분)에 걸린다(plans/161 A). 지정 조회라 합산 제외 계좌도 포함한다.
+    """
+    if account_id and account_ids:
+        raise HTTPException(status_code=400, detail="account_id와 account_ids는 함께 쓸 수 없습니다.")
     cache = await get_cache_store()
-    account_ids = [account_id] if account_id else None
+    if account_id:
+        account_ids = [account_id]
+    elif account_ids:
+        account_ids = list(dict.fromkeys(account_ids))
     return await build_portfolio_overview(
         current_user.id, db, account_ids=account_ids, cache=cache, lite=lite, exclude_out_of_total=True
     )

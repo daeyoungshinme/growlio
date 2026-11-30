@@ -5,6 +5,9 @@ export const QUERY_KEYS = {
   portfolioOverview: (accountId?: string | null) =>
     ["portfolio-overview", accountId ?? "all"] as const,
   portfolioOverviewLite: ["portfolio-overview", "lite"] as const,
+  // 여러 계좌 지정 조회 — id는 정렬해 넣는다(조합 순서와 무관하게 같은 키)
+  portfolioOverviewAccounts: (accountIds: string[]) =>
+    ["portfolio-overview", "accounts", ...[...accountIds].sort()] as const,
   // indexExposureBase: 무효화 프리픽스 전용 — 계좌 필터(전체/개별) 전 변형 포함
   indexExposureBase: ["index-exposure"] as const,
   indexExposure: (accountId?: string | null) => ["index-exposure", accountId ?? "all"] as const,
