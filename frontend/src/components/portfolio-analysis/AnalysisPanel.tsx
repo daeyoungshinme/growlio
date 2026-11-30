@@ -124,7 +124,9 @@ export function AnalysisPanel({
   }, [portfolioId, triggerRebalancingAnalysis]);
 
   const handleViewChange = (next: AnalysisView) => {
-    if (next !== view) trackView(next);
+    // 리밸런싱 분석을 다시 돌리면 handleRebalancingAnalysis가 센다 — 여기서도 세면 두 번이 된다(plans/160 C2)
+    const rerunsAnalysis = next === "rebalancing" && (mode !== "rebalancing" || !analysis);
+    if (next !== view && !rerunsAnalysis) trackView(next);
     if (next === "backtest") {
       setBacktestFor(portfolioId);
       return;
@@ -135,7 +137,7 @@ export function AnalysisPanel({
       return;
     }
     // 효율 분석에서 돌아오면 결과가 비워져 있으므로 다시 분석, 백테스트에서 돌아오면 기존 결과 유지
-    if (mode !== "rebalancing" || !analysis) handleRebalancingAnalysis();
+    if (rerunsAnalysis) handleRebalancingAnalysis();
   };
 
   return (

@@ -55,4 +55,31 @@ describe("GoalCandidateManagerModal", () => {
     expect(screen.queryByText("KODEX 200")).toBeNull();
     expect(screen.getByRole("button", { name: "저장" })).toBeEnabled();
   });
+
+  it("자산군 변경도 재조회 전에는 막는다 (plans/160 C1)", async () => {
+    vi.mocked(toast).mockClear();
+    let resolve!: (v: unknown) => void;
+    vi.mocked(fetchSettings).mockReturnValue(new Promise((r) => (resolve = r)) as never);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(QUERY_KEYS.settings, { goal_candidate_tickers: [OLD] });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <GoalCandidateManagerModal onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(screen.getByRole("combobox", { name: "KODEX 200 자산군" }), {
+      target: { value: "BOND" },
+    });
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringContaining("아직 불러오지 못했습니다"),
+      "error",
+    );
+
+    await act(async () => resolve({ goal_candidate_tickers: [OLD, AUTO_ADDED] }));
+    // 옛 목록으로 만든 편집본이 없으니 자동 추가분이 그대로 보이고 저장할 변경도 없다
+    expect(await screen.findByText("TIGER 미국S&P500")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
+  });
 });
