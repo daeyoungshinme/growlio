@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Growlio — 자산관리 대시보드</title>
+    <!-- 메일 링크 승인 토큰(plan-confirm?token=)이 같은 출처 /api 요청의 Referer로 나가지 않게 origin만 보낸다(plans/161 C).
+         vercel.json 헤더와 같은 값 — 서비스워커가 precache한 이 파일로 응답하면 그 헤더가 붙지 않는다 -->
+    <meta name="referrer" content="strict-origin" />
     <meta name="theme-color" content="#2563EB" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

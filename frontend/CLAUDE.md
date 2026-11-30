@@ -63,7 +63,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 - **인증**: 로그인·가입·갱신은 전부 Supabase Auth. 백엔드는 JWKS 검증만 — 별도 "백엔드 JWT" 없음.
 - `lib/supabase.ts` — `await getSupabase()`로 지연 로드(supabase-js ~200KB). **동기 `supabase` export 없음.** 토큰 첨부·갱신은 `api/client.ts` 소관. 세션은 localStorage 평문 — 쿠키 전환 보류 결정은 `docs/plans/28-localstorage-token-decision.md`.
 - `lib/storedSession.ts` — 저장된 `sb-*-auth-token`을 SDK 없이 동기로 읽어 부팅 시 토큰 시드.
-- `lib/sentry.ts` — 지연 초기화. **앱 코드는 `@sentry/react`를 직접 import 금지**(엔트리 청크로 다시 끌려옴). 메일 링크 승인 토큰(`plan-confirm?token=`·`/plan-actions/`)은 `lib/sentryScrub.ts`가 이벤트·트랜잭션·breadcrumb에서 가린다(백엔드 `redact_url_path`와 같은 규칙)
+- `lib/sentry.ts` — 지연 초기화. **앱 코드는 `@sentry/react`를 직접 import 금지**(엔트리 청크로 다시 끌려옴). 메일 링크 승인 토큰(`plan-confirm?token=`·`/plan-actions/`)은 `lib/sentryScrub.ts`가 이벤트·트랜잭션·breadcrumb에서 가린다(백엔드 `redact_url_path`와 같은 규칙). Referer로는 애초에 안 나가게 `Referrer-Policy: strict-origin` — `vercel.json` 헤더와 `index.html` meta(SW precache 응답엔 헤더가 없다) **둘 다** 같은 값으로
 - `lib/serviceWorker.ts` — 웹에서만 SW 등록, Capacitor에선 해제.
 - `context/ExchangeRateContext.tsx` — 환율을 컨텍스트로 공유. 컴포넌트는 컨텍스트 훅을 직접 쓰지 말고 `useExchangeRate()`로 읽는다. 환율을 함께 받는 다른 응답(환전 계획 등)은 `utils/sharedUsdRate.syncSharedUsdRate`로 전역 환율을 맞춘다(실환율·더 새로운 값만).
 - `asset_type_allocation`은 백엔드가 전 유형을 주고 PortfolioPage가 STOCK만 필터 — 의도된 동작.
