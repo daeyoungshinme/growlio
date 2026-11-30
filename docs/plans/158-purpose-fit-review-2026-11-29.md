@@ -91,7 +91,7 @@ posthog·gtag 같은 분석 도구가 하나도 없다. "저사용 도구 유지
 | 151 기준선 | 운영 로그로 `scripts/summarize_timing_logs.py` 실행 | 홈·리밸런싱 p50/p95 | 느리면 P3-F(151 C·D) 착수 |
 | 140 | 키움 원화주문 계좌에서 달러 부족 해외 매수 | 원화로 결제되는지 | 안 되면 원화주문 판정 재검토 |
 
-### C — 최소 사용 계측 (외부 전송 없음, 마이그레이션 1개 가능) — 구현(마이그레이션 `us1_usage_daily` 운영 적용 대기)
+### C — 최소 사용 계측 (외부 전송 없음, 마이그레이션 1개 가능) — 구현(마이그레이션 `us1_usage_daily` 운영 적용됨, 2026-11-29)
 
 > 구현 결과: 테이블 `usage_daily`(user_id·day·screen 복합 PK, count). `POST /usage`(최대 100건, 키 60자·허용 문자 검사)·`GET /usage/summary?days=`. 프론트 `useUsageTracking`이 화면 키(`rebalancing:진단`·`plan:절세:세금 추정` 등, 식별자 제외)를 세어 5분마다·앱이 가려질 때 보낸다. 도구: 분석 패널 3보기(`tool:리밸런싱 분석`·`효율 분석`·`백테스트`), `tool:전술 백테스트`, `tool:절약 복리 시뮬레이터`. 확인은 `remaining-tasks.md` P1.
 
