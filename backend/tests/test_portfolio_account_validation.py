@@ -41,3 +41,34 @@ async def test_inactive_but_already_linked_account_does_not_block_save():
 async def test_unowned_account_is_rejected():
     with pytest.raises(BadRequestError):
         await validate_owned_account_ids(_db([]), uuid.uuid4(), [uuid.uuid4()])
+
+
+async def test_allow_inactive_accepts_owned_deleted_account_only():
+    """지수 그룹 제안(읽기 전용)은 편집기가 보내는 삭제된 연결 계좌도 받는다 (plans/160 B1)."""
+    deleted = uuid.uuid4()
+    await validate_owned_account_ids(_db([(deleted, False)]), uuid.uuid4(), [deleted], allow_inactive=True)
+    with pytest.raises(BadRequestError):
+        await validate_owned_account_ids(_db([]), uuid.uuid4(), [uuid.uuid4()], allow_inactive=True)
+
+
+def test_index_group_suggestions_route_accepts_deleted_linked_account():
+    from unittest.mock import patch
+
+    from fastapi.testclient import TestClient
+
+    from app.schemas.portfolio import IndexGroupSuggestionResponse
+    from tests.api_helpers import make_mock_db, make_user, setup_app
+
+    deleted = uuid.uuid4()
+    db = make_mock_db()
+    db.execute.return_value.all.return_value = [(deleted, False)]
+    app = setup_app(make_user(), db)
+    try:
+        with patch(
+            "app.api.v1.portfolios.get_index_group_suggestions",
+            new=AsyncMock(return_value=IndexGroupSuggestionResponse(groups=[])),
+        ):
+            resp = TestClient(app).get(f"/api/v1/portfolios/index-group-suggestions?account_ids={deleted}")
+    finally:
+        app.dependency_overrides.clear()
+    assert resp.status_code == 200

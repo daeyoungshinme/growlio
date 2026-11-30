@@ -172,10 +172,11 @@ _C5_NOW = datetime(2026, 11, 26, 0, 0, tzinfo=UTC)  # 11/26 09:00 KST
 _C5_WINDOW = _C5_NOW - timedelta(days=7)
 
 
-def _alert(execution_time="10:00", trigger="BOTH", schedule="DAILY", day_of_month=None):
+def _alert(execution_time="10:00", trigger="BOTH", schedule="DAILY", day_of_month=None, created_at=None):
     from types import SimpleNamespace
 
     return SimpleNamespace(
+        created_at=created_at,
         auto_execution_time=execution_time,
         trigger_condition=trigger,
         schedule_type=schedule,
@@ -219,3 +220,23 @@ def test_today_not_counted_until_execution_window_passes():
     # 지금 11/26 09:00 KST — 오늘 10:00 실행은 아직이다
     outages = [svc.Outage(_utc(25, 20), _C5_NOW)]
     assert svc.missed_auto_run_days(_alert(), {"KR"}, outages, _C5_NOW, _C5_WINDOW) == []
+
+
+def test_days_before_alert_created_are_not_missed():
+    """plans/160 B2 — 11/24 10:00 중단은 그날 오후에 만든 알림의 놓친 실행이 아니다."""
+    outages = [svc.Outage(_utc(24, 0, 30), _utc(24, 1, 30))]
+    created = _utc(24, 5)  # 11/24 14:00 KST
+    assert svc.missed_auto_run_days(_alert(created_at=created), {"KR"}, outages, _C5_NOW, _C5_WINDOW) == []
+    # 전날 만든 알림이면 센다
+    before = _alert(created_at=_utc(22, 5))
+    assert [d.isoformat() for d in svc.missed_auto_run_days(before, {"KR"}, outages, _C5_NOW, _C5_WINDOW)] == [
+        "2026-11-24"
+    ]
+
+
+def test_partial_first_day_of_window_is_not_judged():
+    """plans/160 B2 — 창 시작이 하루 중간이면 그날 앞쪽 tick이 돌았는지 모른다 — 판정하지 않는다."""
+    window = _utc(24, 4)  # 11/24 13:00 KST — 10:00 실행은 창 밖
+    outages = [svc.Outage(_utc(24, 0, 30), _utc(25, 2))]  # 11/24 09:30 ~ 11/25 11:00 KST
+    # 이전엔 창 안 tick(13:00~15:30)만 보고 11/24를 놓쳤다고 셌다. 11/25는 11시 이후 tick이 돌았다
+    assert svc.missed_auto_run_days(_alert(None), {"KR"}, outages, _C5_NOW, window) == []

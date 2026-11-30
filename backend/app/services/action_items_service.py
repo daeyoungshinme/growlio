@@ -535,13 +535,16 @@ async def _automation_items(user_id: uuid.UUID, db: AsyncSession, cache: CacheSt
     # 무료 플랜은 15분 무요청이면 잠들어 "중단 있음"은 거의 항상 참이다 — 실제로 빠진 AUTO 실행만 알린다(plans/159 C5)
     now = _utcnow()
     window_start = now - timedelta(days=health.window_days)
-    missed: set[tuple[str, str]] = set()
+    # 이름이 같은 포트폴리오끼리 횟수가 합쳐지지 않게 id로 센다(plans/160 B2)
+    missed: set[tuple[uuid.UUID, str]] = set()
+    names_by_id: dict[uuid.UUID, str] = {}
     for alert, portfolio in rows:
         for day in missed_auto_run_days(alert, _portfolio_market_groups(portfolio), health.outages, now, window_start):
-            missed.add((portfolio.name, day.isoformat()))
+            missed.add((portfolio.id, day.isoformat()))
+            names_by_id[portfolio.id] = portfolio.name
     if not missed:
         return []
-    names = sorted({name for name, _ in missed})
+    names = sorted(names_by_id.values())
     target = names[0] if len(names) == 1 else f"{names[0]} 외 {len(names) - 1}개"
     return [
         ActionItem(
