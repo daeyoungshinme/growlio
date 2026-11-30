@@ -34,8 +34,15 @@ def scrub_event(event: Any, _hint: Any) -> Any:
     from app.core.logging import redact_url_path
 
     request = event.get("request")
-    if isinstance(request, dict) and isinstance(request.get("url"), str):
-        request["url"] = redact_url_path(request["url"])
+    if isinstance(request, dict):
+        if isinstance(request.get("url"), str):
+            request["url"] = redact_url_path(request["url"])
+        # 메일 링크 페이지(`plan-confirm?token=`)에서 부른 API 요청은 Referer에 토큰이 실린다(plans/160 A3)
+        headers = request.get("headers")
+        if isinstance(headers, dict):
+            for key, value in headers.items():
+                if isinstance(value, str):
+                    headers[key] = redact_url_path(value)
     if isinstance(event.get("transaction"), str):
         event["transaction"] = redact_url_path(event["transaction"])
     return event
@@ -43,7 +50,8 @@ def scrub_event(event: Any, _hint: Any) -> Any:
 
 def scrub_span(span: Any, _hint: Any) -> Any:
     """`before_send_span` — sentry-sdk 3.0은 트랜잭션 대신 span을 따로 보낸다. 이름과 문자열 속성(`url.full`·
-    `url.path` 등)의 링크 토큰을 가린다. span은 이름·속성 변경만 반영된다."""
+    `url.path` 등)의 링크 토큰을 가린다. span은 이름·속성 변경만 반영된다. 헤더 속성
+    (`http.request.header.referer`)은 `[값]` 리스트로 실린다(plans/160 A3)."""
     from app.core.logging import redact_url_path
 
     if isinstance(span.get("name"), str):
@@ -53,4 +61,6 @@ def scrub_span(span: Any, _hint: Any) -> Any:
         for key, value in attributes.items():
             if isinstance(value, str):
                 attributes[key] = redact_url_path(value)
+            elif isinstance(value, list):
+                attributes[key] = [redact_url_path(v) if isinstance(v, str) else v for v in value]
     return span

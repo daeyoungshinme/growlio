@@ -18,4 +18,6 @@ COPY . .
 USER appuser
 # 프로젝트를 설치하지 않으므로 scripts/*(bootstrap_alembic.py)의 `import app`이 이 경로에 의존한다
 ENV PATH="/venv/bin:$PATH" PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# uvicorn 접속 로그는 structlog를 거치지 않아 메일 링크 토큰 경로가 평문으로 남는다 — 요청 로그는 마스킹된
+# `http_request`가 대신한다(plans/160 A1)
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

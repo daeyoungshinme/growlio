@@ -73,3 +73,65 @@ def test_http_request_log_omits_plan_action_token():
     (event,) = [e for e in logs if e["event"] == "http_request"]
     assert event["path"] == "/api/v1/rebalancing/plan-actions/{token}"
     assert _TOKEN not in str(logs)
+
+
+def test_redact_url_path_masks_token_query():
+    """메일 링크 페이지 URL(`plan-confirm?token=`)이 Referer로 실린다 (plans/160 A3)."""
+    assert (
+        redact_url_path(f"https://app.test/rebalancing/plan-confirm?token={_TOKEN}&x=1")
+        == "https://app.test/rebalancing/plan-confirm?token={token}&x=1"
+    )
+    assert redact_url_path("/x?mytoken=abc") == "/x?mytoken=abc"
+
+
+def test_scrub_event_masks_referer_header():
+    event = {
+        "request": {
+            "url": "https://api.test/api/v1/rebalancing/plan-actions/{token}",
+            "headers": {"Referer": f"https://app.test/rebalancing/plan-confirm?token={_TOKEN}", "X-N": 1},
+        }
+    }
+    scrubbed = scrub_event(event, {})
+    assert _TOKEN not in str(scrubbed)
+    assert scrubbed["request"]["headers"]["X-N"] == 1
+
+
+def test_scrub_span_masks_list_attributes():
+    """sentry-sdk 3.0 ASGI는 헤더 속성을 `[값]` 리스트로 싣는다 (plans/160 A3)."""
+    span = {
+        "name": "GET /api/v1/rebalancing/plan-actions/{token}",
+        "attributes": {"http.request.header.referer": [f"https://app.test/rebalancing/plan-confirm?token={_TOKEN}"]},
+    }
+    scrubbed = scrub_span(span, {})
+    assert _TOKEN not in str(scrubbed)
+    assert isinstance(scrubbed["attributes"]["http.request.header.referer"], list)
+
+
+def test_unhandled_exception_log_omits_plan_action_token():
+    """전역 예외 핸들러 로그도 경로를 가린다 (plans/160 A2)."""
+    from tests.test_rebalancing_plan_api import _make_mock_db, _setup_public_app, _teardown_app
+
+    db = _make_mock_db()
+    with patch(
+        "app.api.v1.rebalancing_plan_public.get_plan_leg_by_token",
+        new=AsyncMock(side_effect=RuntimeError("boom")),
+    ):
+        app = _setup_public_app(db)
+        try:
+            with TestClient(app, raise_server_exceptions=False) as client, capture_logs() as logs:
+                resp = client.get(f"/api/v1/rebalancing/plan-actions/{_TOKEN}")
+        finally:
+            _teardown_app()
+    assert resp.status_code == 500
+    (event,) = [e for e in logs if e["event"] == "unhandled_exception"]
+    assert event["path"] == "/api/v1/rebalancing/plan-actions/{token}"
+    assert _TOKEN not in str(logs)
+
+
+def test_dockerfile_disables_uvicorn_access_log():
+    """uvicorn 접속 로그는 structlog 마스킹을 거치지 않는다 — 운영 이미지는 끈다 (plans/160 A1)."""
+    from pathlib import Path
+
+    dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+    (cmd,) = [line for line in dockerfile.splitlines() if line.startswith("CMD ")]
+    assert "--no-access-log" in cmd

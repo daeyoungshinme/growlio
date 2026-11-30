@@ -227,7 +227,7 @@ async def circuit_open_error_handler(request: Request, exc: CircuitOpenError) ->
 async def kis_api_error_handler(request: Request, exc: KisApiError) -> JSONResponse:
     logger.warning(
         "kis_api_error_unhandled",
-        path=str(request.url.path),
+        path=redact_url_path(request.url.path),
         rt_cd=exc.rt_cd,
         msg=exc.msg,
     )
@@ -243,7 +243,7 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     logger.error(
         "unhandled_exception",
-        path=str(request.url.path),
+        path=redact_url_path(request.url.path),
         error=redact_secrets(str(exc)),
         exc_info=True,
     )
