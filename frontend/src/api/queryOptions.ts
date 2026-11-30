@@ -6,6 +6,7 @@ import { fetchDipBuyStatus } from "@/api/dipBuy";
 import { fetchExchangeRateAlerts, fetchRebalancingAlerts } from "@/api/alerts";
 import {
   fetchPortfolioOverview,
+  fetchPortfolioOverviewForAccounts,
   fetchPortfolioOverviewLite,
   fetchPortfolios,
 } from "@/api/portfolios";
@@ -125,11 +126,20 @@ export const accountsQuery = queryOptions({
   staleTime: STALE_TIME.FIVE_MINUTES,
 });
 
-// 자산탭 투자현황(계좌 선택)과 편집기 "현재 보유 종목으로 채우기"가 공유한다 — null은 전체 계좌
+// 자산탭 투자현황(계좌 선택) — null은 전체 계좌(합산 제외 계좌 제외)
 export const portfolioOverviewQuery = (accountId: string | null = null) =>
   queryOptions({
     queryKey: QUERY_KEYS.portfolioOverview(accountId),
     queryFn: () => fetchPortfolioOverview(accountId),
+    staleTime: STALE_TIME.EXCHANGE_RATE,
+  });
+
+// 편집기 "현재 보유 종목으로 채우기" — 고른 계좌를 한 요청으로(계좌마다 부르면 라우트 한도 10/분에 걸린다,
+// plans/161 A). 지정 조회라 합산 제외 계좌도 포함해 분석 대상과 같다
+export const portfolioOverviewAccountsQuery = (accountIds: string[]) =>
+  queryOptions({
+    queryKey: QUERY_KEYS.portfolioOverviewAccounts(accountIds),
+    queryFn: () => fetchPortfolioOverviewForAccounts(accountIds),
     staleTime: STALE_TIME.EXCHANGE_RATE,
   });
 

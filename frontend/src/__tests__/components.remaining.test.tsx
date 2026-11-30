@@ -64,27 +64,27 @@ vi.mock("@/api/transactions", () => ({
   deleteTransaction: vi.fn().mockResolvedValue({}),
 }));
 
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/utils/toast", () => ({ toast: mockToast }));
+
+const TEST_POSITIONS = vi.hoisted(() => [
+  {
+    ticker: "005930",
+    name: "삼성전자",
+    market: "KOSPI",
+    value_krw: 1_000_000,
+    account_id: "acc-1",
+  },
+  { ticker: "AAPL", name: "애플", market: "NASDAQ", value_krw: 2_000_000, account_id: "acc-2" },
+]);
+
 vi.mock("@/api/portfolios", () => ({
   fetchPortfolios: vi.fn().mockResolvedValue([]),
-  // 계좌 지정 조회는 그 계좌 보유만 돌려준다(plans/160 C4 — 편집기가 계좌별로 받아 합친다)
-  fetchPortfolioOverview: vi.fn((accountId?: string | null) =>
+  // 계좌 지정 조회는 그 계좌 보유만 돌려준다(plans/161 A — 편집기는 고른 계좌를 한 요청으로 받는다)
+  fetchPortfolioOverview: vi.fn(() => Promise.resolve({ all_positions: TEST_POSITIONS })),
+  fetchPortfolioOverviewForAccounts: vi.fn((accountIds: string[]) =>
     Promise.resolve({
-      all_positions: [
-        {
-          ticker: "005930",
-          name: "삼성전자",
-          market: "KOSPI",
-          value_krw: 1_000_000,
-          account_id: "acc-1",
-        },
-        {
-          ticker: "AAPL",
-          name: "애플",
-          market: "NASDAQ",
-          value_krw: 2_000_000,
-          account_id: "acc-2",
-        },
-      ].filter((p) => !accountId || p.account_id === accountId),
+      all_positions: TEST_POSITIONS.filter((p) => accountIds.includes(p.account_id)),
     }),
   ),
   fetchIndexGroupSuggestions: vi.fn().mockResolvedValue({ groups: [] }),
@@ -672,7 +672,7 @@ describe("UnifiedPortfolioEditor", () => {
 
   it("fills from an excluded-from-total account by fetching it directly", async () => {
     // plans/160 C4 — 전체 조회 overview는 합산 제외 계좌를 빼서, 그 계좌만 고르면 비어 "동기화 후" 안내가 떴다
-    const { fetchPortfolioOverview } = await import("@/api/portfolios");
+    const { fetchPortfolioOverviewForAccounts } = await import("@/api/portfolios");
     renderWithProviders(
       <MemoryRouter>
         <UnifiedPortfolioEditor
@@ -689,7 +689,61 @@ describe("UnifiedPortfolioEditor", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /현재 보유 종목으로 채우기/ }));
     expect(await screen.findByText("애플")).toBeInTheDocument();
-    expect(fetchPortfolioOverview).toHaveBeenCalledWith("acc-2");
+    expect(fetchPortfolioOverviewForAccounts).toHaveBeenCalledWith(["acc-2"]);
+  });
+
+  it("fetches all selected accounts in a single request", async () => {
+    // plans/161 A — 계좌마다 부르면 /portfolio/overview 한도(10/분)에 걸려 실패 토스트가 떴다
+    const { fetchPortfolioOverview, fetchPortfolioOverviewForAccounts } =
+      await import("@/api/portfolios");
+    vi.mocked(fetchPortfolioOverview).mockClear();
+    vi.mocked(fetchPortfolioOverviewForAccounts).mockClear();
+    renderWithProviders(
+      <MemoryRouter>
+        <UnifiedPortfolioEditor
+          onSave={vi.fn()}
+          onClose={vi.fn()}
+          saving={false}
+          accounts={[
+            makeTestAccount({ id: "acc-1" }),
+            makeTestAccount({ id: "acc-2", name: "제외 계좌", include_in_total: false }),
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /현재 보유 종목으로 채우기/ }));
+    // 전체 선택이어도 합산 제외 계좌까지 — 분석 대상과 같다
+    expect(await screen.findByText("애플")).toBeInTheDocument();
+    expect(screen.getByText("삼성전자")).toBeInTheDocument();
+    expect(fetchPortfolioOverviewForAccounts).toHaveBeenCalledTimes(1);
+    expect(fetchPortfolioOverviewForAccounts).toHaveBeenCalledWith(["acc-1", "acc-2"]);
+    expect(fetchPortfolioOverview).not.toHaveBeenCalled();
+  });
+
+  it("asks to select an account instead of fetching when none is selected", async () => {
+    const { fetchPortfolioOverviewForAccounts } = await import("@/api/portfolios");
+    vi.mocked(fetchPortfolioOverviewForAccounts).mockClear();
+    renderWithProviders(
+      <MemoryRouter>
+        <UnifiedPortfolioEditor
+          onSave={vi.fn()}
+          onClose={vi.fn()}
+          saving={false}
+          accounts={[
+            makeTestAccount({ id: "acc-1" }),
+            makeTestAccount({ id: "acc-2", name: "다른 계좌" }),
+          ]}
+          initialAccountIds={["acc-1"]}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: /테스트 계좌/ }));
+    fireEvent.click(screen.getByRole("button", { name: /현재 보유 종목으로 채우기/ }));
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith("채울 계좌를 먼저 선택해주세요.", "error"),
+    );
+    expect(fetchPortfolioOverviewForAccounts).not.toHaveBeenCalled();
+    expect(screen.queryByText(/보유 종목 데이터가 없습니다/)).toBeNull();
   });
 
   it("renders create mode", () => {

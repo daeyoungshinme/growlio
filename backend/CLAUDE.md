@@ -85,7 +85,7 @@ dividends.py             배당 요약·예상·균등화 — ?account_id= 미�
 invest.py                DCA 분석 + goal-feasibility·fx-plan(저장 없음) + fx-plan/alerts + fx-extra-needs CRUD + dip-buy 설정·규칙(주문 없음)
 challenges.py            적립 챌린지 CRUD + 진행률 (/challenges/summary는 구버전 앱 배지 호환 — 현재 프론트는 목록으로 판정)
 portfolios.py            포트폴리오 CRUD — 항목은 단독 종목 또는 지수 그룹(group). index-group-suggestions는 **항상 전체 계좌 기준**, 범위 밖 종목은 in_scope=False
-portfolio_analysis.py    /portfolio/{overview,allocation-history,risk,rebalancing-strategy,index-exposure}
+portfolio_analysis.py    /portfolio/{overview,allocation-history,risk,rebalancing-strategy,index-exposure}. overview는 `account_id` 하나 또는 `account_ids` 반복(최대 50) — 여러 계좌는 한 요청으로(라우트 10/분)
 rebalancing.py           리밸런싱 분석(portfolios/{id}/analyze) + 목표 역산 추천(goal-recommendation/{by-horizon,by-age}) + expected-metrics + candidates/overlap + broker-balance(/{id}, -all) + drift-summary + composite-signal
 rebalancing_execution.py 주문 실행·이력 + 미체결 취소(POST /history/results/{id}/cancel)
 rebalancing_plan.py      대기 플랜 조회/취소/승인 + 환전 대기 재매수(retry-fx) (인증 필요)

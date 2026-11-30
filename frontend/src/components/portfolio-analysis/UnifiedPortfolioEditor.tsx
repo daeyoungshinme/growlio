@@ -21,7 +21,7 @@ import { ModalBody } from "@/components/common/Modal";
 import { FORM_LABEL, INPUT_SM } from "@/constants/inputStyles";
 import { CASH_TICKER } from "@/constants/assets";
 import { QUERY_KEYS } from "@/constants/queryKeys";
-import { portfolioOverviewQuery } from "@/api/queryOptions";
+import { portfolioOverviewAccountsQuery, portfolioOverviewQuery } from "@/api/queryOptions";
 import { STALE_TIME } from "@/constants/queryConfig";
 import { TOUCH_TARGET_COMPACT_MOBILE_ONLY } from "@/constants/uiSizes";
 import { useCollapsible } from "@/hooks/useCollapsible";
@@ -135,23 +135,30 @@ export default function UnifiedPortfolioEditor({
   // 캐시를 읽기만 하면 자산탭(전체)을 거치지 않고 들어온 경우 "보유 종목 데이터가 없습니다"가 뜨고, 동기화 뒤
   // stale 표시된 옛 보유로 채운다 — 신선하면 캐시, 아니면 받아 온다(plans/159 B1). 일부 계좌만 고른
   // 포트폴리오는 그 계좌 보유로만 채운다 — 전체 보유로 채우면 이 포트폴리오가 거래할 수 없는 종목이 들어간다.
-  // 전체 조회 overview는 합산 제외 계좌를 빼므로 계좌별로 받아 합친다(plans/160 C4)
+  // 고른 계좌(전체 선택이면 전 계좌)를 한 요청으로 받는다 — 전체 조회는 합산 제외 계좌를 빼 분석 대상과 어긋나고,
+  // 계좌마다 부르면 라우트 한도(10/분)에 걸린다(plans/160 C4·161 A)
   const handleFillFromHoldings = async () => {
+    const ids = Array.from(selectedAccountIds);
+    // 계좌를 모두 해제했으면 받을 곳이 없다 — 빈 결과를 "동기화 후 다시 시도"로 안내하지 않는다
+    if (ids.length === 0 && !isAllSelected) {
+      toast("채울 계좌를 먼저 선택해주세요.", "error");
+      return;
+    }
     setFillingHoldings(true);
     try {
-      const ids = isAllSelected ? [null] : Array.from(selectedAccountIds);
-      let overviews;
+      let overview;
       try {
-        overviews = await Promise.all(ids.map((id) => qc.fetchQuery(portfolioOverviewQuery(id))));
+        // 계좌 목록을 아직 못 받은 전체 선택은 전체 조회로
+        overview =
+          ids.length > 0
+            ? await qc.fetchQuery(portfolioOverviewAccountsQuery(ids))
+            : await qc.fetchQuery(portfolioOverviewQuery());
       } catch {
         // 실패를 "동기화 후 다시 시도"로 보이면 원인을 잘못 안내한다
         toast("보유 종목을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.", "error");
         return;
       }
-      const [first] = overviews;
-      fillFromHoldings(
-        first && { ...first, all_positions: overviews.flatMap((o) => o.all_positions) },
-      );
+      fillFromHoldings(overview);
     } finally {
       setFillingHoldings(false);
     }
