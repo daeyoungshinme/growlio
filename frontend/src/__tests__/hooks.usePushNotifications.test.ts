@@ -37,6 +37,12 @@ describe("resolvePushDeepLink", () => {
     );
   });
 
+  it("routes DCA_MISSED to the portfolio execution panel", () => {
+    expect(link({ type: "DCA_MISSED", portfolio_id: "p1" })).toBe(
+      "/rebalancing?rtab=포트폴리오&portfolioId=p1&openExecution=1",
+    );
+  });
+
   it("routes DCA_CASH_SHORTFALL to the savings plan tab", () => {
     expect(resolvePushDeepLink({ type: "DCA_CASH_SHORTFALL" })).toBe("/invest-plan?tab=적립 계획");
   });

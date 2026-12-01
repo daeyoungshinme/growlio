@@ -255,3 +255,31 @@ def test_partial_first_day_of_window_is_not_judged():
     outages = [svc.Outage(_utc(24, 0, 30), _utc(25, 2))]  # 11/24 09:30 ~ 11/25 11:00 KST
     # 이전엔 창 안 tick(13:00~15:30)만 보고 11/24를 놓쳤다고 셌다. 11/25는 11시 이후 tick이 돌았다
     assert svc.missed_auto_run_days(_alert(None), {"KR"}, outages, _C5_NOW, window) == []
+
+
+def _dca_alert(execution_time="10:00", day_of_month=24):
+    alert = _alert(execution_time, trigger="SCHEDULE_ONLY", schedule="MONTHLY", day_of_month=day_of_month)
+    alert.mode = "AUTO"
+    alert.strategy = "BUY_ONLY"
+    alert.dca_amount_krw = 500_000
+    return alert
+
+
+def test_dca_not_missed_when_woken_later_same_day():
+    """plans/163 A1 — 정기 적립은 10:00에 자고 있어도 그날 장중에 깨면 늦게 실행된다."""
+    outages = [svc.Outage(_utc(24, 0, 30), _utc(24, 2))]  # 09:30~11:00 KST
+    assert svc.missed_auto_run_days(_dca_alert(), {"KR"}, outages, _C5_NOW, _C5_WINDOW) == []
+    # 일반 AUTO(±4분 창)는 같은 중단으로 놓친다
+    assert svc.missed_auto_run_days(_alert(), {"KR"}, outages, _C5_NOW, _C5_WINDOW)
+
+
+def test_dca_missed_when_slept_until_market_close():
+    outages = [svc.Outage(_utc(24, 0, 30), _utc(24, 7))]  # 09:30~16:00 KST — 국내장 내내
+    days = svc.missed_auto_run_days(_dca_alert(), {"KR"}, outages, _C5_NOW, _C5_WINDOW)
+    assert [d.isoformat() for d in days] == ["2026-11-24"]
+
+
+def test_dca_today_not_judged_until_day_ends():
+    now = _utc(26, 6)  # 11/26 15:00 KST — 오늘 장이 아직 남았다
+    outages = [svc.Outage(_utc(26, 0, 30), now)]
+    assert svc.missed_auto_run_days(_dca_alert(day_of_month=26), {"KR"}, outages, now, _C5_WINDOW) == []

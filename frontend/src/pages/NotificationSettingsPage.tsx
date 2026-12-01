@@ -46,6 +46,7 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
   CHALLENGE_WRAPUP: "적립 챌린지 월간 결산",
   DCA_CASH_SHORTFALL: "적립매수 예수금 부족",
   DCA_DIP_BUY: "낙폭 추매 안내",
+  DCA_MISSED: "정기 적립 자동매수 빠짐",
   YEAR_END_TAX_REMINDER: "연말 절세 리마인더",
   TACTICAL_REGIME: "전술 배분 국면 전환",
   TACTICAL_DIP: "전술 배분 웅덩이 매수",

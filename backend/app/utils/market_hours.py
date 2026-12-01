@@ -204,3 +204,20 @@ def is_alert_execution_time(alert_time_str: str | None, now: datetime | None = N
     now_minutes = t_now.hour * 60 + t_now.minute
     target_minutes = target.hour * 60 + target.minute
     return abs(now_minutes - target_minutes) <= 4
+
+
+def is_auto_execution_due(alert_time_str: str | None, now: datetime | None = None) -> bool:
+    """정기 적립 늦은 실행 창 — 지정 시각(−4분)부터 그날(KST) 자정 전까지 True (plans/163 A1).
+
+    서버가 지정 시각에 잠들어 있었으면 같은 날 깨어난 뒤에 실행한다. 날짜가 바뀌면 False — 하루 넘긴
+    적립은 실행하지 않고 빠짐 알림으로 넘긴다. 시각 형식이 틀리면 ±4분 판정과 같게 False.
+    """
+    if alert_time_str is None:
+        return True
+    t_now = (now or datetime.now(_KST)).astimezone(_KST)
+    try:
+        hh, mm = alert_time_str.split(":")
+        target = time(int(hh), int(mm))
+    except (ValueError, AttributeError):
+        return False
+    return t_now.hour * 60 + t_now.minute >= target.hour * 60 + target.minute - 4

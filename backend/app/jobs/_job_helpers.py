@@ -13,6 +13,13 @@ from app.core.job_runner import report_job_failure
 from app.models.user import User, UserSettings
 
 
+def within_kst_hours(start: int, end: int) -> bool:
+    """지금 KST 시각이 start시~end시 59분 안인지 — 기동 직후·백업 실행이 밤에 알림을 보내지 않게 한다(plans/163)."""
+    from app.utils.kst import now_kst
+
+    return start <= now_kst().hour <= end
+
+
 def peak_rss_mb() -> float | None:
     """프로세스 시작 이후 최고 상주 메모리(peak RSS, MB)를 반환한다.
 

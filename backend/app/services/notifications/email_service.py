@@ -30,6 +30,7 @@ from app.services.notifications.email_templates import (
     daily_value_cap_gate_blocked_template,
     dca_cash_shortfall_template,
     dca_fx_required_template,
+    dca_missed_template,
     dip_buy_template,
     exchange_rate_alert_template,
     goal_achievement_template,
@@ -581,6 +582,16 @@ async def send_dca_cash_shortfall_email(
             portfolio_name, account_name, run_date_label, cash_krw, expected_krw, synced_label
         ),
         event="dca_cash_shortfall",
+        portfolio_name=portfolio_name,
+    )
+
+
+async def send_dca_missed_email(to_email: str, portfolio_name: str, day_label: str) -> bool:
+    """서버 중단으로 빠진 정기 적립 자동매수 안내(plans/163 A2). 발송 성공 시 True, 미설정/실패 시 False."""
+    return await _send_templated(
+        to_email,
+        lambda: dca_missed_template(portfolio_name, day_label),
+        event="dca_missed",
         portfolio_name=portfolio_name,
     )
 

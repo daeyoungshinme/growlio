@@ -30,6 +30,7 @@ EXPECTED_JOB_IDS = {
     "dca_dip_buy_pre_notice",
     "dca_dip_buy_day_notice",
     "dca_fx_wait_retry",
+    "dca_missed_notice",
     "cache_sweep",
     "app_state_sweep",
     "kosdaq_tickers_refresh",

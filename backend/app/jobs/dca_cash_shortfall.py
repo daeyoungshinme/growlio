@@ -6,6 +6,8 @@
 
 - 부족 판정: `services/dca_cash_shortfall_service.find_dca_cash_shortfalls` (홈 "지금 할 일"과 공유).
 - 중복 방지: 실행일 단위 durable 키 — 알림 창을 1~3일로 둬 잡이 하루 누락돼도(Render 슬립 등) 다음 날 보완된다.
+  키는 발송 **전에** `claim_durable`로 선점한다 — Render와 GitHub Actions 백업(`jobs/cli.py`)이 함께 돌 수 있다
+  (plans/163 A4). 두 채널 모두 실패하면 선점을 푼다. 슬립 보충으로 18~21시 매시 30분에 다시 돈다.
 - 알림별 DB 쓰기(dedup 조회·이력·플래그)는 알림마다 새 세션에서 한다 — 한 건의 DB 오류로 공유 세션이
   rollback 대기 상태가 되면 이후 알림이 전부 실패하기 때문이다(docs/plans/39 N3). 조회한 ORM 객체는
   `expire_on_commit=False`라 바깥 세션에서 그대로 읽힌다.
@@ -20,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal, release_read_connection
 from app.core.job_runner import report_job_failure
-from app.jobs._job_helpers import run_alert_job
+from app.jobs._job_helpers import run_alert_job, within_kst_hours
 from app.models.alert import RebalancingAlert
 from app.models.asset import AssetAccount
 from app.models.portfolio import Portfolio
@@ -33,12 +35,13 @@ from app.services.dca_cash_shortfall_service import (
 )
 from app.services.notifications.email_service import send_dca_cash_shortfall_email
 from app.utils.cache_keys import CacheStoreType
-from app.utils.durable_state import get_durable, set_durable
+from app.utils.durable_state import claim_durable, delete_durable
 from app.utils.kst import KST
 
 logger = structlog.get_logger()
 
 _DEDUP_TTL = 40 * 24 * 3600
+NOTICE_HOURS = (18, 21)
 _WEEKDAY_LABELS = "월화수목금토일"
 
 
@@ -51,7 +54,9 @@ def _dedup_key(alert_id, run_date: date) -> str:
 
 
 async def run_dca_cash_shortfall_check() -> None:
-    """매일 18:30 KST — 정기 적립식 자동매수 예정일 1~3일 전 예수금 부족 사전 알림."""
+    """18~21시 매시 30분 KST — 정기 적립식 자동매수 예정일 1~3일 전 예수금 부족 사전 알림."""
+    if not within_kst_hours(*NOTICE_HOURS):
+        return
     await run_alert_job(_run_dca_cash_shortfall_check, "dca_cash_shortfall_check_job", needs_cache=True)
 
 
@@ -63,22 +68,27 @@ async def _run_dca_cash_shortfall_check(db: AsyncSession, cache: CacheStoreType)
         try:
             key = _dedup_key(sf.alert.id, sf.run_date)
             async with AsyncSessionLocal() as item_db:
-                if await get_durable(item_db, key) is not None:
+                if not await claim_durable(item_db, key, _DEDUP_TTL):
                     continue
-                await _notify(
-                    item_db,
-                    sf.alert,
-                    sf.portfolio,
-                    sf.account,
-                    sf.user,
-                    sf.settings_row,
-                    sf.run_date,
-                    sf.cash_krw,
-                    sf.expected_krw,
-                    key,
-                    detail=shortfall_detail(sf),
-                    needs_fx=sf.required_usd is not None,
-                )
+                sent = False
+                try:
+                    sent = await _notify(
+                        item_db,
+                        sf.alert,
+                        sf.portfolio,
+                        sf.account,
+                        sf.user,
+                        sf.settings_row,
+                        sf.run_date,
+                        sf.cash_krw,
+                        sf.expected_krw,
+                        detail=shortfall_detail(sf),
+                        needs_fx=sf.required_usd is not None,
+                    )
+                finally:
+                    if not sent:
+                        await item_db.rollback()
+                        await delete_durable(item_db, key)
         except Exception as e:
             report_job_failure("dca_cash_shortfall_check_alert_failed", e, alert_id=str(sf.alert.id))
 
@@ -93,11 +103,10 @@ async def _notify(
     run_date: date,
     cash_krw: float,
     expected_krw: float | None,
-    key: str,
     *,
     detail: str,
     needs_fx: bool = False,
-) -> None:
+) -> bool:
     label = run_date_label(run_date)
     synced_label = account.last_synced_at.astimezone(KST).strftime("%m/%d %H:%M") if account.last_synced_at else None
     to_email = (settings_row.notification_email if settings_row else None) or user.email
@@ -115,7 +124,6 @@ async def _notify(
         push_body=f"{label} {portfolio.name} 자동매수 · {detail}",
         push_type="DCA_CASH_SHORTFALL",
         fcm_token=settings_row.fcm_token if settings_row else None,
-        after_sent=lambda: set_durable(db, key, "1", ttl=_DEDUP_TTL),
     )
     if sent:
         logger.info(
@@ -125,3 +133,4 @@ async def _notify(
             cash_krw=cash_krw,
             expected_krw=expected_krw,
         )
+    return sent
