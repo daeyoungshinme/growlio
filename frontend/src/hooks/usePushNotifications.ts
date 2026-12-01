@@ -76,7 +76,9 @@ export function resolvePushDeepLink(
   if (!type) return null;
 
   switch (type) {
-    case "REBALANCING": {
+    // 서버 중단으로 빠진 정기 적립(plans/163 A2) — 같은 포트폴리오 실행 화면에서 지금 실행
+    case "REBALANCING":
+    case "DCA_MISSED": {
       const portfolioId = data.portfolio_id;
       return portfolioId
         ? rebalancingUrl({ tab: "포트폴리오", portfolioId, openExecution: true })

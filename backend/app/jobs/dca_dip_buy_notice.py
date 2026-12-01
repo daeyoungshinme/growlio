@@ -1,20 +1,25 @@
 """낙폭 추매 안내 알림 Job(plans/147·148) — 주문 없음. 알림 방식은 사용자 설정(`DipBuySettings.notify_mode`).
 
-- ON_REACH(구간 도달 다음 날 아침): 08:10 KST에 미국장 마감 종가 기준으로 새로 도달한 구간이 있으면 한 번 알린다.
+- ON_REACH(구간 도달 다음 날 아침): 08:10 KST부터 미국장 마감 종가 기준으로 새로 도달한 구간이 있으면 한 번 알린다.
   보낸 구간은 규칙의 `notified_tiers`에 남겨 다시 보내지 않는다(사이클 초기화 때 비워짐).
 - MONTHLY_DAY(매달 정한 날, 휴장이면 다음 거래일):
   - 18:40 KST(사전): 알림일 1~3일 전이고 추매 금액이 있으면 금액·ETF를 알린다(입금할 시간).
   - 08:10 KST(당일): 확정 금액·ETF. 사전 안내를 보냈는데 그 사이 회복해 금액이 0이 됐으면 "이번엔 추매 없음".
   - 중복 방지: 사용자·알림일·시점 단위 durable 키. 사전 창을 1~3일로 둬 잡이 하루 빠져도 보완된다.
+- 서버 슬립 보충(plans/163 A3): 당일 잡은 08~21시 매시 10·40분, 사전 잡은 18~21시 매시 40분에 다시 돈다.
+  당일 안내는 알림일이 지나도 `DAY_CATCHUP_DAYS`일 안이면 보낸다. 시간대 밖(밤)에는 보내지 않는다.
+- 실행 주체가 둘일 수 있다(Render 스케줄러 + GitHub Actions 백업 `jobs/cli.py`). 그래서 dedup 키는 발송 **전에**
+  `claim_durable`로 선점하고, 두 채널 모두 실패하면 푼다. ON_REACH도 (규칙, 새 구간) 조합으로 같은 날 선점한다.
 - 한 사용자에 규칙이 여럿이어도 메일·푸시는 한 건으로 묶는다.
 - 사용자별 DB 쓰기는 사용자마다 새 세션 — 한 건의 DB 오류가 다른 사용자 알림을 막지 않게(jobs/dca_cash_shortfall 패턴).
 """
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 import structlog
@@ -24,11 +29,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.cache_store import get_cache_store
 from app.core.database import AsyncSessionLocal
 from app.core.job_runner import report_job_failure
+from app.jobs._job_helpers import within_kst_hours
 from app.jobs.dca_cash_shortfall import run_date_label
 from app.models.dip_buy import DipBuySettings
 from app.models.user import User, UserSettings
 from app.services.alerts._dispatch import dispatch_dual_channel_alert
-from app.services.dip_buy_calculator import INDEX_LABEL, recovered_above_tiers
+from app.services.dip_buy_calculator import INDEX_LABEL, next_notify_date, recovered_above_tiers
 from app.services.dip_buy_service import (
     EtfOption,
     RuleSummary,
@@ -39,12 +45,17 @@ from app.services.dip_buy_service import (
 )
 from app.services.notifications.email_service import send_dip_buy_email
 from app.utils.cache_keys import CacheStoreType
-from app.utils.durable_state import get_durable, set_durable
+from app.utils.durable_state import claim_durable, delete_durable, get_durable
 from app.utils.kst import today_kst
+from app.utils.market_hours import is_krx_trading_day
 
 logger = structlog.get_logger()
 
 PRE_NOTICE_DAYS = (1, 3)
+DAY_CATCHUP_DAYS = 3
+"""당일 안내를 알림일 뒤 며칠까지 보충할지 — 서버가 알림일 아침 내내 잠들어 있었던 경우(plans/163 A3)."""
+DAY_HOURS = (8, 21)
+PRE_HOURS = (18, 21)
 _DEDUP_TTL = 40 * 24 * 3600
 ALERT_TYPE = "DCA_DIP_BUY"
 
@@ -53,6 +64,19 @@ Phase = Literal["REACHED", "PRE", "DAY", "CANCELLED"]
 
 def dedup_key(user_id: uuid.UUID, run_date: date, slot: str) -> str:
     return f"dip_buy:{user_id}:{run_date.isoformat()}:{slot}"
+
+
+def reached_key(user_id: uuid.UUID, today: date, targets: list[RuleSummary]) -> str:
+    """ON_REACH 선점 키 — 같은 날 같은 (규칙, 새 구간) 조합은 한 번만. 이후 재발송은 `notified_tiers`가 막는다."""
+    pairs = sorted(f"{r.rule.id}:{t}" for r in targets for t in r.new_due_tiers)
+    digest = hashlib.sha1(",".join(pairs).encode(), usedforsecurity=False).hexdigest()[:16]
+    return f"dip_buy:{user_id}:{today.isoformat()}:REACHED:{digest}"
+
+
+def day_slot_run_date(notify_day: int, today: date) -> date | None:
+    """당일 안내 대상 알림일 — 오늘이거나 `DAY_CATCHUP_DAYS`일 안에 지난 알림일. 없으면 None."""
+    run = next_notify_date(notify_day, today - timedelta(days=DAY_CATCHUP_DAYS), is_krx_trading_day)
+    return run if run <= today else None
 
 
 def rule_label(index_ticker: str) -> str:
@@ -80,13 +104,15 @@ def etf_push_text(etf: EtfOption) -> str:
 
 
 async def run_dip_buy_pre_notice() -> None:
-    """매일 18:40 KST — 매달 정한 알림일 1~3일 전 추매 예정 안내."""
-    await _run("PRE")
+    """18~21시 매시 40분 KST — 매달 정한 알림일 1~3일 전 추매 예정 안내."""
+    if within_kst_hours(*PRE_HOURS):
+        await _run("PRE")
 
 
 async def run_dip_buy_day_notice() -> None:
-    """매일 08:10 KST — 구간 도달 안내(ON_REACH)와 알림일 당일 확정 안내(MONTHLY_DAY, 회복 시 취소 안내)."""
-    await _run("DAY")
+    """08~21시 매시 10·40분 KST — 구간 도달 안내(ON_REACH)와 알림일 당일 확정 안내(MONTHLY_DAY, 회복 시 취소)."""
+    if within_kst_hours(*DAY_HOURS):
+        await _run("DAY")
 
 
 async def _run(slot: Literal["PRE", "DAY"]) -> None:
@@ -129,20 +155,24 @@ async def _notify_user(
             for r in targets:
                 r.rule.notified_tiers = sorted({*(int(t) for t in r.rule.notified_tiers or []), *r.due_tiers})
 
-        await _send(db, user_id, s, "REACHED", targets, None, mark_notified)
+        key = reached_key(user_id, today, targets)
+        await _claim_and_send(db, key, user_id, s, "REACHED", targets, None, mark_notified)
         return
 
-    run = s.next_notify_date
-    if run is None:
+    if s.next_notify_date is None:
         return
     phase: Phase
+    run: date
     if slot == "PRE":
+        run = s.next_notify_date
         if not pre_notice_target(s, today):
             return
         phase = "PRE"
     else:
-        if run != today:
+        day_run = day_slot_run_date(int(s.settings.notify_day or 1), today)
+        if day_run is None:
             return
+        run = day_run
         if s.due_amount_krw > 0:
             phase = "DAY"
         elif recovered_since_pre_notice(s) and await get_durable(db, dedup_key(user_id, run, "PRE")) is not None:
@@ -158,7 +188,29 @@ async def _notify_user(
     else:
         targets = s.due_rules
         await attach_etfs(db, cache, user_id, targets, await load_goal_candidates(db, user_id))
-    await _send(db, user_id, s, phase, targets, run, lambda: set_durable(db, key, "1", ttl=_DEDUP_TTL))
+    await _claim_and_send(db, key, user_id, s, phase, targets, run, None)
+
+
+async def _claim_and_send(
+    db: AsyncSession,
+    key: str,
+    user_id: uuid.UUID,
+    s: UserDipBuySummary,
+    phase: Phase,
+    targets: list[RuleSummary],
+    run_date: date | None,
+    after_sent: Callable[[], Awaitable[None]] | None,
+) -> None:
+    """키를 발송 전에 선점하고 보낸다 — 다른 실행 주체가 먼저 차지했으면 건너뛴다. 두 채널 모두 실패하면 선점을 푼다."""
+    if not await claim_durable(db, key, _DEDUP_TTL):
+        return
+    sent = False
+    try:
+        sent = await _send(db, user_id, s, phase, targets, run_date, after_sent)
+    finally:
+        if not sent:
+            await db.rollback()
+            await delete_durable(db, key)
 
 
 async def _send(
@@ -168,8 +220,8 @@ async def _send(
     phase: Phase,
     targets: list[RuleSummary],
     run_date: date | None,
-    after_sent: Callable[[], Awaitable[None]],
-) -> None:
+    after_sent: Callable[[], Awaitable[None]] | None,
+) -> bool:
     row = (
         await db.execute(
             select(User.email, UserSettings.notification_email, UserSettings.fcm_token)
@@ -178,7 +230,7 @@ async def _send(
         )
     ).first()
     if row is None:
-        return
+        return False
     email, notification_email, fcm_token = row
     label = run_date_label(run_date) if run_date else None
     dd_parts = ", ".join(
@@ -234,3 +286,4 @@ async def _send(
             amount_krw=total,
             rules=[r.rule.index_ticker for r in targets],
         )
+    return sent

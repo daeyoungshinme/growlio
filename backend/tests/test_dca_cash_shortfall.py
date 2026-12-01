@@ -65,20 +65,23 @@ def _session_factory():
 
     def _make():
         cm = MagicMock()
-        cm.__aenter__ = AsyncMock(return_value=MagicMock())
+        session = MagicMock()
+        session.rollback = AsyncMock()
+        cm.__aenter__ = AsyncMock(return_value=session)
         cm.__aexit__ = AsyncMock(return_value=False)
         return cm
 
     return MagicMock(side_effect=_make)
 
 
-async def _run(rows, today, *, durable=None, usd_krw=1400.0, dispatch=None):
+async def _run(rows, today, *, durable=None, usd_krw=1400.0, dispatch=None, release=None):
     dispatch = dispatch or AsyncMock(return_value=True)
     with (
         patch.object(job, "AsyncSessionLocal", new=_session_factory()),
         patch.object(svc, "today_kst", return_value=today),
-        patch.object(job, "get_durable", new=AsyncMock(return_value=durable)),
-        patch.object(job, "set_durable", new=AsyncMock()),
+        # 이미 보낸(또는 다른 실행 주체가 선점한) 실행일이면 선점 실패
+        patch.object(job, "claim_durable", new=AsyncMock(return_value=durable is None)),
+        patch.object(job, "delete_durable", new=release or AsyncMock()),
         patch.object(job, "dispatch_dual_channel_alert", new=dispatch),
         patch.object(svc, "fetch_usd_krw", new=AsyncMock(return_value=usd_krw)),
     ):
@@ -120,6 +123,26 @@ async def test_dedup_skips_already_notified_run_date():
     rows = [(_alert(25), _portfolio(), _account(0), _user(), _settings())]
     dispatch = await _run(rows, date(2026, 11, 24), durable="1")
     dispatch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_failed_send_releases_claim():
+    """plans/163 A4 — 두 채널 모두 실패하면 선점을 풀어 다음 실행(보충·백업)이 다시 보낸다."""
+    rows = [(_alert(25), _portfolio(), _account(0), _user(), _settings())]
+    release = AsyncMock()
+    await _run(rows, date(2026, 11, 24), dispatch=AsyncMock(return_value=False), release=release)
+    release.assert_awaited_once()
+    assert release.await_args.args[1] == job._dedup_key(rows[0][0].id, date(2026, 11, 25))
+
+
+@pytest.mark.asyncio
+async def test_job_skips_outside_notice_hours():
+    with (
+        patch.object(job, "within_kst_hours", return_value=False),
+        patch.object(job, "run_alert_job", new=AsyncMock()) as run,
+    ):
+        await job.run_dca_cash_shortfall_check()
+    run.assert_not_awaited()
 
 
 @pytest.mark.asyncio

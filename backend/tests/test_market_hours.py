@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 _KST = ZoneInfo("Asia/Seoul")
 _EST = ZoneInfo("America/New_York")
 
@@ -114,6 +116,26 @@ class TestUsMarketCloseDatetime:
         close = us_market_close_datetime()
         expected = nyse_close_time(close.date())
         assert (close.hour, close.minute) == (expected.hour, expected.minute)
+
+
+class TestIsAutoExecutionDue:
+    """plans/163 A1 — 정기 적립 늦은 실행 창: 지정 시각(−4분)부터 그날 자정 전까지."""
+
+    @pytest.mark.parametrize(
+        ("hour", "minute", "expected"),
+        [(9, 55, False), (9, 56, True), (10, 0, True), (15, 20, True), (23, 59, True)],
+    )
+    def test_window(self, hour, minute, expected):
+        from app.utils.market_hours import is_auto_execution_due
+
+        now = datetime(2024, 1, _MON, hour, minute, tzinfo=_KST)
+        assert is_auto_execution_due("10:00", now) is expected
+
+    def test_none_and_invalid(self):
+        from app.utils.market_hours import is_auto_execution_due
+
+        assert is_auto_execution_due(None) is True
+        assert is_auto_execution_due("bad") is False
 
 
 class TestIsAlertExecutionTime:

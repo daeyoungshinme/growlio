@@ -221,6 +221,20 @@ def dca_cash_shortfall_template(
     return subject, html
 
 
+def dca_missed_template(portfolio_name: str, day_label: str) -> tuple[str, str]:
+    """서버 중단으로 정기 적립 자동매수가 그날 실행되지 못했을 때(plans/163 A2). 하루 넘긴 적립은 다시 하지 않는다."""
+    subject = f"[Growlio] {day_label} 정기 적립 자동매수가 실행되지 않았어요"
+    html = _email_div(
+        "정기 적립 자동매수가 빠졌어요",
+        "#dc2626",
+        _kv_table([("포트폴리오", escape(portfolio_name)), ("빠진 날", day_label)]),
+        "서버가 멈춘 사이에 실행 시각과 그날 장이 모두 지나가 자동매수가 실행되지 않았습니다. 하루가 지난 적립은 "
+        "자동으로 다시 실행하지 않으니, 리밸런싱 화면에서 지금 실행하거나 다음 적립일을 기다려 주세요. "
+        "이 알림은 빠진 날마다 1회만 발송됩니다.",
+    )
+    return subject, html
+
+
 # (지수 라벨, 52주 고점 대비 낙폭, 추매 금액, [(ETF 이름, 수량, 원화 금액, 필요 달러|None)])
 DipBuyMailRule = tuple[str, float | None, float, list[tuple[str, float, float, float | None]]]
 

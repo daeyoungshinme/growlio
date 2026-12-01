@@ -22,6 +22,7 @@ from app.services.rebalancing.order_builder import (
     market_group,
     tactical_regime_for_gate,
 )
+from app.services.rebalancing.plan_generation import is_dca_amount_mode
 from app.services.rebalancing.plan_service import (
     DailyValueCapBlocked,
     MarketSignalGateBlocked,
@@ -46,7 +47,12 @@ from app.utils.cache_keys import (
 from app.utils.durable_state import claim_durable, delete_durable, get_durable
 from app.utils.inproc_lock import inproc_lock
 from app.utils.kst import today_kst
-from app.utils.market_hours import is_alert_execution_time, is_korean_market_open, is_us_market_open
+from app.utils.market_hours import (
+    is_alert_execution_time,
+    is_auto_execution_due,
+    is_korean_market_open,
+    is_us_market_open,
+)
 from app.utils.metrics import alert_trigger_count
 
 logger = structlog.get_logger()
@@ -147,16 +153,23 @@ async def _process_one_alert(
     """AUTO 알림 1건 — 플랜을 생성해 알렸으면 True."""
     alert, portfolio, user_email, notification_email, fcm_token = row
     auto_execution_time = getattr(alert, "auto_execution_time", None)
-    if not is_alert_execution_time(auto_execution_time):
+    # 정기 적립(정액, 매수만)은 지정 시각에 서버가 잠들어 있었어도 그날 안에 늦게 실행한다(plans/163 A1).
+    # 매도가 섞이는 일반 AUTO 리밸런싱은 지금처럼 ±4분 창만.
+    dca = auto_execution_time is not None and is_dca_amount_mode(alert)
+    in_window = is_alert_execution_time(auto_execution_time)
+    late = dca and not in_window and is_auto_execution_due(auto_execution_time)
+    if not (in_window or late):
         return False
     if already_fired_today(alert):
         return False
     # 실행 시각이 없는 알림은 장중 매 tick이 대상이라, 플랜 없이 끝난 평가도 그날 한 번으로 친다 —
     # 드리프트 없음·게이트 차단이면 claim을 남겨 같은 날 전체 분석을 5분마다 반복하지 않는다(plans/78 D1).
-    once_per_day = auto_execution_time is None
+    # 정기 적립도 늦은 창이 하루 종일이라 같은 규칙 — 게이트 차단 알림이 5분마다 반복되지 않게 한다.
+    once_per_day = auto_execution_time is None or dca
     # 시각 미지정 알림은 그날 첫 tick에 평가된다 — 다른 시장 시간(00:00 KST 미국장)에 국내 플랜을 만들면 leg가 만료되고
     # 당일 재생성도 막혀 적립이 통째로 빠진다. 이 포트폴리오의 시장이 열릴 때까지 평가를 미룬다(claim도 남기지 않음).
-    if once_per_day and not _any_portfolio_market_open(portfolio):
+    # 늦은 적립도 같다 — 지정 시각 창 안이면 예전처럼 장 밖이어도 만들고 leg 기한을 다음 개장으로 미룬다.
+    if (auto_execution_time is None or late) and not _any_portfolio_market_open(portfolio):
         return False
     claim_key = rebalancing_auto_claim_key(alert.id, today_kst().isoformat())
     if once_per_day and await get_durable(db, claim_key) is not None:

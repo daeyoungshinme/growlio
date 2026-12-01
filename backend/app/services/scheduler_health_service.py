@@ -157,9 +157,10 @@ def missed_auto_run_days(
     """중단 구간 때문에 AUTO 실행 기회를 통째로 놓친 KST 날짜(plans/159 C5).
 
     잡이 그 알림을 평가했을 5분 tick을 `rebalancing_auto_execution`과 같은 조건으로 다시 세운다 — 장(국내·미국)
-    열림, 실행 시각 ±4분(`is_alert_execution_time`), 시각 미지정이면 포트폴리오 시장 열림, BOTH가 아니면 스케줄일.
+    열림, 실행 시각 ±4분(`is_alert_execution_time`) 또는 정기 적립의 늦은 창(그날 자정까지, plans/163 A1),
+    시각 미지정·늦은 적립이면 포트폴리오 시장 열림, BOTH가 아니면 스케줄일(`_tick_eligible`).
     그날 tick이 하나 이상 있었는데 **전부** 중단 구간 안이면 놓친 것이다. 아직 tick이 남았을 수 있는 날은 보지
-    않는다(시각 지정은 그 시각 창이 지났을 때, 미지정은 KST 하루가 끝났을 때).
+    않는다(시각 지정은 그 시각 창이 지났을 때, 미지정·정기 적립은 KST 하루가 끝났을 때).
 
     무료 플랜은 15분 무요청이면 잠들어 "7일 30분 이상 중단"은 거의 항상 참이다 — 그것만으로는 경고가 상시 떠서
     아무것도 알리지 못한다. 실제로 빠진 실행만 센다.
@@ -169,12 +170,13 @@ def missed_auto_run_days(
     (plans/160 B2·161 B).
     """
     from app.services.alerts.calculator import is_auto_schedule_day
+    from app.services.rebalancing.plan_generation import is_dca_amount_mode
     from app.utils.kst import KST
-    from app.utils.market_hours import is_alert_execution_time, is_korean_market_open, is_us_market_open
 
     if not outages:
         return []
     execution_time = getattr(alert, "auto_execution_time", None)
+    dca = execution_time is not None and is_dca_amount_mode(alert)
     every_day = (getattr(alert, "trigger_condition", None) or "DRIFT_ONLY") == "BOTH"
     last_tick = now - _TICK  # 지금 tick은 곧 돈다
     today = now.astimezone(KST).date()
@@ -198,20 +200,46 @@ def missed_auto_run_days(
             end = t + timedelta(days=1)
             complete = True
             while t < end:
-                any_open = is_korean_market_open(t) or is_us_market_open(t)
-                if any_open and is_alert_execution_time(execution_time, t):
-                    groups_open = (
-                        execution_time is not None
-                        or ("KR" in market_groups and is_korean_market_open(t))
-                        or ("US" in market_groups and is_us_market_open(t))
-                    )
-                    if groups_open:
-                        if t > last_tick:
-                            complete = False
-                            break
-                        ticks.append(t)
+                if _tick_eligible(execution_time, dca, market_groups, t):
+                    if t > last_tick:
+                        complete = False
+                        break
+                    ticks.append(t)
                 t += _TICK
             if complete and ticks and all(_covered(tick, outages) for tick in ticks):
                 missed.append(day)
         day += timedelta(days=1)
     return missed
+
+
+def portfolio_market_groups(portfolio: Any) -> set[str]:
+    """포트폴리오 항목(지수 그룹 멤버 포함)의 시장 그룹 — `missed_auto_run_days`의 `market_groups` 인자."""
+    from app.services.rebalancing.order_builder import market_group
+
+    markets = {item.market for item in portfolio.items}
+    markets |= {member.market for item in portfolio.items for member in getattr(item, "members", None) or []}
+    return {market_group(m) for m in markets}
+
+
+def _tick_eligible(execution_time: str | None, dca: bool, market_groups: Collection[str], t: datetime) -> bool:
+    """`rebalancing_auto_execution._process_one_alert`가 이 tick에 알림을 평가했을지 — 잡과 같은 조건.
+
+    장(국내·미국) 하나는 열려 있어야 하고(잡 진입 조건), 실행 시각 ±4분 창이거나 정기 적립의 늦은 창(plans/163 A1)
+    이어야 한다. 시각 미지정·늦은 적립은 포트폴리오 시장이 열려 있어야 평가된다.
+    """
+    from app.utils.market_hours import (
+        is_alert_execution_time,
+        is_auto_execution_due,
+        is_korean_market_open,
+        is_us_market_open,
+    )
+
+    if not (is_korean_market_open(t) or is_us_market_open(t)):
+        return False
+    in_window = is_alert_execution_time(execution_time, t)
+    late = dca and not in_window and is_auto_execution_due(execution_time, t)
+    if not (in_window or late):
+        return False
+    if execution_time is not None and not late:
+        return True
+    return ("KR" in market_groups and is_korean_market_open(t)) or ("US" in market_groups and is_us_market_open(t))

@@ -1423,6 +1423,91 @@ class TestOncePerDayEvaluation:
         release.assert_awaited_once()
 
 
+class TestDcaLateExecution:
+    """plans/163 A1 — 정기 적립(정액·매수만)은 지정 시각을 놓쳐도 그날 장중에 늦게 실행한다."""
+
+    @staticmethod
+    def _dca_alert(**kwargs):
+        defaults = {
+            "auto_execution_time": "09:30",
+            "schedule_type": "MONTHLY",
+            "schedule_day_of_month": 1,
+            "trigger_condition": "SCHEDULE_ONLY",
+            "strategy": "BUY_ONLY",
+            "dca_amount_krw": 500_000,
+        }
+        defaults.update(kwargs)
+        return _make_alert(**defaults)
+
+    @contextmanager
+    def _run(self, alert, *, in_window, due, market_open=True, build_result=None, durable_value=None):
+        mock_db = _make_mock_db()
+        rows = [(alert, _make_portfolio(), "u@test.com", None, None)]
+        build = AsyncMock(return_value=build_result or (_make_plan(), [("KR", "t")], []))
+        release = AsyncMock()
+        with ExitStack() as stack:
+            stack.enter_context(_patch_common(mock_db))
+            for target, mock in [
+                ("_load_auto_alert_rows", AsyncMock(return_value=rows)),
+                ("is_alert_execution_time", MagicMock(return_value=in_window)),
+                ("is_auto_execution_due", MagicMock(return_value=due)),
+                ("_any_portfolio_market_open", MagicMock(return_value=market_open)),
+                ("is_auto_schedule_day", MagicMock(return_value=True)),
+                ("already_fired_today", MagicMock(return_value=False)),
+                ("get_alert_ids_with_pending_plan", AsyncMock(return_value=set())),
+                ("get_durable", AsyncMock(return_value=durable_value)),
+                ("claim_durable", AsyncMock(return_value=True)),
+                ("delete_durable", release),
+                ("build_pending_plan_for_alert", build),
+                ("notify_plan_generated", AsyncMock()),
+            ]:
+                stack.enter_context(patch(f"app.jobs.rebalancing_auto_execution.{target}", new=mock))
+            yield build, release
+
+    @pytest.mark.asyncio
+    async def test_late_dca_generates_plan(self):
+        with self._run(self._dca_alert(), in_window=False, due=True) as (build, _release):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
+
+            await _run_auto_execution()
+        build.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_late_dca_waits_for_portfolio_market(self):
+        with self._run(self._dca_alert(), in_window=False, due=True, market_open=False) as (build, _release):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
+
+            await _run_auto_execution()
+        build.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_late_window_not_applied_to_regular_auto(self):
+        alert = _make_alert(auto_execution_time="09:30")  # 정액 아님
+        with self._run(alert, in_window=False, due=True) as (build, _release):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
+
+            await _run_auto_execution()
+        build.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_dca_blocked_evaluation_keeps_claim(self):
+        """늦은 창은 하루 종일이라 게이트 차단이면 claim을 남겨 5분마다 재평가·재알림하지 않는다."""
+        with self._run(self._dca_alert(), in_window=False, due=True, build_result=None) as (build, release):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
+
+            await _run_auto_execution()
+        build.assert_awaited_once()
+        release.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_dca_already_evaluated_today_skips(self):
+        with self._run(self._dca_alert(), in_window=False, due=True, durable_value="1") as (build, _release):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
+
+            await _run_auto_execution()
+        build.assert_not_awaited()
+
+
 class TestTacticalGate:
     """plans/71 — 적립 자동매수 `TACTICAL` 게이트: 같은 포트폴리오 전술 배분이 방어 국면이면 계획을 만들지 않는다."""
 

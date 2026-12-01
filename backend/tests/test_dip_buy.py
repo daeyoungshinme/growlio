@@ -790,7 +790,7 @@ def test_get_status_without_settings(client):
 
 
 def _user_summary(*, mode="MONTHLY_DAY", run=date(2026, 11, 25), dd=-12.0, notified=()):
-    settings = _settings(notify_mode=mode, notify_day=25 if mode == "MONTHLY_DAY" else None)
+    settings = _settings(notify_mode=mode, notify_day=run.day if mode == "MONTHLY_DAY" else None)
     rule = _rule(notified_tiers=list(notified))
     return svc.UserDipBuySummary(
         settings=settings,
@@ -812,17 +812,25 @@ def test_pre_notice_window(run, dd, expected):
     assert job.pre_notice_target(_user_summary(run=run, dd=dd), date(2026, 11, 23)) is expected
 
 
-async def _run_notify(slot, summary, durable=None):
-    send = AsyncMock()
+async def _run_notify(
+    slot, summary, durable=None, *, today=date(2026, 11, 23), sent=True, release=None, claimed_elsewhere=()
+):
+    send = AsyncMock(return_value=sent)
+    store = durable or {}
+    taken = set(store) | set(claimed_elsewhere)
+    db = MagicMock()
+    db.rollback = AsyncMock()
     with (
-        patch.object(job, "today_kst", return_value=date(2026, 11, 23)),
+        patch.object(job, "today_kst", return_value=today),
         patch.object(job, "summarize_user", AsyncMock(return_value=summary)),
         patch.object(job, "load_goal_candidates", AsyncMock(return_value=[])),
         patch.object(job, "attach_etfs", AsyncMock()) as attach,
-        patch.object(job, "get_durable", AsyncMock(side_effect=lambda db, key: (durable or {}).get(key))),
+        patch.object(job, "get_durable", AsyncMock(side_effect=lambda db, key: store.get(key))),
+        patch.object(job, "claim_durable", AsyncMock(side_effect=lambda db, key, ttl: key not in taken)),
+        patch.object(job, "delete_durable", release or AsyncMock()),
         patch.object(job, "_send", send),
     ):
-        await job._notify_user(MagicMock(), None, USER, slot)
+        await job._notify_user(db, None, USER, slot)
     return send, attach
 
 
@@ -885,6 +893,66 @@ async def test_on_reach_sends_new_tiers_once_and_marks_notified():
     attach.assert_awaited_once()
     await send.await_args.args[6]()  # after_sent
     assert s.rules[0].rule.notified_tiers == [0, 1]
+
+
+async def test_monthly_day_notice_catches_up_after_missed_morning():
+    """plans/163 A3 — 알림일(11/23) 아침에 서버가 잠들어 있었으면 이틀 뒤 깨어나도 당일 안내를 보낸다."""
+    s = _user_summary(run=date(2026, 11, 23))
+    s.next_notify_date = date(2026, 12, 23)  # 알림일이 지나 요약은 다음 달을 가리킨다
+    send, _ = await _run_notify("DAY", s, today=date(2026, 11, 25))
+    assert send.await_args.args[3] == "DAY"
+    assert send.await_args.args[5] == date(2026, 11, 23)
+
+
+async def test_monthly_day_notice_not_caught_up_after_window():
+    s = _user_summary(run=date(2026, 11, 23))
+    s.next_notify_date = date(2026, 12, 23)
+    send, _ = await _run_notify("DAY", s, today=date(2026, 11, 27))  # 4일 지남
+    send.assert_not_awaited()
+
+
+async def test_claim_held_by_other_runner_skips():
+    """Render와 Actions 백업이 함께 돌아도 한 번만 — 먼저 선점한 쪽만 보낸다."""
+    key = job.dedup_key(USER, date(2026, 11, 23), "DAY")
+    # 조회 시점엔 비어 있었지만(get_durable None) 그 사이 다른 실행이 선점했다
+    send, _ = await _run_notify("DAY", _user_summary(run=date(2026, 11, 23)), claimed_elsewhere={key})
+    send.assert_not_awaited()
+
+
+async def test_send_failure_releases_claim():
+    release = AsyncMock()
+    send, _ = await _run_notify("DAY", _user_summary(run=date(2026, 11, 23)), sent=False, release=release)
+    send.assert_awaited_once()
+    release.assert_awaited_once()
+    assert release.await_args.args[1] == job.dedup_key(USER, date(2026, 11, 23), "DAY")
+
+
+async def test_on_reach_claims_per_day_and_tiers():
+    s = _user_summary(mode="ON_REACH", dd=-21.0, notified=[0])
+    key = job.reached_key(USER, date(2026, 11, 23), [r for r in s.due_rules if r.new_due_tiers])
+    send, _ = await _run_notify("DAY", s, claimed_elsewhere={key})
+    send.assert_not_awaited()
+
+
+def test_day_slot_run_date_window():
+    assert job.day_slot_run_date(23, date(2026, 11, 23)) == date(2026, 11, 23)
+    assert job.day_slot_run_date(23, date(2026, 11, 26)) == date(2026, 11, 23)
+    assert job.day_slot_run_date(23, date(2026, 11, 27)) is None
+    assert job.day_slot_run_date(25, date(2026, 11, 23)) is None
+
+
+@pytest.mark.parametrize(("hour", "runs"), [(7, False), (8, True), (21, True), (22, False)])
+async def test_day_notice_only_in_daytime(hour, runs):
+    from datetime import datetime
+
+    from app.utils.kst import KST
+
+    with (
+        patch("app.utils.kst.now_kst", return_value=datetime(2026, 11, 23, hour, 10, tzinfo=KST)),
+        patch.object(job, "_run", AsyncMock()) as run,
+    ):
+        await job.run_dip_buy_day_notice()
+    assert run.await_count == (1 if runs else 0)
 
 
 async def test_on_reach_skips_already_notified_and_pre_slot():

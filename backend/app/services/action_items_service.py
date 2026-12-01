@@ -47,7 +47,11 @@ from app.schemas.rebalancing import PortfolioDriftSummary
 from app.services.challenge_service import get_challenge_summary
 from app.services.dca_cash_shortfall_service import NOTICE_WINDOW_DAYS, find_dca_cash_shortfalls, shortfall_detail
 from app.services.rebalancing.drift_summary_service import get_drift_summaries
-from app.services.scheduler_health_service import get_scheduler_health, missed_auto_run_days
+from app.services.scheduler_health_service import (
+    get_scheduler_health,
+    missed_auto_run_days,
+    portfolio_market_groups,
+)
 from app.services.tactical import tactical_allocation_service as tactical
 from app.services.tax.tax_action_service import TaxActionPlan, get_tax_action_plan_with_summary
 from app.utils.cache_keys import (
@@ -505,14 +509,6 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def _portfolio_market_groups(portfolio: Portfolio) -> set[str]:
-    from app.services.rebalancing.order_builder import market_group
-
-    markets = {item.market for item in portfolio.items}
-    markets |= {member.market for item in portfolio.items for member in getattr(item, "members", None) or []}
-    return {market_group(m) for m in markets}
-
-
 async def _automation_items(user_id: uuid.UUID, db: AsyncSession, cache: CacheStoreType) -> list[ActionItem]:
     # 전역 키 두 개 조회라 싸다 — 중단이 없으면 AUTO 알림 조회를 건너뛴다
     health = await get_scheduler_health(db)
@@ -539,7 +535,7 @@ async def _automation_items(user_id: uuid.UUID, db: AsyncSession, cache: CacheSt
     missed: set[tuple[uuid.UUID, str]] = set()
     names_by_id: dict[uuid.UUID, str] = {}
     for alert, portfolio in rows:
-        for day in missed_auto_run_days(alert, _portfolio_market_groups(portfolio), health.outages, now, window_start):
+        for day in missed_auto_run_days(alert, portfolio_market_groups(portfolio), health.outages, now, window_start):
             missed.add((portfolio.id, day.isoformat()))
             names_by_id[portfolio.id] = portfolio.name
     if not missed:

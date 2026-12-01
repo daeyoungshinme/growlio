@@ -56,6 +56,7 @@ def init_scheduler() -> None:
     from app.jobs.dca_cash_shortfall import run_dca_cash_shortfall_check
     from app.jobs.dca_dip_buy_notice import run_dip_buy_day_notice, run_dip_buy_pre_notice
     from app.jobs.dca_fx_wait_retry import run_dca_fx_wait_retry
+    from app.jobs.dca_missed_notice import run_dca_missed_notice
     from app.jobs.exchange_rate_alert import run_exchange_rate_alert_check
     from app.jobs.goal_achievement import run_goal_achievement_check
     from app.jobs.market_signal_alert import run_market_signal_alert_check
@@ -106,10 +107,13 @@ def init_scheduler() -> None:
         (run_recommendation_drift_alert, kst(day_of_week="mon", hour=9, minute=15), "recommendation_drift_alert"),
         (run_challenge_deposit_reminder, kst(day=25, hour=9, minute=0), "challenge_deposit_reminder"),
         (run_challenge_monthly_wrap, kst(day=1, hour=9, minute=30), "challenge_monthly_wrap"),
-        (run_dca_cash_shortfall_check, kst(hour=18, minute=30), "dca_cash_shortfall_check"),
+        # 정기 적립·낙폭 추매 알림은 슬립으로 정시를 놓쳐도 깨어난 뒤 보충되게 시간대 안에서 반복한다(plans/163 A3).
+        # 같은 알림은 durable 선점으로 한 번만 가고, 잡 함수가 시간대 밖 실행(기동 직후 등)을 거른다.
+        (run_dca_cash_shortfall_check, kst(hour="18-21", minute=30), "dca_cash_shortfall_check"),
         # 낙폭 추매 안내(plans/147, 주문 없음) — 적립일 1~3일 전 저녁 + 당일 아침(미국장 마감 종가 확정 후)
-        (run_dip_buy_pre_notice, kst(hour=18, minute=40), "dca_dip_buy_pre_notice"),
-        (run_dip_buy_day_notice, kst(hour=8, minute=10), "dca_dip_buy_day_notice"),
+        (run_dip_buy_pre_notice, kst(hour="18-21", minute=40), "dca_dip_buy_pre_notice"),
+        (run_dip_buy_day_notice, kst(hour="8-21", minute="10,40"), "dca_dip_buy_day_notice"),
+        (run_dca_missed_notice, kst(hour="8-21", minute="20,50"), "dca_missed_notice"),
         (run_cache_sweep, IntervalTrigger(minutes=15), "cache_sweep"),
         (run_app_state_sweep, kst(hour=4, minute=10), "app_state_sweep"),
         (refresh_kosdaq_tickers, kst(hour=7, minute=0), "kosdaq_tickers_refresh"),
@@ -128,6 +132,10 @@ def init_scheduler() -> None:
     scheduler.modify_job("periodic_catchup", next_run_time=now_kst() + timedelta(minutes=2))
     # 깨어난 직후 바로 — 잠든 구간을 첫 요청 직후부터 기록해 둔다
     scheduler.modify_job("scheduler_heartbeat", next_run_time=now_kst())
+    # 적립·추매 알림 보충도 깨어난 직후에 — 다음 정시(최대 30분 뒤)를 기다리면 그 사이 다시 잠들 수 있다.
+    # 하트비트가 중단 구간을 먼저 기록하도록 조금 뒤에 돈다. 시간대 밖이면 잡 함수가 바로 끝난다.
+    for job_id in ("dca_dip_buy_day_notice", "dca_missed_notice", "dca_cash_shortfall_check", "dca_dip_buy_pre_notice"):
+        scheduler.modify_job(job_id, next_run_time=now_kst() + timedelta(minutes=3))
 
     scheduler.add_listener(_on_job_event, EVENT_JOB_ERROR | EVENT_JOB_MISSED)
     scheduler.start()
