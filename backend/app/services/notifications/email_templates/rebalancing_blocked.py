@@ -250,8 +250,12 @@ def dip_buy_template(
     reserve_krw: float,
     held_portfolios: list[str],
     app_link: str,
+    *,
+    is_catchup: bool = False,
 ) -> tuple[str, str]:
     """낙폭 추매 안내(plans/147·148). 주문은 하지 않는다 — 사용자가 직접 산다.
+
+    `is_catchup`: 서버가 잠들어 알림일이 지난 뒤 보내는 당일 안내(plans/163 A3) — "오늘"이라고 쓰지 않는다(plans/164 B).
 
     `phase`: REACHED(구간 도달 다음 날) / PRE(알림일 1~3일 전) / DAY(알림일 당일) / CANCELLED(회복으로 취소).
     규칙마다 살 수 있는 ETF는 같은 지수 대안 목록이다(이 중 하나로).
@@ -274,7 +278,10 @@ def dip_buy_template(
         dds = ", ".join(f"{label} {_dd_text(dd)}" for label, dd, _, _ in rules)
         subject = f"[Growlio] 추매 {total:,.0f}원 — {dds}"
     else:
-        title = "오늘 추매할 금액이에요" if phase == "DAY" else f"{run_date_label} 추매할 예정이에요"
+        if phase == "DAY":
+            title = "알림일이 지났어요 — 지금 추매할 금액이에요" if is_catchup else "오늘 추매할 금액이에요"
+        else:
+            title = f"{run_date_label} 추매할 예정이에요"
         subject = f"[Growlio] {run_date_label} 추매 {total:,.0f}원"
     rows: list[tuple[str, str]] = []
     if run_date_label and phase != "REACHED":

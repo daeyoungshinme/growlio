@@ -181,6 +181,7 @@
 | [161](161-technical-debt-2026-11-30b.md) | 160 첫 감사. 실버그: 160 C4 "보유 종목으로 채우기"가 계좌마다 `/portfolio/overview`(10/분)를 불러 계좌가 많거나 연달아 누르면 429 실패, 전체 선택은 합산 제외 계좌가 빠져 분석 대상과 어긋남, 빈 선택은 "동기화 후" 오안내 → `account_ids` 한 요청(A). "자동 실행 빠짐"이 `created_at`부터 세어 NOTIFY→AUTO 전환·재활성·실행 시각 변경 뒤 거짓 경고 → `auto_enabled_at`(B, 마이그레이션 ae1). 승인 토큰이 Referer로 매번 서버에 감 → `Referrer-Policy: strict-origin`(C) | 완료(#360~#362 머지, ae1 운영 적용됨) |
 | [163](163-dca-dip-buy-serverless-alerts-2026-12-01.md) | 정기 적립 + 낙폭 추매를 서버 슬립과 무관하게: 정액 적립 늦은 실행(같은 날 장중)·빠짐 알림 `DCA_MISSED`, 추매 당일 안내 3일 보충·시간대 반복, 발송 전 선점(A). Supabase pg_cron 5분 깨우기 SQL(B, 수동 적용). GitHub Actions 백업 알림(C, 주문 없음·자격증명 키 없음) | 구현(운영 SQL·Actions Secrets 대기) |
 | [162](162-technical-debt-2026-11-30c.md) | 161 첫 감사. 코드 결함 0건 — `account_ids` 상한 422·비활성 id 필터·무효화/persist 범위, `auto_enabled_at` 범위 전환 승계·재활성 단일 경로, Referer 의존 없음을 확인해 기록. 배포 전 AUTO 전환 행의 7일 과도기 경고는 의도적으로 남김. 문서 드리프트(D) | 처리 |
+| [164](164-technical-debt-2026-12-01.md) | 163 첫 감사. 실버그: 정기 적립 늦은 실행이 미국장 시간에도 돌아 국내+해외 혼합 포트폴리오의 국내 매수 leg가 장 밖이라 만료(그날 재실행·빠짐 알림 없음), 해외 전용은 늦은 창이 미국장~KST 자정 30~90분뿐 → `late_dca_market_ready`(국내 몫 있으면 국내 장중만, 해외만이면 언제든)를 잡·`_tick_eligible`이 공유(A). 지난 알림일 보충 추매 안내가 "오늘 추매"로 나감(B). Actions 백업 등록·수동 실행 확인 반영(C) | 구현(PR #368) |
 
 ## 파일 없는 계획 기록
 

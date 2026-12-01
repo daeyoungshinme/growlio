@@ -994,6 +994,37 @@ def test_email_template_phases():
     assert "추매하지 않아요" in html
 
 
+@pytest.mark.parametrize(("today", "catchup"), [(date(2026, 11, 23), False), (date(2026, 11, 25), True)])
+async def test_send_day_catchup_wording(mock_db, today, catchup):
+    """plans/164 B — 알림일이 지난 뒤의 보충 안내는 "오늘 추매"라고 쓰지 않는다."""
+    s = _user_summary(run=date(2026, 11, 23))
+    row = MagicMock()
+    row.first.return_value = ("a@b.c", None, "tok")
+    mock_db.execute = AsyncMock(return_value=row)
+    with (
+        patch.object(job, "today_kst", return_value=today),
+        patch.object(job, "dispatch_dual_channel_alert", AsyncMock(return_value=True)) as dispatch,
+        patch.object(job, "send_dip_buy_email", AsyncMock(return_value=True)) as email,
+    ):
+        await job._send(mock_db, USER, s, "DAY", s.due_rules, date(2026, 11, 23), None)
+        await dispatch.await_args.kwargs["send_email"]()
+    title = dispatch.await_args.kwargs["push_title"]
+    assert title.startswith("11월 23일(월) 추매일 지남") is catchup
+    assert title.startswith("오늘 추매") is (not catchup)
+    assert email.await_args.kwargs["is_catchup"] is catchup
+
+
+def test_email_template_day_catchup():
+    from app.services.notifications.email_templates import dip_buy_template
+
+    rules = [("나스닥100(QQQ)", -21.4, 5e6, [("QQQ", 6, 4.5e6, 3000.0)])]
+    _, html = dip_buy_template("DAY", "11월 23일(월)", rules, 5e6, [], "L")
+    assert "오늘 추매할 금액" in html
+    _, html = dip_buy_template("DAY", "11월 23일(월)", rules, 5e6, [], "L", is_catchup=True)
+    assert "오늘" not in html
+    assert "알림일이 지났어요" in html
+
+
 def test_email_template_zero_shares_row():
     from app.services.notifications.email_templates import dip_buy_template
 

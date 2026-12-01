@@ -603,11 +603,15 @@ async def send_dip_buy_email(
     rules: list[DipBuyMailRule],
     reserve_krw: float,
     held_portfolios: list[str],
+    *,
+    is_catchup: bool = False,
 ) -> bool:
     """낙폭 추매 안내 이메일(plans/147·148). 발송 성공 시 True, 미설정/실패 시 False."""
     return await _send_templated(
         to_email,
-        lambda: dip_buy_template(phase, run_date_label, rules, reserve_krw, held_portfolios, dip_buy_link()),
+        lambda: dip_buy_template(
+            phase, run_date_label, rules, reserve_krw, held_portfolios, dip_buy_link(), is_catchup=is_catchup
+        ),
         event="dip_buy",
         phase=phase,
     )
