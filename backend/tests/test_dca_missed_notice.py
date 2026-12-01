@@ -57,8 +57,9 @@ def _session_factory():
 
 
 _NOW = datetime(2026, 11, 25, 0, 0, tzinfo=UTC)  # 11/25 09:00 KST
+# 11/24 08:00 KST ~ 자정 — 늦은 적립은 밤 미국장 tick까지 돌 수 있어(plans/165) 자정까지 자야 빠진 날
 _SLEPT_ALL_DAY = [
-    health_svc.Outage(datetime(2026, 11, 23, 23, 0, tzinfo=UTC), datetime(2026, 11, 24, 8, 0, tzinfo=UTC))
+    health_svc.Outage(datetime(2026, 11, 23, 23, 0, tzinfo=UTC), datetime(2026, 11, 24, 15, 0, tzinfo=UTC))
 ]
 
 

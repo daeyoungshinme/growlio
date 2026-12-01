@@ -5,7 +5,6 @@ NYSE 조기 폐장(13:00 ET: 추수감사절 다음 날·12/24·7/3), KRX 지연
 수능일은 규칙으로 구할 수 없어 `_KRX_CSAT_DAYS`에 해마다 넣는다.
 """
 
-from collections.abc import Collection
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
@@ -170,6 +169,18 @@ def next_us_market_open(now: datetime | None = None) -> datetime:
     return candidate
 
 
+def next_korean_market_open(now: datetime | None = None) -> datetime:
+    """다음 KRX 정규장 개장 시각(KST aware, 지연 개장 반영) — 오늘 개장 전이면 오늘, 장중·장 후면 다음 거래일."""
+    t = (now or datetime.now(_KST)).astimezone(_KST)
+    d = t.date()
+    while True:
+        if is_krx_trading_day(d):
+            open_at = datetime.combine(d, krx_session_hours(d)[0], tzinfo=_KST)
+            if open_at > t:
+                return open_at
+        d += timedelta(days=1)
+
+
 def us_market_close_after_weekdays(weekdays: int, now: datetime | None = None) -> datetime:
     """ET 기준 오늘부터 거래일 `weekdays`일 뒤의 NYSE 정규장 마감 시각 — 환전 대기 자동 재확인 기한 계산용.
 
@@ -222,15 +233,3 @@ def is_auto_execution_due(alert_time_str: str | None, now: datetime | None = Non
     except (ValueError, AttributeError):
         return False
     return t_now.hour * 60 + t_now.minute >= target.hour * 60 + target.minute - 4
-
-
-def late_dca_market_ready(market_groups: Collection[str], now: datetime | None = None) -> bool:
-    """정기 적립 늦은 실행(`is_auto_execution_due`)을 지금 해도 되는지 (plans/164 A).
-
-    국내 몫이 있으면 국내 장중만 — 국내 매수 leg는 기한을 미루지 않아 장 밖에 만들면 그대로 만료되고, 그날은
-    재실행도 막혀 국내 적립이 조용히 빠진다. 해외만이면 언제든 — 해외 leg는 다음 미국장 개장까지 기한을 미룬다.
-    `rebalancing_auto_execution`과 `scheduler_health_service._tick_eligible`이 함께 쓴다.
-    """
-    if "KR" in market_groups:
-        return is_korean_market_open(now)
-    return True

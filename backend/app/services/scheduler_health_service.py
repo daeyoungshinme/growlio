@@ -158,7 +158,7 @@ def missed_auto_run_days(
 
     잡이 그 알림을 평가했을 5분 tick을 `rebalancing_auto_execution`과 같은 조건으로 다시 세운다 — 장(국내·미국)
     열림, 실행 시각 ±4분(`is_alert_execution_time`) 또는 정기 적립의 늦은 창(그날 자정까지, plans/163 A1),
-    시각 미지정이면 포트폴리오 시장 열림, 늦은 적립은 `late_dca_market_ready`, BOTH가 아니면 스케줄일(`_tick_eligible`).
+    시각 미지정이면 포트폴리오 시장 열림, BOTH가 아니면 스케줄일(`_tick_eligible`).
     그날 tick이 하나 이상 있었는데 **전부** 중단 구간 안이면 놓친 것이다. 아직 tick이 남았을 수 있는 날은 보지
     않는다(시각 지정은 그 시각 창이 지났을 때, 미지정·정기 적립은 KST 하루가 끝났을 때).
 
@@ -225,15 +225,14 @@ def _tick_eligible(execution_time: str | None, dca: bool, market_groups: Collect
     """`rebalancing_auto_execution._process_one_alert`가 이 tick에 알림을 평가했을지 — 잡과 같은 조건.
 
     장(국내·미국) 하나는 열려 있어야 하고(잡 진입 조건), 실행 시각 ±4분 창이거나 정기 적립의 늦은 창(plans/163 A1)
-    이어야 한다. 시각 미지정은 포트폴리오 시장이 열려 있어야, 늦은 적립은 국내 몫이 있으면 국내 장중이어야
-    평가된다(`late_dca_market_ready`, plans/164 A).
+    이어야 한다. 시각 미지정은 포트폴리오 시장이 열려 있어야 평가된다. 늦은 적립은 시장 조건이 없다 — 닫힌 시장
+    몫의 leg는 다음 개장까지 기한을 미룬다(plans/165 A).
     """
     from app.utils.market_hours import (
         is_alert_execution_time,
         is_auto_execution_due,
         is_korean_market_open,
         is_us_market_open,
-        late_dca_market_ready,
     )
 
     if not (is_korean_market_open(t) or is_us_market_open(t)):
@@ -242,8 +241,6 @@ def _tick_eligible(execution_time: str | None, dca: bool, market_groups: Collect
     late = dca and not in_window and is_auto_execution_due(execution_time, t)
     if not (in_window or late):
         return False
-    if late:
-        return late_dca_market_ready(market_groups, t)
     if execution_time is not None:
         return True
     return ("KR" in market_groups and is_korean_market_open(t)) or ("US" in market_groups and is_us_market_open(t))

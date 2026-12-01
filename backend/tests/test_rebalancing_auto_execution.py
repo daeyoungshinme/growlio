@@ -1441,6 +1441,7 @@ class TestDcaLateExecution:
 
     @contextmanager
     def _run(self, alert, *, in_window, due, market_open=True, build_result=None, durable_value=None):
+        """`market_open`: 포트폴리오 시장(국내·미국)이 지금 열려 있는지 — 잡 진입 조건은 통과한 tick이라 본다."""
         mock_db = _make_mock_db()
         rows = [(alert, _make_portfolio(), "u@test.com", None, None)]
         build = AsyncMock(return_value=build_result or (_make_plan(), [("KR", "t")], []))
@@ -1451,7 +1452,7 @@ class TestDcaLateExecution:
                 ("_load_auto_alert_rows", AsyncMock(return_value=rows)),
                 ("is_alert_execution_time", MagicMock(return_value=in_window)),
                 ("is_auto_execution_due", MagicMock(return_value=due)),
-                ("_late_dca_market_ready", MagicMock(return_value=market_open)),
+                ("_any_portfolio_market_open", MagicMock(return_value=market_open)),
                 ("is_auto_schedule_day", MagicMock(return_value=True)),
                 ("already_fired_today", MagicMock(return_value=False)),
                 ("get_alert_ids_with_pending_plan", AsyncMock(return_value=set())),
@@ -1473,36 +1474,27 @@ class TestDcaLateExecution:
         build.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_late_dca_waits_for_portfolio_market(self):
-        with self._run(self._dca_alert(), in_window=False, due=True, market_open=False) as (build, _release):
-            from app.jobs.rebalancing_auto_execution import _run_auto_execution
-
-            await _run_auto_execution()
-        build.assert_not_awaited()
-
-    @pytest.mark.asyncio
-    async def test_in_window_dca_ignores_late_market_rule(self):
-        """지정 시각 창 안이면 예전처럼 장 밖이어도 만든다 — 늦은 실행 조건(plans/164 A)은 창 밖에서만."""
-        with self._run(self._dca_alert(), in_window=True, due=True, market_open=False) as (build, _release):
+    @pytest.mark.parametrize("in_window", [True, False])
+    async def test_dca_ignores_portfolio_market(self, in_window):
+        """정기 적립은 포트폴리오 시장이 닫혀 있어도 만든다 — 닫힌 시장 몫의 leg는 다음 개장까지 기한을 미룬다
+        (plans/165 A). 164는 늦은 실행에 국내 장중을 요구해 저녁 시각 혼합·국내 포트폴리오가 그날 아무것도 못 샀다."""
+        with self._run(self._dca_alert(), in_window=in_window, due=True, market_open=False) as (build, _release):
             from app.jobs.rebalancing_auto_execution import _run_auto_execution
 
             await _run_auto_execution()
         build.assert_awaited_once()
 
-    def test_late_market_ready_uses_portfolio_groups(self):
-        """국내 몫이 있으면 국내 장중만 — 미국장 시간의 혼합 포트폴리오는 미룬다(plans/164 A)."""
-        from types import SimpleNamespace
+    @pytest.mark.asyncio
+    async def test_unscheduled_alert_still_waits_for_portfolio_market(self):
+        """시각 미지정 알림은 그대로 포트폴리오 시장이 열릴 때까지 미룬다."""
+        with self._run(_make_alert(auto_execution_time=None), in_window=True, due=False, market_open=False) as (
+            build,
+            _release,
+        ):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
 
-        from app.jobs import rebalancing_auto_execution as job
-
-        def portfolio(*markets):
-            return SimpleNamespace(items=[SimpleNamespace(market=m, members=[]) for m in markets])
-
-        with patch("app.utils.market_hours.is_korean_market_open", return_value=False):
-            assert job._late_dca_market_ready(portfolio("KOSPI", "NASDAQ")) is False
-            assert job._late_dca_market_ready(portfolio("NASDAQ")) is True
-        with patch("app.utils.market_hours.is_korean_market_open", return_value=True):
-            assert job._late_dca_market_ready(portfolio("KOSPI", "NASDAQ")) is True
+            await _run_auto_execution()
+        build.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_late_window_not_applied_to_regular_auto(self):
