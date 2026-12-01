@@ -220,8 +220,10 @@ async def generate_pending_plan_for_alert(
     비어있는 side는 빈 리스트. 실행할 주문이 전혀 없으면 (None, [], []).
     """
     from app.utils.market_hours import (
+        is_korean_market_open,
         is_us_market_open,
         korean_market_close_datetime,
+        next_korean_market_open,
         next_us_market_open,
         us_market_close_datetime,
     )
@@ -253,16 +255,24 @@ async def generate_pending_plan_for_alert(
     buy_tokens: list[tuple[str, str]] = []
     sell_tokens: list[tuple[str, str]] = []
 
-    buy_wait_minutes = alert.buy_wait_minutes
-    buy_deadline = now + timedelta(minutes=buy_wait_minutes)
+    buy_wait = timedelta(minutes=alert.buy_wait_minutes)
+    buy_deadline = now + buy_wait
+    # 시장별 (열림, 오늘 마감, 다음 개장) — 정액 적립 leg 기한 연기용
+    market_clock = {
+        "KR": (is_korean_market_open, korean_market_close_datetime, next_korean_market_open),
+        "US": (is_us_market_open, us_market_close_datetime, next_us_market_open),
+    }
+    dca = is_dca_amount_mode(alert)
     for mkt, group in (("KR", buy_kr), ("US", buy_us)):
         if not group:
             continue
         leg_deadline = buy_deadline
-        # 정액 적립(plans/120)은 국내 장중에 만들어도 해외 몫을 미국장 개장까지 기다린다 — 그대로 두면 실행 시점에
-        # 장이 닫혀 있어 곧바로 만료되고 그 달 해외 적립이 통째로 빠진다
-        if mkt == "US" and is_dca_amount_mode(alert) and not is_us_market_open():
-            leg_deadline = next_us_market_open().astimezone(UTC) + timedelta(minutes=buy_wait_minutes)
+        # 정액 적립(plans/120)은 그 시장이 닫혀 있거나 대기 중 마감되면 다음 개장까지 기다린다 — 그대로 두면 실행
+        # 시점에 장이 닫혀 곧바로 만료되고 그날 재실행도 막혀 그 달 적립이 빠진다(US plans/120, KR plans/165)
+        if dca:
+            is_open, close_at, next_open = market_clock[mkt]
+            if not is_open() or buy_deadline > close_at().astimezone(UTC):
+                leg_deadline = next_open().astimezone(UTC) + buy_wait
         leg, token = _build_plan_leg(plan, "BUY", mkt, group, leg_deadline)
         db.add(leg)
         db.add_all(leg.items)

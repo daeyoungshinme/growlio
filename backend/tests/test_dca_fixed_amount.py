@@ -238,50 +238,74 @@ class TestDcaPlanGeneration:
         assert not gen.is_dca_amount_mode(_dca_alert(strategy="FULL"))
         assert not gen.is_dca_amount_mode(_dca_alert(trigger_condition="DRIFT_ONLY"))
 
-    @pytest.mark.asyncio
-    async def test_us_buy_leg_waits_for_next_us_open_when_closed(self, mock_db):
-        alert = _dca_alert()
-        portfolio = SimpleNamespace(id=uuid.uuid4(), name="적립")
-        drifting = [
-            SimpleNamespace(
-                ticker="005930", name="삼성", market="KOSPI", diff_krw=70000.0, shares_to_trade=1.0,
-                current_price_krw=70000.0,
-            ),
-            SimpleNamespace(
-                ticker="AAPL", name="애플", market="NASDAQ", diff_krw=300000.0, shares_to_trade=1.0,
-                current_price_krw=300000.0,
-            ),
-        ]  # fmt: skip
-        # 고정 날짜면 그날이 지나는 순간 KR leg 마감(지금 + 대기)이 더 늦어져 깨진다 — 항상 미래로 둔다
-        next_open = (datetime.now(tz=_ET) + timedelta(days=2)).replace(hour=9, minute=30, second=0, microsecond=0)
+    _KR_ROW = {"ticker": "005930", "name": "삼성", "market": "KOSPI", "diff_krw": 70000.0, "current_price_krw": 70000.0}
+    _US_ROW = {
+        "ticker": "AAPL",
+        "name": "애플",
+        "market": "NASDAQ",
+        "diff_krw": 300000.0,
+        "current_price_krw": 300000.0,
+    }
+
+    async def _legs(self, mock_db, alert, *, kr_open=True, us_open=True, kr_close_in=None, us_close_in=None):
+        """시장 시계를 고정하고 KR·US 매수 leg를 만든다.
+
+        `*_close_in`: 오늘 마감까지 남은 시간(기본 하루 — 마감 걱정 없음).
+
+        다음 개장은 항상 미래(이틀 뒤)로 둔다 — 고정 날짜면 그날이 지나는 순간 `지금 + 대기`가 더 늦어져 깨진다.
+        반환: ({market: deadline_at}, next_kr_open, next_us_open, before)
+        """
+        now = datetime.now(tz=UTC)
+        next_kr = now + timedelta(days=2)
+        next_us = now + timedelta(days=2, hours=14)
+        drifting = [SimpleNamespace(shares_to_trade=1.0, **row) for row in (self._KR_ROW, self._US_ROW)]
         with (
-            patch("app.utils.market_hours.is_us_market_open", return_value=False),
-            patch("app.utils.market_hours.next_us_market_open", return_value=next_open),
+            patch("app.utils.market_hours.is_korean_market_open", return_value=kr_open),
+            patch("app.utils.market_hours.is_us_market_open", return_value=us_open),
+            patch(
+                "app.utils.market_hours.korean_market_close_datetime",
+                return_value=now + (kr_close_in or timedelta(days=1)),
+            ),
+            patch(
+                "app.utils.market_hours.us_market_close_datetime", return_value=now + (us_close_in or timedelta(days=1))
+            ),
+            patch("app.utils.market_hours.next_korean_market_open", return_value=next_kr),
+            patch("app.utils.market_hours.next_us_market_open", return_value=next_us),
         ):
             plan, buy_tokens, _ = await gen.generate_pending_plan_for_alert(
-                alert, portfolio, drifting, mock_db, {}, "GREEN"
+                alert, SimpleNamespace(id=uuid.uuid4(), name="적립"), drifting, mock_db, {}, "GREEN"
             )
-
         assert len(buy_tokens) == 2
-        legs = {leg.market: leg for leg in plan.legs}
-        assert legs["US"].deadline_at == next_open.astimezone(UTC) + timedelta(minutes=10)
-        assert legs["KR"].deadline_at < legs["US"].deadline_at
+        return {leg.market: leg.deadline_at for leg in plan.legs}, next_kr, next_us, now
 
     @pytest.mark.asyncio
-    async def test_non_dca_us_leg_keeps_wait_minutes(self, mock_db):
-        alert = _dca_alert(dca_amount_krw=None)
-        drifting = [
-            SimpleNamespace(
-                ticker="AAPL", name="애플", market="NASDAQ", diff_krw=300000.0, shares_to_trade=1.0,
-                current_price_krw=300000.0,
-            )
-        ]  # fmt: skip
-        before = datetime.now(tz=UTC)
-        with patch("app.utils.market_hours.is_us_market_open", return_value=False):
-            plan, _, _ = await gen.generate_pending_plan_for_alert(
-                alert, SimpleNamespace(id=uuid.uuid4()), drifting, mock_db, {}, "GREEN"
-            )
-        assert plan.legs[0].deadline_at < before + timedelta(minutes=11)
+    async def test_us_buy_leg_waits_for_next_us_open_when_closed(self, mock_db):
+        legs, _, next_us, now = await self._legs(mock_db, _dca_alert(), us_open=False)
+        assert legs["US"] == next_us + timedelta(minutes=10)
+        assert legs["KR"] < now + timedelta(minutes=11)  # 국내장 중이면 그대로 대기 후
+
+    @pytest.mark.asyncio
+    async def test_kr_buy_leg_waits_for_next_kr_open_when_closed(self, mock_db):
+        """plans/165 A — 저녁·미국장 시간에 만든 국내 몫이 장 밖이라 바로 만료되지 않게 다음 국내 개장까지 기다린다."""
+        legs, next_kr, _, now = await self._legs(mock_db, _dca_alert(), kr_open=False)
+        assert legs["KR"] == next_kr + timedelta(minutes=10)
+        assert legs["US"] < now + timedelta(minutes=11)
+
+    @pytest.mark.asyncio
+    async def test_leg_waits_for_next_open_when_closing_before_deadline(self, mock_db):
+        """장중이어도 대기 중 마감되면(예: 15:25 생성, 대기 10분) 실행 시점에 만료되므로 다음 개장까지 미룬다."""
+        legs, next_kr, next_us, _ = await self._legs(
+            mock_db, _dca_alert(), kr_close_in=timedelta(minutes=5), us_close_in=timedelta(minutes=5)
+        )
+        assert legs["KR"] == next_kr + timedelta(minutes=10)
+        assert legs["US"] == next_us + timedelta(minutes=10)
+
+    @pytest.mark.asyncio
+    async def test_non_dca_legs_keep_wait_minutes(self, mock_db):
+        """일반 AUTO는 그대로 — 닫힌 시장 leg는 만료되고 알림으로 안내한다."""
+        legs, _, _, now = await self._legs(mock_db, _dca_alert(dca_amount_krw=None), kr_open=False, us_open=False)
+        assert legs["KR"] < now + timedelta(minutes=11)
+        assert legs["US"] < now + timedelta(minutes=11)
 
     @pytest.mark.asyncio
     async def test_dca_items_for_alert_allocates_after_live_prices(self, mock_db):

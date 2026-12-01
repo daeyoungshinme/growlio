@@ -138,25 +138,25 @@ class TestIsAutoExecutionDue:
         assert is_auto_execution_due("bad") is False
 
 
-class TestLateDcaMarketReady:
-    """plans/164 A — 늦은 적립은 국내 몫이 있으면 국내 장중만, 해외만이면 언제든."""
+class TestNextKoreanMarketOpen:
+    """plans/165 A1 — 정액 적립 국내 leg 기한 연기용 다음 KRX 개장 시각."""
 
     @pytest.mark.parametrize(
-        ("groups", "hour", "expected"),
+        ("now", "expected"),
         [
-            ({"KR"}, 10, True),
-            ({"KR"}, 23, False),
-            ({"KR", "US"}, 10, True),
-            ({"KR", "US"}, 23, False),  # 미국장 시간 — 국내 leg가 장 밖이라 만료된다
-            ({"US"}, 10, True),  # 해외 leg는 다음 미국장 개장까지 기한을 미룬다
-            ({"US"}, 23, True),
+            (datetime(2026, 11, 26, 8, 0), datetime(2026, 11, 26, 9, 0)),  # 개장 전 → 오늘
+            (datetime(2026, 11, 26, 10, 0), datetime(2026, 11, 27, 9, 0)),  # 장중 → 다음 거래일
+            (datetime(2026, 11, 26, 23, 40), datetime(2026, 11, 27, 9, 0)),  # 장 후(미국장 시간)
+            (datetime(2026, 11, 27, 16, 0), datetime(2026, 11, 30, 9, 0)),  # 금요일 장 후 → 월요일
+            (datetime(2026, 10, 8, 16, 0), datetime(2026, 10, 12, 9, 0)),  # 한글날(금) 휴장 건너뜀
+            (datetime(2026, 11, 18, 16, 0), datetime(2026, 11, 19, 10, 0)),  # 수능일 지연 개장
+            (datetime(2026, 12, 30, 16, 0), datetime(2027, 1, 4, 10, 0)),  # 연말 휴장 → 연초 첫 거래일 10:00
         ],
     )
-    def test_groups(self, groups, hour, expected):
-        from app.utils.market_hours import late_dca_market_ready
+    def test_next_open(self, now, expected):
+        from app.utils.market_hours import next_korean_market_open
 
-        now = datetime(2024, 1, _MON, hour, 45, tzinfo=_KST)
-        assert late_dca_market_ready(groups, now) is expected
+        assert next_korean_market_open(now.replace(tzinfo=_KST)) == expected.replace(tzinfo=_KST)
 
 
 class TestIsAlertExecutionTime:
