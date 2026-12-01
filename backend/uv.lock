@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -2683,7 +2683,7 @@ crypto = [
 
 [[package]]
 name = "pykrx"
-version = "1.2.9"
+version = "1.2.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "deprecated" },
@@ -2693,9 +2693,9 @@ dependencies = [
     { name = "pandas" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4a/11/498e4dceb0296a7ffaf3d018f9c0d0abdcfcba145404edce9cd5f3489b26/pykrx-1.2.9.tar.gz", hash = "sha256:b286e91966e68d024552556e225982832668be5e1bbb2ed9dc0f830ba185cd39", size = 5807499, upload-time = "2026-09-19T07:26:51.358Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/80/ad/c585d40091b3ddbbe7ea9ac6475d43d12dfa53b38eb472e455a83a88e699/pykrx-1.2.10.tar.gz", hash = "sha256:68844edbe01a52a145710ccba60159422864c0ccfcceab737a1ef505a0be7397", size = 5855627, upload-time = "2026-11-27T09:21:34.571Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cd/87/c54da498f80f0839ec7b4145119b2d395600542d1301f626716538356e93/pykrx-1.2.9-py3-none-any.whl", hash = "sha256:e768a64830d21dee46b1a5dd3e9e33112c390d65dbdf931a6bb89ac5a7bea8ea", size = 2198034, upload-time = "2026-09-19T07:26:49.027Z" },
+    { url = "https://files.pythonhosted.org/packages/84/4d/e17389a009fd72ffecf101747a2c24e46cc66331056772363b08ad2665f2/pykrx-1.2.10-py3-none-any.whl", hash = "sha256:5cb5d42f5b8f643afae0622280aac39dc82f0c6e5b111d2ea7b319acd4b40fb7", size = 2198154, upload-time = "2026-11-27T09:21:33.198Z" },
 ]
 
 [[package]]
@@ -2980,15 +2980,15 @@ wheels = [
 
 [[package]]
 name = "sentry-sdk"
-version = "3.0.0"
+version = "3.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/63/25/54c58ddabc95f72ca32c2188247e0bf12584c0d65e117aba212afa6b54e1/sentry_sdk-3.0.0.tar.gz", hash = "sha256:daa5f0baa931dfd8c4d6844b4992764683a1abdcbad968c76703c34f0e244f13", size = 888885, upload-time = "2026-11-23T09:30:35.104Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5a/25/705f7ede684ad1221c46b82f4dc41946cd3ad674b129fe43e8bbf09dfedb/sentry_sdk-3.0.1.tar.gz", hash = "sha256:f70e3b7e789e2bfbb8d5614615037ab73303647aa7f782cc442452c6289696d7", size = 894494, upload-time = "2026-11-25T13:07:08.45Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2e/4b/69643d19c9954f930a03deb06e3f80c57b2d6ecb325bdc9ca3fa1b6d1d30/sentry_sdk-3.0.0-py3-none-any.whl", hash = "sha256:22cfcdb11b494e8efa82a48edd655afdf99179df37f2ed37f18846b938455c36", size = 472979, upload-time = "2026-11-23T09:30:33.705Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/42/71f6dc2a1179b54526ca93b429e7311953c944eafb5424ce4ed065a32a25/sentry_sdk-3.0.1-py3-none-any.whl", hash = "sha256:feb0c131d2e497842e968f13363ef5f065f61d2517be005328766bc00e28e4b8", size = 477923, upload-time = "2026-11-25T13:07:06.904Z" },
 ]
 
 [[package]]
