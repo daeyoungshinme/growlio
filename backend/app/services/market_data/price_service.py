@@ -21,6 +21,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import DOMESTIC_MARKETS
+from app.core.config import settings
 from app.models.asset import AssetAccount
 from app.services.accounts._account_queries import active_accounts_stmt
 from app.services.accounts.credential_service import decrypt_kis_credentials
@@ -215,7 +216,8 @@ async def fetch_prices_batch(
     await _write_known_misses(cache, misses)
 
     missing = [(t, m) for t, m in remaining if t not in price_map or price_map[t] == 0]
-    if missing:
+    # Actions 백업 알림(plans/163 C)은 자격증명 키가 없다 — 복호화 실패를 시도하지 않고 공개 소스 결과만 쓴다
+    if missing and settings.job_runner != "actions":
         if kis_accounts is None:
             any_account = await _get_any_kis_account(user_id, db)
             kis_targets = [(t, m, any_account) for t, m in missing] if any_account else []

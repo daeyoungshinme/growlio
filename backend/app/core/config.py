@@ -13,7 +13,11 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = Field("postgresql+asyncpg://postgres:postgres@localhost:5432/growlio", repr=False)
 
-    kis_cred_encryption_key: str = Field(repr=False)  # 32-byte hex (64자), AES-256 암호화 키
+    kis_cred_encryption_key: str = Field("", repr=False)  # 32-byte hex (64자), AES-256 암호화 키
+
+    # "actions"면 GitHub Actions 백업 알림 실행(`app/jobs/cli.py`, plans/163 C) — 주문·브로커 조회를 하지 않으므로
+    # 자격증명 키와 Supabase 인증 값 없이도 뜬다. 웹 서버(Render)에는 설정하지 않는다.
+    job_runner: str = ""
 
     allowed_origins: str = "http://localhost:5173"
 
@@ -92,6 +96,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_secrets(self) -> "Settings":
+        if self.job_runner == "actions":
+            # 백업 알림 실행은 자격증명을 복호화하지 않는다 — 키를 Actions Secrets에 두지 않기 위함.
+            # 링크가 담긴 메일을 보내므로 FRONTEND_URL만 요구한다.
+            if self.app_env == "production" and not self.frontend_url.startswith("https://"):
+                raise ValueError("FRONTEND_URL must be the production HTTPS frontend URL for JOB_RUNNER=actions")
+            return self
         if not re.fullmatch(r"[0-9a-fA-F]{64}", self.kis_cred_encryption_key):
             raise ValueError("KIS_CRED_ENCRYPTION_KEY must be exactly 64 hex characters")
         if all(c == "0" for c in self.kis_cred_encryption_key):

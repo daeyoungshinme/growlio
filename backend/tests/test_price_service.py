@@ -105,6 +105,26 @@ class TestFetchPricesBatch:
         assert result.get("005930") == 286000.0
         mock_yahoo_batch.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_actions_runner_skips_kis_fallback(self, mock_db, mock_cache, override_settings):
+        """plans/163 C — Actions 백업 알림엔 자격증명 키가 없어 KIS 폴백을 시도하지 않는다."""
+        import uuid
+        from unittest.mock import AsyncMock, patch
+
+        from app.services.market_data import price_service
+
+        with (
+            patch.object(price_service.settings, "job_runner", "actions"),
+            patch.object(price_service, "fetch_yahoo_batch", AsyncMock(return_value={})),
+            patch.object(price_service, "_get_any_kis_account", AsyncMock()) as any_account,
+            patch.object(price_service, "_fetch_fallback", AsyncMock()) as fallback,
+        ):
+            result = await price_service.fetch_prices_batch(uuid.uuid4(), [("AAPL", "NASDAQ")], mock_db, mock_cache)
+
+        assert result == {}
+        any_account.assert_not_called()
+        fallback.assert_not_called()
+
 
 class TestReadCachedPricesMalformedEntry:
     """_read_cached_prices: 캐시에 float으로 파싱 불가능한 값(예: 다른 엔드포인트가 저장한

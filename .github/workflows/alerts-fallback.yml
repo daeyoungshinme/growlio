@@ -1,0 +1,66 @@
+name: Alerts fallback
+
+# 정기 적립·낙폭 추매 알림 백업 실행(plans/163 C). Render 서버가 죽었거나 배포가 실패해 스케줄러가 돌지 않는 날에도
+# 이 알림들은 가게 한다. 평소엔 Render가 먼저 보내고, 각 잡이 발송 전에 dedup 키를 DB에서 선점(claim_durable)하므로
+# 여기서는 아무것도 보내지 않는다.
+#
+# - 주문·브로커 조회는 하지 않는다. 자격증명 키(KIS_CRED_ENCRYPTION_KEY)는 여기에 두지 않는다(JOB_RUNNER=actions).
+# - 잡이 시간대(당일·빠짐 08~21시, 사전·예수금 부족 18~21시)를 스스로 거른다 — 아침 실행에서 저녁 잡은 바로 끝난다.
+# - 한계: GitHub schedule은 수십 분 늦을 수 있고, 저장소 활동이 60일간 없으면 자동으로 꺼진다.
+# - 필요한 Secrets: DATABASE_URL(Supabase Transaction Pooler, asyncpg URL), RESEND_API_KEY, EMAIL_FROM,
+#   FIREBASE_CREDENTIALS_JSON, (선택) SENTRY_DSN. Variables: FRONTEND_URL(메일 링크용 https URL).
+#   schedule·workflow_dispatch로만 돌아 fork PR에는 Secrets가 넘어가지 않는다.
+
+on:
+  schedule:
+    - cron: "45 23 * * *" # 08:45 KST — 추매 당일 안내·적립 빠짐
+    - cron: "15 10 * * *" # 19:15 KST — 추매 사전 안내·예수금 부족 + 아침 것 재확인
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alerts-fallback
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10" # ci.yml의 uv-version과 같게
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Run alert jobs
+        env:
+          APP_ENV: production
+          JOB_RUNNER: actions
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::DATABASE_URL secret이 없어 백업 알림을 건너뜁니다"
+            exit 0
+          fi
+          uv run python -m app.jobs.cli dip-buy-day dca-missed dip-buy-pre dca-shortfall
