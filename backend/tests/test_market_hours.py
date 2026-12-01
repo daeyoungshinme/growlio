@@ -138,6 +138,27 @@ class TestIsAutoExecutionDue:
         assert is_auto_execution_due("bad") is False
 
 
+class TestLateDcaMarketReady:
+    """plans/164 A — 늦은 적립은 국내 몫이 있으면 국내 장중만, 해외만이면 언제든."""
+
+    @pytest.mark.parametrize(
+        ("groups", "hour", "expected"),
+        [
+            ({"KR"}, 10, True),
+            ({"KR"}, 23, False),
+            ({"KR", "US"}, 10, True),
+            ({"KR", "US"}, 23, False),  # 미국장 시간 — 국내 leg가 장 밖이라 만료된다
+            ({"US"}, 10, True),  # 해외 leg는 다음 미국장 개장까지 기한을 미룬다
+            ({"US"}, 23, True),
+        ],
+    )
+    def test_groups(self, groups, hour, expected):
+        from app.utils.market_hours import late_dca_market_ready
+
+        now = datetime(2024, 1, _MON, hour, 45, tzinfo=_KST)
+        assert late_dca_market_ready(groups, now) is expected
+
+
 class TestIsAlertExecutionTime:
     def test_none_alert_time_always_true(self):
         from app.utils.market_hours import is_alert_execution_time

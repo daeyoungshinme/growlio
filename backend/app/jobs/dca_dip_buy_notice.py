@@ -233,6 +233,8 @@ async def _send(
         return False
     email, notification_email, fcm_token = row
     label = run_date_label(run_date) if run_date else None
+    # 알림일이 지난 뒤의 보충 안내(plans/163 A3)는 "오늘 추매"가 아니다(plans/164 B)
+    catchup = phase == "DAY" and run_date is not None and run_date < today_kst()
     dd_parts = ", ".join(
         f"{r.rule.index_ticker} {r.drawdown_pct:.1f}%" if r.drawdown_pct is not None else r.rule.index_ticker
         for r in targets
@@ -242,7 +244,8 @@ async def _send(
         title = "이번 알림일엔 추매하지 않아요"
         body = f"{label} · {dd_parts}로 회복해 추매 구간을 벗어났어요"
     else:
-        head = {"REACHED": "추매 구간 도달", "DAY": "오늘 추매", "PRE": f"{label} 추매 예정"}[phase]
+        day_head = f"{label} 추매일 지남 · 지금 추매" if catchup else "오늘 추매"
+        head = {"REACHED": "추매 구간 도달", "DAY": day_head, "PRE": f"{label} 추매 예정"}[phase]
         title = f"{head} {total:,.0f}원"
         first_etfs = [etf_push_text(r.etfs[0]) for r in targets if r.etfs]
         body = f"52주 고점 대비 {dd_parts}" + (" · " + ", ".join(first_etfs) if first_etfs else "")
@@ -270,6 +273,7 @@ async def _send(
             mail_rules,
             s.reserve_krw,
             s.dca_held_portfolios,
+            is_catchup=catchup,
         ),
         push_title=title,
         push_body=body,

@@ -283,3 +283,25 @@ def test_dca_today_not_judged_until_day_ends():
     now = _utc(26, 6)  # 11/26 15:00 KST — 오늘 장이 아직 남았다
     outages = [svc.Outage(_utc(26, 0, 30), now)]
     assert svc.missed_auto_run_days(_dca_alert(day_of_month=26), {"KR"}, outages, now, _C5_WINDOW) == []
+
+
+def test_mixed_dca_missed_when_slept_through_korean_session():
+    """plans/164 A — 국내 몫이 있는 적립은 미국장 시간에 늦게 만들지 않는다(국내 leg가 장 밖이라 만료).
+
+    그래서 국내 장 내내 잤다면 밤에 깼어도 빠진 날이다. 이전엔 23:30 미국장 tick이 남아 빠짐으로 세지 않았다.
+    """
+    outages = [svc.Outage(_utc(24, 0, 30), _utc(24, 7))]  # 09:30~16:00 KST
+    days = svc.missed_auto_run_days(_dca_alert(), {"KR", "US"}, outages, _C5_NOW, _C5_WINDOW)
+    assert [d.isoformat() for d in days] == ["2026-11-24"]
+
+
+def test_us_only_dca_runs_late_during_korean_session():
+    """plans/164 A — 해외 전용 적립은 해외 leg가 다음 개장까지 기다리므로 낮에 깼으면 늦게 실행된다.
+
+    지정 시각부터 밤까지(10:00 직전 ~ 11:00, 23:00 ~ 다음 날 01:00 KST) 잤어도 낮 tick이 돌았으니 빠짐이 아니다.
+    """
+    outages = [
+        svc.Outage(_utc(24, 0, 50), _utc(24, 2)),
+        svc.Outage(_utc(24, 14), _utc(24, 16)),
+    ]
+    assert svc.missed_auto_run_days(_dca_alert(), {"US"}, outages, _C5_NOW, _C5_WINDOW) == []

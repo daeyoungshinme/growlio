@@ -19,7 +19,6 @@ from app.services.alerts.calculator import already_fired_today, is_auto_schedule
 from app.services.rebalancing._alert_queries import alert_with_recipient_stmt
 from app.services.rebalancing.order_builder import (
     is_market_signal_blocking_auto_mode,
-    market_group,
     tactical_regime_for_gate,
 )
 from app.services.rebalancing.plan_generation import is_dca_amount_mode
@@ -39,6 +38,7 @@ from app.services.rebalancing.plan_service import (
     notify_stale_snapshot_blocked,
     notify_tax_gate_blocked,
 )
+from app.services.scheduler_health_service import portfolio_market_groups
 from app.utils.cache_keys import (
     TTL_JOB_LOCK_REBALANCING_AUTO,
     TTL_REBALANCING_AUTO_CLAIM,
@@ -52,6 +52,7 @@ from app.utils.market_hours import (
     is_auto_execution_due,
     is_korean_market_open,
     is_us_market_open,
+    late_dca_market_ready,
 )
 from app.utils.metrics import alert_trigger_count
 
@@ -125,11 +126,13 @@ async def _run_auto_execution() -> None:
 
 def _any_portfolio_market_open(portfolio) -> bool:
     """포트폴리오 항목(지수 그룹 멤버 포함)의 시장 중 지금 열린 시장이 있는지."""
-    markets = {item.market for item in portfolio.items} | {
-        member.market for item in portfolio.items for member in item.members
-    }
-    groups = {market_group(market) for market in markets}
+    groups = portfolio_market_groups(portfolio)
     return ("KR" in groups and is_korean_market_open()) or ("US" in groups and is_us_market_open())
+
+
+def _late_dca_market_ready(portfolio) -> bool:
+    """늦은 정기 적립을 지금 만들어도 되는지 — 국내 몫이 있으면 국내 장중만(plans/164 A, `late_dca_market_ready`)."""
+    return late_dca_market_ready(portfolio_market_groups(portfolio))
 
 
 async def _notify_generation_blocked(generated, alert, portfolio, email, fcm_token, db: AsyncSession) -> None:
@@ -168,8 +171,11 @@ async def _process_one_alert(
     once_per_day = auto_execution_time is None or dca
     # 시각 미지정 알림은 그날 첫 tick에 평가된다 — 다른 시장 시간(00:00 KST 미국장)에 국내 플랜을 만들면 leg가 만료되고
     # 당일 재생성도 막혀 적립이 통째로 빠진다. 이 포트폴리오의 시장이 열릴 때까지 평가를 미룬다(claim도 남기지 않음).
-    # 늦은 적립도 같다 — 지정 시각 창 안이면 예전처럼 장 밖이어도 만들고 leg 기한을 다음 개장으로 미룬다.
-    if (auto_execution_time is None or late) and not _any_portfolio_market_open(portfolio):
+    if auto_execution_time is None and not _any_portfolio_market_open(portfolio):
+        return False
+    # 늦은 적립은 국내 몫이 있으면 국내 장중에만 — 미국장 시간에 만들면 국내 leg가 장 밖이라 만료되고 그날 재실행도
+    # 막힌다(plans/164 A). 해외만이면 해외 leg가 다음 개장까지 기한을 미루므로 언제든. 지정 시각 창 안이면 예전처럼.
+    if late and not _late_dca_market_ready(portfolio):
         return False
     claim_key = rebalancing_auto_claim_key(alert.id, today_kst().isoformat())
     if once_per_day and await get_durable(db, claim_key) is not None:

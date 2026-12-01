@@ -1451,7 +1451,7 @@ class TestDcaLateExecution:
                 ("_load_auto_alert_rows", AsyncMock(return_value=rows)),
                 ("is_alert_execution_time", MagicMock(return_value=in_window)),
                 ("is_auto_execution_due", MagicMock(return_value=due)),
-                ("_any_portfolio_market_open", MagicMock(return_value=market_open)),
+                ("_late_dca_market_ready", MagicMock(return_value=market_open)),
                 ("is_auto_schedule_day", MagicMock(return_value=True)),
                 ("already_fired_today", MagicMock(return_value=False)),
                 ("get_alert_ids_with_pending_plan", AsyncMock(return_value=set())),
@@ -1479,6 +1479,30 @@ class TestDcaLateExecution:
 
             await _run_auto_execution()
         build.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_in_window_dca_ignores_late_market_rule(self):
+        """지정 시각 창 안이면 예전처럼 장 밖이어도 만든다 — 늦은 실행 조건(plans/164 A)은 창 밖에서만."""
+        with self._run(self._dca_alert(), in_window=True, due=True, market_open=False) as (build, _release):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
+
+            await _run_auto_execution()
+        build.assert_awaited_once()
+
+    def test_late_market_ready_uses_portfolio_groups(self):
+        """국내 몫이 있으면 국내 장중만 — 미국장 시간의 혼합 포트폴리오는 미룬다(plans/164 A)."""
+        from types import SimpleNamespace
+
+        from app.jobs import rebalancing_auto_execution as job
+
+        def portfolio(*markets):
+            return SimpleNamespace(items=[SimpleNamespace(market=m, members=[]) for m in markets])
+
+        with patch("app.utils.market_hours.is_korean_market_open", return_value=False):
+            assert job._late_dca_market_ready(portfolio("KOSPI", "NASDAQ")) is False
+            assert job._late_dca_market_ready(portfolio("NASDAQ")) is True
+        with patch("app.utils.market_hours.is_korean_market_open", return_value=True):
+            assert job._late_dca_market_ready(portfolio("KOSPI", "NASDAQ")) is True
 
     @pytest.mark.asyncio
     async def test_late_window_not_applied_to_regular_auto(self):

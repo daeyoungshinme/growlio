@@ -294,7 +294,7 @@ scheduler.py    init_scheduler()의 jobs 스펙 리스트
 ### 스케줄러 실행 제약 (운영)
 
 - 잡은 전부 웹 프로세스 안 APScheduler(메모리 jobstore). **Render 무료 플랜은 15분 무요청 시 잠들고, 그동안 AUTO 실행 포함 모든 잡이 멈춘다.** 깨우기는 `scripts/supabase_keepalive_cron.sql`(pg_cron 5분, 운영 수동 적용) — `keep-alive.yml`(GitHub 스로틀로 2~9시간 간격)은 그 확인 뒤 제거.
-- 재시작 사이 놓친 실행은 스케줄러가 복구하지 않는다. 대신 잡이 스스로 보충한다: **정기 적립(정액)만** 지정 시각 뒤 그날 장중에 늦게 실행(`is_auto_execution_due`, 일반 AUTO는 ±4분 창 그대로), 적립·추매 알림은 시간대 안에서 반복 + 기동 3분 뒤 1회. 중단 구간은 `scheduler_heartbeat`가 기록한다. **`missed_auto_run_days`는 잡과 같은 tick 조건(`_tick_eligible`)** — 실행 창을 바꾸면 함께 고칠 것. `misfire_grace_time`(900초)은 살아 있는 동안의 지연만 커버.
+- 재시작 사이 놓친 실행은 스케줄러가 복구하지 않는다. 대신 잡이 스스로 보충한다: **정기 적립(정액)만** 지정 시각 뒤 그날 늦게 실행(`is_auto_execution_due` — 국내 몫이 있으면 국내 장중만, 해외만이면 언제든: `late_dca_market_ready`. 국내 leg는 기한을 미루지 않아 장 밖에 만들면 만료된다. 일반 AUTO는 ±4분 창 그대로), 적립·추매 알림은 시간대 안에서 반복 + 기동 3분 뒤 1회. 중단 구간은 `scheduler_heartbeat`가 기록한다. **`missed_auto_run_days`는 잡과 같은 tick 조건(`_tick_eligible`)** — 실행 창을 바꾸면 함께 고칠 것. `misfire_grace_time`(900초)은 살아 있는 동안의 지연만 커버.
 - **실행 주체가 둘일 수 있다**: Render 스케줄러 + Actions 백업(`jobs/cli.py`, 알림만). 백업 대상 잡의 dedup은 **발송 전 `claim_durable` 선점**(실패 시 `delete_durable`) — get→send→set으로 되돌리면 중복 발송된다. 백업 대상 잡은 밤 발송을 막도록 `within_kst_hours`로 스스로 거른다. `JOB_RUNNER=actions`는 자격증명 키 없이 뜨고 KIS 시세 폴백을 건너뛴다.
 - 단일 인스턴스 전제 — 2개↑(무중단 재배포 겹침 포함)면 선점 키가 없는 잡은 중복 실행된다.
 
