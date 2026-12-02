@@ -301,19 +301,17 @@ describe("StockAccountModal — 메리츠", () => {
     return onSubmit;
   }
 
-  it("계좌번호 없이 키 검증만으로 등록되고, 모의투자 토글 없이 실계좌로 제출한다", async () => {
+  it("키움처럼 계좌번호·키·시크릿이 모두 있어야 등록되고, 모의투자 토글 없이 실계좌로 제출한다", async () => {
     vi.mocked(api.post).mockResolvedValue({ data: { valid: true, message: "ok" } });
     const onSubmit = renderWithSubmit();
     fireEvent.change(byId("stock-name"), { target: { value: "메리츠" } });
     fireEvent.change(byId("stock-data-source"), { target: { value: "MERITZ_API" } });
 
-    // 앱키에 계좌가 묶여 계좌번호는 표시용 선택 입력
-    expect(screen.getByText(/메리츠증권 계좌번호 \(선택\)/)).toBeInTheDocument();
+    expect(screen.getByText(/메리츠증권 계좌번호 \*/)).toBeInTheDocument();
     expect(document.getElementById("mock-mode")).toBeNull();
 
     fireEvent.change(byId("stock-meritz-app-key"), { target: { value: "key" } });
     fireEvent.change(byId("stock-meritz-app-secret"), { target: { value: "secret" } });
-    expect(screen.getByRole("button", { name: "등록" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "자격증명 확인" }));
 
     await waitFor(() =>
@@ -323,6 +321,9 @@ describe("StockAccountModal — 메리츠", () => {
       }),
     );
     await screen.findByText("자격증명 확인됨");
+    // 키 검증을 통과해도 계좌번호가 비어 있으면 등록할 수 없다
+    expect(screen.getByRole("button", { name: "등록" })).toBeDisabled();
+    fireEvent.change(byId("stock-meritz-account-no"), { target: { value: "12345678-01" } });
     fireEvent.click(screen.getByRole("button", { name: "등록" }));
 
     expect(onSubmit).toHaveBeenCalledWith(
@@ -331,6 +332,7 @@ describe("StockAccountModal — 메리츠", () => {
         asset_type: "STOCK_MERITZ",
         institution: "메리츠증권",
         is_mock_mode: false,
+        meritz_account_no: "12345678-01",
         meritz_app_key: "key",
         meritz_app_secret: "secret",
       }),

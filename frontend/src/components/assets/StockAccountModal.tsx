@@ -104,8 +104,11 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
     isEdit ||
     (!!form.kiwoom_account_no?.trim() && !!form.kiwoom_app_key && !!form.kiwoom_app_secret);
 
-  // 메리츠 계좌번호는 표시용 선택 입력 — 앱키·시크릿만 필수
-  const meritzValid = !isMeritz || isEdit || (!!form.meritz_app_key && !!form.meritz_app_secret);
+  // 메리츠 API는 계좌번호를 쓰지 않지만(앱키에 계좌가 묶임) 계좌 구분용으로 키움처럼 필수로 받는다
+  const meritzValid =
+    !isMeritz ||
+    isEdit ||
+    (!!form.meritz_account_no?.trim() && !!form.meritz_app_key && !!form.meritz_app_secret);
 
   const brokerVerify = useBrokerCredentialVerify(form);
 

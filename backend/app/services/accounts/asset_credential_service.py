@@ -138,10 +138,10 @@ BROKER_CREDENTIAL_SPECS: dict[str, BrokerCredentialSpec] = {
             key_attr="meritz_app_key",
             secret_attr="meritz_app_secret",  # nosec B106 — 속성명 문자열, 비밀번호 아님
             has_own_attr="has_own_meritz_credentials",
-            # 앱키에 계좌가 묶여 API에 계좌번호를 보내지 않는다 — 계좌번호는 표시용 선택 입력
-            required_account_no_attr=None,
+            # 앱키에 계좌가 묶여 API에 계좌번호를 보내지 않지만, 계좌 구분용으로 키움처럼 필수로 받는다
+            required_account_no_attr="meritz_account_no",
             forced_asset_type="STOCK_MERITZ",
-            missing_detail="메리츠 API 자격증명(App Key, App Secret)을 모두 입력하세요.",
+            missing_detail="메리츠 계좌번호와 API 자격증명(App Key, App Secret)을 모두 입력하세요.",
             token_model=MeritzToken,
             token_cache_key=MERITZ_TOKEN_CACHE_KEY,
         ),

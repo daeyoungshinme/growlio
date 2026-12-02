@@ -159,7 +159,9 @@ class AssetAccountCreate(BaseModel):
     toss_client_secret: str | None = Field(
         default=None, max_length=MAX_CREDENTIAL_LENGTH
     )  # 토스 Client Secret (평문, 저장 시 암호화)
-    meritz_account_no: str | None = Field(default=None, max_length=20)  # 표시용(API는 계좌번호를 받지 않음)
+    meritz_account_no: str | None = Field(
+        default=None, max_length=20
+    )  # 필수지만 표시·구분용(API는 계좌번호를 받지 않음)
     meritz_app_key: str | None = Field(
         default=None, max_length=MAX_CREDENTIAL_LENGTH
     )  # 메리츠 App Key (평문, 저장 시 암호화)
@@ -209,6 +211,8 @@ class AssetAccountCreate(BaseModel):
     def meritz_credentials_required(self) -> "AssetAccountCreate":
         if self.data_source != "MERITZ_API":
             return self
+        if not (self.meritz_account_no or "").strip():
+            raise ValueError("메리츠 계좌번호를 입력하세요.")
         if not self.meritz_app_key or not self.meritz_app_secret:
             raise ValueError("메리츠 App Key와 App Secret을 입력하세요.")
         return self
