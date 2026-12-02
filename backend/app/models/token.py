@@ -94,3 +94,26 @@ class TossToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (Index("uq_toss_token_account", "account_id", unique=True),)
+
+
+class MeritzToken(Base):
+    """메리츠증권 Open API 액세스 토큰 (DB 영속화 — 캐시 미스 시 fallback)
+
+    앱키가 계좌 단위라 account_id는 항상 NOT NULL. 모의투자 없음.
+    unique 제약: uq_meritz_token_account (account_id)
+    """
+
+    __tablename__ = "meritz_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("asset_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (Index("uq_meritz_token_account", "account_id", unique=True),)

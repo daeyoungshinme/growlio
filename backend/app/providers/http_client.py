@@ -1,4 +1,4 @@
-"""KIS/Kiwoom/Toss 공유 HTTP 클라이언트 — 속도제한·재시도 로직 추출."""
+"""KIS/Kiwoom/Toss/메리츠 공유 HTTP 클라이언트 — 속도제한·재시도 로직 추출."""
 
 from __future__ import annotations
 
@@ -86,7 +86,8 @@ class AsyncRateLimiter:
 
 
 def _is_rate_limit_body(response: httpx.Response) -> bool:
-    """KIS EGW00201 / 키움 return_code=5 / 토스 error.code=rate-limit-* (전부 초당 호출 초과) 응답 감지."""
+    """KIS EGW00201 / 키움 return_code=5 / 토스 error.code=rate-limit-* / 메리츠 rsp_cd=EGW00200
+    (전부 초당 호출 초과) 응답 감지."""
     try:
         data = response.json()
     except Exception:
@@ -96,9 +97,18 @@ def _is_rate_limit_body(response: httpx.Response) -> bool:
     err = data.get("error")
     return (
         data.get("msg_cd") == "EGW00201"
+        or data.get("rsp_cd") == "EGW00200"
         or str(data.get("return_code")) == "5"
         or (isinstance(err, dict) and err.get("code") in {"rate-limit-exceeded", "edge-rate-limit-exceeded"})
     )
+
+
+def _json_dict_or_none(response: httpx.Response) -> dict[str, Any] | None:
+    try:
+        data = response.json()
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _log_error_response(
@@ -142,6 +152,7 @@ async def broker_request(
     post_request_delay: float = 0.05,
     retry_on_request_error: bool = True,
     response_headers: dict[str, str] | None = None,
+    raise_error_body: Callable[[dict[str, Any], str, int], None] | None = None,
 ) -> dict[str, Any]:
     """KIS/Kiwoom/Toss 공통 HTTP 요청 함수 — 속도제한(429) 지수 백오프 + 재시도 포함.
 
@@ -157,6 +168,10 @@ async def broker_request(
             확실하므로 계속 재시도한다. 조회성 호출은 재시도해도 안전하므로 기본값 True를 유지한다.
         response_headers: 넘기면 성공 응답의 헤더(소문자 키)를 채운다 — 연속조회 여부가 본문이 아니라
             헤더에 오는 API(KIS `tr_cont`, 키움 `cont-yn`/`next-key`)용.
+        raise_error_body: (data, path, status_code) → None. 오류 사유를 HTTP 상태가 아니라 본문 코드로만 주는
+            API(메리츠는 입력 오류·거부까지 전부 HTTP 500)용 — rate-limit이 아닌 4xx/5xx의 JSON 본문을 넘기면
+            확정 오류 예외를 raise한다. 그대로 두면 5xx 재시도가 거부된 요청을 반복하고, 주문은 "처리 여부
+            불명"으로 잘못 분류된다. 반환하면(본문에 코드가 없음) 기존 상태 코드 처리로 넘어간다.
     """
     client = _get_client(ssl_verify)
     async with semaphore:
@@ -171,6 +186,10 @@ async def broker_request(
                 )
                 if response.status_code >= 400:
                     _log_error_response(response, path, log_prefix, check_token_expired, token_expired_exc)
+                    if raise_error_body is not None and not _is_rate_limit_body(response):
+                        error_body = _json_dict_or_none(response)
+                        if error_body is not None:
+                            raise_error_body(error_body, path, response.status_code)
                     response.raise_for_status()
                 data = response.json()
                 check_api_error(data, path)

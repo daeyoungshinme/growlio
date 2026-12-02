@@ -150,6 +150,31 @@ class TestFetchBrokerBalance:
         assert result.positions[0].ticker == "AAPL"
 
     @pytest.mark.asyncio
+    async def test_meritz_uses_provider_orderable_krw(self, make_account, mock_db, mock_cache):
+        account = make_account(
+            asset_type="STOCK_MERITZ",
+            data_source="MERITZ_API",
+            meritz_app_key=b"enc_key",
+            meritz_app_secret=b"enc_secret",
+        )
+        balance = BalanceResult(
+            positions=[_position(ticker="QQQ", name="QQQ", market="NASDAQ", currency="USD", qty=1.5)],
+            deposit_krw=200_000.0,
+            orderable_krw=150_000.0,
+        )
+
+        with (
+            _patch_session(mock_db),
+            patch("app.services.rebalancing.broker_balance_service.MeritzProvider") as mock_provider_cls,
+        ):
+            mock_provider_cls.return_value.sync = AsyncMock(return_value=balance)
+            result = await fetch_broker_balance(account, mock_cache)
+
+        # 메리츠는 deposit의 oder_able_cash_amt(주문가능 현금)를 provider가 채운다 — 정산 예수금과 다르다
+        assert result.orderable_krw == 150_000.0
+        assert result.positions[0].quantity == 1.5
+
+    @pytest.mark.asyncio
     async def test_toss_fractional_quantity_is_preserved(self, make_account, mock_db, mock_cache):
         # 토스 소수점 주식(0.5주) — 응답 스키마가 int면 Pydantic이 거부해 잔고 API 전체가 400이 된다
         account = make_account(

@@ -19,7 +19,7 @@ from app.models.fx_extra_need import FxExtraNeed
 from app.models.portfolio import Portfolio, PortfolioAccount, PortfolioItem, PortfolioItemMember
 from app.models.rebalancing_plan import RebalancingPlan, RebalancingPlanItem, RebalancingPlanLeg
 from app.models.tactical import TacticalStrategy
-from app.models.token import KisToken, KiwoomToken, TossToken
+from app.models.token import KisToken, KiwoomToken, MeritzToken, TossToken
 from app.models.trade import TradeRecord
 from app.models.usage import UsageDaily
 from app.models.user import User, UserSettings
@@ -39,6 +39,7 @@ __all__ = [
     "KisToken",
     "KiwoomToken",
     "TossToken",
+    "MeritzToken",
     "InvestmentChallenge",
     "FxExtraNeed",
     "DipBuyRule",

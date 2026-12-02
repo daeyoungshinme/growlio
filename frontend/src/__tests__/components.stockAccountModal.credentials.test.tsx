@@ -280,3 +280,60 @@ describe("StockAccountModal — 데이터 소스 전환·제출 페이로드", (
     expect(payload).not.toHaveProperty("kiwoom_app_key");
   });
 });
+
+describe("StockAccountModal — 메리츠", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  function byId(id: string): HTMLElement {
+    const el = document.getElementById(id);
+    if (!el) throw new Error(`#${id} not found`);
+    return el;
+  }
+
+  function renderWithSubmit() {
+    const onSubmit = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <StockAccountModal onClose={vi.fn()} onSubmit={onSubmit} isLoading={false} />
+      </QueryClientProvider>,
+    );
+    return onSubmit;
+  }
+
+  it("계좌번호 없이 키 검증만으로 등록되고, 모의투자 토글 없이 실계좌로 제출한다", async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: { valid: true, message: "ok" } });
+    const onSubmit = renderWithSubmit();
+    fireEvent.change(byId("stock-name"), { target: { value: "메리츠" } });
+    fireEvent.change(byId("stock-data-source"), { target: { value: "MERITZ_API" } });
+
+    // 앱키에 계좌가 묶여 계좌번호는 표시용 선택 입력
+    expect(screen.getByText(/메리츠증권 계좌번호 \(선택\)/)).toBeInTheDocument();
+    expect(document.getElementById("mock-mode")).toBeNull();
+
+    fireEvent.change(byId("stock-meritz-app-key"), { target: { value: "key" } });
+    fireEvent.change(byId("stock-meritz-app-secret"), { target: { value: "secret" } });
+    expect(screen.getByRole("button", { name: "등록" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "자격증명 확인" }));
+
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith("/assets/verify-meritz-credentials", {
+        meritz_app_key: "key",
+        meritz_app_secret: "secret",
+      }),
+    );
+    await screen.findByText("자격증명 확인됨");
+    fireEvent.click(screen.getByRole("button", { name: "등록" }));
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data_source: "MERITZ_API",
+        asset_type: "STOCK_MERITZ",
+        institution: "메리츠증권",
+        is_mock_mode: false,
+        meritz_app_key: "key",
+        meritz_app_secret: "secret",
+      }),
+    );
+  });
+});

@@ -20,6 +20,7 @@ const STOCK_ASSET_TYPE_OPTIONS: Record<string, string> = {
   STOCK_KIS: "주식 (KIS 한국투자증권)",
   STOCK_KIWOOM: "주식 (키움증권)",
   STOCK_TOSS: "주식 (토스증권)",
+  STOCK_MERITZ: "주식 (메리츠증권)",
   STOCK_OTHER: "주식 (타증권사 / 수동)",
   CASH_OTHER: "예수금 (기타)",
 };
@@ -28,6 +29,7 @@ function defaultAssetTypeForSource(source: string): string {
   if (source === "KIS_API") return "STOCK_KIS";
   if (source === "KIWOOM_API") return "STOCK_KIWOOM";
   if (source === "TOSS_API") return "STOCK_TOSS";
+  if (source === "MERITZ_API") return "STOCK_MERITZ";
   return "STOCK_OTHER";
 }
 
@@ -35,7 +37,11 @@ const INSTITUTION_FOR_SOURCE: Record<string, string> = {
   KIS_API: "한국투자증권",
   KIWOOM_API: "키움증권",
   TOSS_API: "토스증권",
+  MERITZ_API: "메리츠증권",
 };
+
+// 모의투자 환경이 있는 브로커만 모의/실투자 토글·배지를 보인다(토스·메리츠는 실계좌뿐)
+const MOCK_CAPABLE_SOURCES = ["KIS_API", "KIWOOM_API"];
 
 interface Props {
   initialAccount?: AssetAccount;
@@ -79,6 +85,7 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
 
   const isKis = form.data_source === "KIS_API";
   const isToss = form.data_source === "TOSS_API";
+  const isMeritz = form.data_source === "MERITZ_API";
   const isKiwoom = form.data_source === "KIWOOM_API";
   const KIS_ACCOUNT_NO_REGEX = /^\d{8}-\d{2}$|^\d{10}$/;
   const kisAccountNoValid =
@@ -96,6 +103,9 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
     !isKiwoom ||
     isEdit ||
     (!!form.kiwoom_account_no?.trim() && !!form.kiwoom_app_key && !!form.kiwoom_app_secret);
+
+  // 메리츠 계좌번호는 표시용 선택 입력 — 앱키·시크릿만 필수
+  const meritzValid = !isMeritz || isEdit || (!!form.meritz_app_key && !!form.meritz_app_secret);
 
   const brokerVerify = useBrokerCredentialVerify(form);
 
@@ -133,6 +143,9 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
         deposit_krw: depositKrw ?? 0,
         deposit_usd: depositUsd ?? 0,
       };
+    } else if (!MOCK_CAPABLE_SOURCES.includes(form.data_source ?? "")) {
+      // 모의투자가 없는 브로커에 토글 기본값(true)이 저장되지 않게
+      submitForm = { ...form, is_mock_mode: false };
     }
     onSubmit(submitForm);
   };
@@ -161,6 +174,8 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
     if (form.kiwoom_app_secret) data.kiwoom_app_secret = form.kiwoom_app_secret;
     if (form.toss_client_id) data.toss_client_id = form.toss_client_id;
     if (form.toss_client_secret) data.toss_client_secret = form.toss_client_secret;
+    if (form.meritz_app_key) data.meritz_app_key = form.meritz_app_key;
+    if (form.meritz_app_secret) data.meritz_app_secret = form.meritz_app_secret;
     onSubmit(data);
   };
 
@@ -172,6 +187,7 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
     !kisValid ||
     !tossValid ||
     !kiwoomValid ||
+    !meritzValid ||
     (!isEdit &&
       isBrokerDataSource(form.data_source) &&
       brokerVerify[form.data_source].verifyState !== "ok") ||
@@ -181,7 +197,8 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
   const accountNo =
     initialAccount?.kis_account_no ??
     initialAccount?.kiwoom_account_no ??
-    initialAccount?.toss_account_no;
+    initialAccount?.toss_account_no ??
+    initialAccount?.meritz_account_no;
   const typeLabel =
     STOCK_TYPE_LABELS[initialAccount?.asset_type ?? ""] ?? initialAccount?.asset_type;
 
@@ -213,7 +230,7 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
                   {accountNo}
                 </span>
               )}
-              {initialAccount?.data_source !== "TOSS_API" && (
+              {MOCK_CAPABLE_SOURCES.includes(initialAccount?.data_source ?? "") && (
                 <span
                   className={`px-2 py-0.5 text-xs rounded-full ${initialAccount?.is_mock_mode ? "bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400" : "bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400"}`}
                 >
@@ -259,6 +276,7 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
                     <option value="KIS_API">KIS 한국투자증권 (자동)</option>
                     <option value="KIWOOM_API">키움증권 (자동)</option>
                     <option value="TOSS_API">토스증권 (자동)</option>
+                    <option value="MERITZ_API">메리츠증권 (자동)</option>
                   </select>
                 </div>
                 <div>
@@ -356,7 +374,7 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
                     <CredentialDisconnectSlot account={initialAccount} source={form.data_source} />
                   )}
 
-                  {!isEdit && !isToss && (
+                  {!isEdit && MOCK_CAPABLE_SOURCES.includes(form.data_source ?? "") && (
                     <div className="flex items-center gap-2">
                       <input
                         type="checkbox"
@@ -470,6 +488,9 @@ function CredentialDisconnectSlot({ account, source }: { account: AssetAccount; 
   }
   if (source === "TOSS_API" && account.has_own_toss_credentials) {
     return <CredentialDisconnectButton accountId={account.id} broker="toss" />;
+  }
+  if (source === "MERITZ_API" && account.has_own_meritz_credentials) {
+    return <CredentialDisconnectButton accountId={account.id} broker="meritz" />;
   }
   return null;
 }

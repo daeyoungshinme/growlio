@@ -64,6 +64,7 @@ describe("isSyncableAccount", () => {
     expect(isSyncableAccount("KIS_API")).toBe(true);
     expect(isSyncableAccount("KIWOOM_API")).toBe(true);
     expect(isSyncableAccount("TOSS_API")).toBe(true);
+    expect(isSyncableAccount("MERITZ_API")).toBe(true);
   });
 
   it("수동/기타 data_source는 false다", () => {
@@ -77,6 +78,7 @@ describe("isBrokerBalanceAccount", () => {
     expect(isBrokerBalanceAccount("STOCK_KIS")).toBe(true);
     expect(isBrokerBalanceAccount("STOCK_KIWOOM")).toBe(true);
     expect(isBrokerBalanceAccount("STOCK_TOSS")).toBe(true);
+    expect(isBrokerBalanceAccount("STOCK_MERITZ")).toBe(true);
   });
 
   it("그 외 유형은 false다", () => {
@@ -92,8 +94,9 @@ describe("isOrderExecutableAccount", () => {
     expect(isOrderExecutableAccount("STOCK_KIWOOM")).toBe(true);
   });
 
-  it("토스는 주문 API 미구현이라 false다", () => {
+  it("토스·메리츠는 주문 미구현이라 false다", () => {
     expect(isOrderExecutableAccount("STOCK_TOSS")).toBe(false);
+    expect(isOrderExecutableAccount("STOCK_MERITZ")).toBe(false);
   });
 
   it("그 외 유형은 false다", () => {

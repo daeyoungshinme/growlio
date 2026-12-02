@@ -33,6 +33,7 @@ import {
   batchSetTargetPortfolio,
   verifyKisCredentials,
   verifyTossCredentials,
+  verifyMeritzCredentials,
   verifyKiwoomCredentials,
   deleteAccountCredentials,
   searchStocks,
@@ -126,6 +127,15 @@ describe("api/assets", () => {
     expect(result).toEqual(mockResponse);
   });
 
+  it("verifyMeritzCredentials calls POST /assets/verify-meritz-credentials", async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: { valid: true, message: "OK" } });
+    await verifyMeritzCredentials({ meritz_app_key: "k", meritz_app_secret: "s" });
+    expect(api.post).toHaveBeenCalledWith("/assets/verify-meritz-credentials", {
+      meritz_app_key: "k",
+      meritz_app_secret: "s",
+    });
+  });
+
   it("verifyKiwoomCredentials calls POST /assets/verify-kiwoom-credentials", async () => {
     vi.mocked(api.post).mockResolvedValue({ data: { valid: true, message: "OK" } });
     await verifyKiwoomCredentials({ kiwoom_app_key: "k", kiwoom_app_secret: "s", is_mock: false });
@@ -136,7 +146,7 @@ describe("api/assets", () => {
     });
   });
 
-  it.each(["kis", "kiwoom", "toss"] as const)(
+  it.each(["kis", "kiwoom", "toss", "meritz"] as const)(
     "deleteAccountCredentials(%s) calls DELETE /assets/{id}/{broker}-credentials",
     async (broker) => {
       vi.mocked(api.delete).mockResolvedValue({ data: null });

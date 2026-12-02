@@ -145,16 +145,17 @@ def combine_domestic_overseas(
     source: str,
     **extra_fields: Any,
 ) -> BalanceResult:
-    """KIS·키움 공용 — 국내 잔고 + 해외 잔고(USD)를 원화로 합산한 BalanceResult.
+    """KIS·키움·메리츠 공용 — 국내 잔고 + 해외 잔고(USD)를 원화로 합산한 BalanceResult.
 
     `enriched_overseas_positions`는 `enrich_overseas_positions`를 거친 해외 포지션(value_usd 포함).
     해외 조회가 실패(`overseas["ok"] is False`)하면 deposit_foreign=None·overseas_known=False라
-    asset_service가 기존 deposit_usd를 유지한다. `extra_fields`는 BalanceResult에 그대로 넘긴다(키움 orderable_krw 등).
+    asset_service가 기존 deposit_usd를 유지한다. 해외 수량은 소수일 수 있다(메리츠 소수점 보유) —
+    int로 자르지 않는다. `extra_fields`는 BalanceResult에 그대로 넘긴다(키움 orderable_krw 등).
     """
     overseas_value_krw = overseas["total_value_usd"] * usd_krw_rate
     overseas_deposit_krw = (overseas["deposit_usd"] or 0.0) * usd_krw_rate
     overseas_invested_krw = sum(
-        float(p.get("avg_price", 0)) * int(p.get("qty", 0)) * usd_krw_rate for p in overseas["positions"]
+        float(p.get("avg_price", 0)) * float(p.get("qty", 0)) * usd_krw_rate for p in overseas["positions"]
     )
     all_raw = domestic["positions"] + [
         {**p, "value_krw": p["value_usd"] * usd_krw_rate} for p in enriched_overseas_positions

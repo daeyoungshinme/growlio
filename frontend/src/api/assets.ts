@@ -18,6 +18,7 @@ export interface AssetAccount {
   kis_account_no: string | null;
   kiwoom_account_no: string | null;
   toss_account_no?: string | null;
+  meritz_account_no?: string | null;
   is_mock_mode: boolean;
   manual_amount: number | null;
   manual_currency: string;
@@ -35,6 +36,7 @@ export interface AssetAccount {
   has_own_kis_credentials: boolean;
   has_own_kiwoom_credentials: boolean;
   has_own_toss_credentials?: boolean;
+  has_own_meritz_credentials?: boolean;
   target_portfolio_id?: string | null;
   tax_type?: AccountTaxType;
   investment_horizon?: InvestmentHorizon | null;
@@ -91,6 +93,9 @@ export interface AssetAccountCreate {
   toss_account_no?: string;
   toss_client_id?: string;
   toss_client_secret?: string;
+  meritz_account_no?: string;
+  meritz_app_key?: string;
+  meritz_app_secret?: string;
   is_mock_mode?: boolean;
   manual_amount?: number;
   deposit_krw?: number;
@@ -160,9 +165,9 @@ export const verifyKisCredentials = (data: {
   is_mock: boolean;
 }) => apiPost<{ valid: boolean; message: string }>("/assets/verify-kis-credentials", data);
 
-export type CredentialBroker = "kis" | "kiwoom" | "toss";
+export type CredentialBroker = "kis" | "kiwoom" | "toss" | "meritz";
 
-/** 계좌에 저장된 브로커 API 키 삭제(연동 해제). KIS는 이후 설정의 공통 키로 폴백, 키움/토스는 동기화 중단. */
+/** 계좌에 저장된 브로커 API 키 삭제(연동 해제). KIS는 이후 설정의 공통 키로 폴백, 키움/토스/메리츠는 동기화 중단. */
 export const deleteAccountCredentials = (accountId: string, broker: CredentialBroker) =>
   apiDelete(`/assets/${accountId}/${broker}-credentials`);
 
@@ -176,6 +181,11 @@ export const verifyTossCredentials = (data: {
   toss_client_id: string;
   toss_client_secret: string;
 }) => apiPost<{ valid: boolean; message: string }>("/assets/verify-toss-credentials", data);
+
+export const verifyMeritzCredentials = (data: {
+  meritz_app_key: string;
+  meritz_app_secret: string;
+}) => apiPost<{ valid: boolean; message: string }>("/assets/verify-meritz-credentials", data);
 
 export interface StockSuggestion {
   ticker: string;

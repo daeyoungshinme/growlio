@@ -69,6 +69,7 @@ def public_error_message(error: BaseException) -> str:
     from app.exceptions import AppError, BalancePaginationError, BrokerOrderRejectedError, SyncError
     from app.kis.client import KisApiError
     from app.kiwoom.client import KiwoomApiError, KiwoomTokenIssueError
+    from app.meritz.client import MeritzApiError
     from app.providers.http_client import BrokerRequestError
     from app.utils.circuit_breaker import CircuitOpenError
 
@@ -87,6 +88,7 @@ def public_error_message(error: BaseException) -> str:
         | KisApiError
         | KiwoomApiError
         | KiwoomTokenIssueError
+        | MeritzApiError
         | CircuitOpenError
         | ValueError,
     ):

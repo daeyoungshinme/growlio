@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+> **언어: 모든 처리는 한국어로 한다** — 답변·진행 안내·도구 호출 설명·완료 보고·질문·계획서·커밋 메시지·PR 본문 전부. 긴 작업 중에도 영어로 바꾸지 않는다(코드 식별자·경로·커맨드만 원문).
+
 > 백엔드 전용 규칙/명령: `backend/CLAUDE.md`
 > 프론트엔드 전용 규칙/명령: `frontend/CLAUDE.md`
 

@@ -1,5 +1,5 @@
 // 증권사 API 자격증명 입력 폼 설정 — BrokerCredentialFields가 이 테이블만 보고 렌더한다.
-export type BrokerDataSource = "KIS_API" | "KIWOOM_API" | "TOSS_API";
+export type BrokerDataSource = "KIS_API" | "KIWOOM_API" | "TOSS_API" | "MERITZ_API";
 
 type CredentialKey =
   | "kis_app_key"
@@ -7,13 +7,17 @@ type CredentialKey =
   | "kiwoom_app_key"
   | "kiwoom_app_secret"
   | "toss_client_id"
-  | "toss_client_secret";
-type AccountNoKey = "kis_account_no" | "kiwoom_account_no" | "toss_account_no";
+  | "toss_client_secret"
+  | "meritz_app_key"
+  | "meritz_app_secret";
+type AccountNoKey =
+  "kis_account_no" | "kiwoom_account_no" | "toss_account_no" | "meritz_account_no";
 
 interface BrokerCredentialConfig {
   /** input id 접두사 — `stock-${idPrefix}-account-no` 등 */
   idPrefix: string;
-  accountNo: { field: AccountNoKey; label: string; placeholder: string };
+  /** optional — API가 계좌번호를 쓰지 않아 표시용으로만 받는 브로커(메리츠: 앱키에 계좌가 묶임) */
+  accountNo: { field: AccountNoKey; label: string; placeholder: string; optional?: boolean };
   key: { field: CredentialKey; idSuffix: string; label: string; placeholder: string };
   secret: { field: CredentialKey; idSuffix: string; label: string; placeholder: string };
   /** 수정 모드: 비워두면 기존 자격증명을 유지한다는 안내 + 입력 placeholder */
@@ -86,6 +90,28 @@ export const BROKER_CREDENTIAL_CONFIG: Record<BrokerDataSource, BrokerCredential
       keyPlaceholder: "기존 값 유지",
       secretPlaceholder: "기존 값 유지",
     },
+  },
+  MERITZ_API: {
+    idPrefix: "meritz",
+    accountNo: {
+      field: "meritz_account_no",
+      label: "메리츠증권 계좌번호",
+      placeholder: "표시용 (비워도 됩니다)",
+      optional: true,
+    },
+    key: {
+      field: "meritz_app_key",
+      idSuffix: "app-key",
+      label: "메리츠 App Key",
+      placeholder: "메리츠 앱 키",
+    },
+    secret: {
+      field: "meritz_app_secret",
+      idSuffix: "app-secret",
+      label: "메리츠 App Secret",
+      placeholder: "메리츠 앱 시크릿",
+    },
+    edit: KEEP_KEY,
   },
 };
 

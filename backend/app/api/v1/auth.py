@@ -206,6 +206,7 @@ async def delete_account(
             f"kis_token:account:{account_id}",
             f"kiwoom_token:account:{account_id}",
             f"toss_token:account:{account_id}",
+            f"meritz_token:account:{account_id}",
         )
     await invalidate_user_caches(cache, f"kis_token:{user_id}:real", f"kis_token:{user_id}:mock")
     await invalidate_all_user_caches(cache, user_id)

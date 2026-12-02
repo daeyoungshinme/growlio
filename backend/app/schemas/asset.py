@@ -159,6 +159,13 @@ class AssetAccountCreate(BaseModel):
     toss_client_secret: str | None = Field(
         default=None, max_length=MAX_CREDENTIAL_LENGTH
     )  # 토스 Client Secret (평문, 저장 시 암호화)
+    meritz_account_no: str | None = Field(default=None, max_length=20)  # 표시용(API는 계좌번호를 받지 않음)
+    meritz_app_key: str | None = Field(
+        default=None, max_length=MAX_CREDENTIAL_LENGTH
+    )  # 메리츠 App Key (평문, 저장 시 암호화)
+    meritz_app_secret: str | None = Field(
+        default=None, max_length=MAX_CREDENTIAL_LENGTH
+    )  # 메리츠 App Secret (평문, 저장 시 암호화)
     is_mock_mode: bool = True
     manual_amount: PositiveAmount | None = None
     manual_currency: str = "KRW"
@@ -198,6 +205,14 @@ class AssetAccountCreate(BaseModel):
             raise ValueError("토스 Client ID와 Client Secret을 입력하세요.")
         return self
 
+    @model_validator(mode="after")
+    def meritz_credentials_required(self) -> "AssetAccountCreate":
+        if self.data_source != "MERITZ_API":
+            return self
+        if not self.meritz_app_key or not self.meritz_app_secret:
+            raise ValueError("메리츠 App Key와 App Secret을 입력하세요.")
+        return self
+
 
 class AssetAccountUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
@@ -220,6 +235,12 @@ class AssetAccountUpdate(BaseModel):
     toss_client_secret: str | None = Field(
         default=None, max_length=MAX_CREDENTIAL_LENGTH
     )  # 토스 Client Secret (평문, 저장 시 암호화)
+    meritz_app_key: str | None = Field(
+        default=None, max_length=MAX_CREDENTIAL_LENGTH
+    )  # 메리츠 App Key (평문, 저장 시 암호화)
+    meritz_app_secret: str | None = Field(
+        default=None, max_length=MAX_CREDENTIAL_LENGTH
+    )  # 메리츠 App Secret (평문, 저장 시 암호화)
     manual_amount: PositiveAmount | None = None
     deposit_krw: NonNegativeAmount | None = None
     deposit_usd: NonNegativeAmount | None = None
@@ -244,6 +265,7 @@ class AssetAccountResponse(BaseModel):
     kis_account_no: str | None = Field(default=None, max_length=20)
     kiwoom_account_no: str | None = Field(default=None, max_length=20)
     toss_account_no: str | None = Field(default=None, max_length=20)
+    meritz_account_no: str | None = Field(default=None, max_length=20)
     is_mock_mode: bool
     manual_amount: float | None
     manual_currency: str
@@ -260,6 +282,7 @@ class AssetAccountResponse(BaseModel):
     has_own_kis_credentials: bool = False  # KIS 계좌별 API 키 보유 여부
     has_own_kiwoom_credentials: bool = False  # 키움 계좌별 API 키 보유 여부
     has_own_toss_credentials: bool = False  # 토스 계좌별 API 키 보유 여부
+    has_own_meritz_credentials: bool = False  # 메리츠 계좌별 API 키 보유 여부
     target_portfolio_id: UUID | None = None
     tax_type: AccountTaxType = AccountTaxType.GENERAL
     investment_horizon: InvestmentHorizon | None = None
@@ -302,6 +325,11 @@ class KiwoomCredentialVerifyRequest(BaseModel):
 class TossCredentialVerifyRequest(BaseModel):
     toss_client_id: str
     toss_client_secret: str
+
+
+class MeritzCredentialVerifyRequest(BaseModel):
+    meritz_app_key: str
+    meritz_app_secret: str
 
 
 class BatchSetTargetPortfolioRequest(BaseModel):

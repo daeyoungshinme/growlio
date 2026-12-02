@@ -11,12 +11,14 @@ const BROKER_LABELS: Record<CredentialBroker, string> = {
   kis: "KIS",
   kiwoom: "키움",
   toss: "토스",
+  meritz: "메리츠",
 };
 
 const CONSEQUENCE: Record<CredentialBroker, string> = {
   kis: "설정에 등록한 공통 KIS 키가 있으면 그 키로 계속 동기화되고, 없으면 자동 동기화·자동 매매가 중단됩니다.",
   kiwoom: "새 키를 입력하기 전까지 이 계좌의 자동 동기화·자동 매매가 중단됩니다.",
   toss: "새 키를 입력하기 전까지 이 계좌의 자동 동기화가 중단됩니다.",
+  meritz: "새 키를 입력하기 전까지 이 계좌의 자동 동기화가 중단됩니다.",
 };
 
 interface Props {
