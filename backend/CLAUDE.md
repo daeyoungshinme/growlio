@@ -54,7 +54,7 @@ cd backend && uv run mypy app/
 - `APP_ENV=development`여야 `/docs`가 열린다.
 - `DATABASE_URL` — Supabase면 **Transaction Pooler(6543)** 권장. Session Pooler(5432)는 프로젝트 전체 동시 연결 15개를 공유해 좀비 `uvicorn --reload` 하나로도 `EMAXCONNSESSION`
 - `MIGRATION_DATABASE_URL` — Supabase 마이그레이션용 (로컬 Docker는 `DATABASE_URL`과 동일)
-- `KIS_CRED_ENCRYPTION_KEY` — 64자 hex. KIS/키움/토스 자격증명 AES-256 키
+- `KIS_CRED_ENCRYPTION_KEY` — 64자 hex. KIS/키움/토스/메리츠 자격증명 AES-256 키
 - 이메일은 Resend HTTP API(클라우드 SMTP 포트 차단 회피). `FIREBASE_CREDENTIALS_JSON`은 한 줄 JSON
 
 ---
@@ -63,7 +63,7 @@ cd backend && uv run mypy app/
 
 ### 데이터 모델 (핵심만 — 전체는 `app/models/`)
 
-- `AssetAccount` — 계좌 마스터. `asset_type`(`app/enums.py` `AssetType`) × `data_source`(MANUAL/KIS_API/KIWOOM_API/TOSS_API) 조합으로 동작 결정. 토스 자격증명은 AES-256, 모의투자 없음. ISA 필드(`isa_open_date`/`isa_type`/`isa_manual_cumulative_pnl_krw`). `tax_type`·`investment_horizon`은 `Portfolio`에도 같은 컬럼 — 목표 역산 추천이 (기간, 세제유형) 매칭에 사용
+- `AssetAccount` — 계좌 마스터. `asset_type`(`app/enums.py` `AssetType`) × `data_source`(MANUAL/KIS_API/KIWOOM_API/TOSS_API/MERITZ_API) 조합으로 동작 결정. 토스·메리츠 자격증명은 AES-256, 모의투자 없음(메리츠 계좌번호는 표시용 — 앱키에 계좌가 묶임). ISA 필드(`isa_open_date`/`isa_type`/`isa_manual_cumulative_pnl_krw`). `tax_type`·`investment_horizon`은 `Portfolio`에도 같은 컬럼 — 목표 역산 추천이 (기간, 세제유형) 매칭에 사용
 - `AssetSnapshot` — 일별 계좌 스냅샷. `(account_id, snapshot_date)` unique
 - `Position` — 보유 포지션. `snapshot_id IS NULL` = 현재 포지션, NOT NULL = 스냅샷 시점
 - `Transaction` — DEPOSIT/WITHDRAWAL/DIVIDEND/INTEREST. INTEREST는 금융소득 종합과세 판정 전용 — **입출금 흐름 집계는 DEPOSIT/WITHDRAWAL을 명시 필터**하는 관례 유지
@@ -155,7 +155,7 @@ _alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토�
 - `drift_rule.py` — 이탈 판정 단일 규칙(절대 %p **또는** 상대 `relative_threshold_pct`). 프론트 `utils/portfolio.isDriftingItem`과 **같아야 함**. `shrink_to_band`(알림 `trade_to_band`)는 **그룹 펼침·시세 갱신 전에** — 수량이 `target_value_krw`에서 파생된다. 상대 기준은 `alert_relative_threshold`로 읽는다(MagicMock 속성이 `float()`로 1.0이 되는 것 방지)
 - `timing_verdict.py` — 진단 행 시점 판정(순수). 보류(HOLD)는 호출부가 `is_market_signal_blocking_auto_mode` 결과를 넘긴다 — 자동 실행과 같은 판정이어야 화면과 동작이 어긋나지 않는다
 - `strategy_service.py` · `alert_scope.py`(계좌 범위 + 알림용 overview·분석 `load_alert_overview`·`analyze_alert_overview`) · `alert_test.py` · `diagnosis_service.py`(설명 전용, alert 아님) · `overview_enrichment.py` · `_alert_queries.py`
-- `broker_balance_service.py` — 3사 실시간 잔고(+달러 예수금 `deposit_usd` — 원화주문 여부는 응답에 없고 화면이 계좌 목록 값을 쓴다). **주문 실행은 KIS/키움만**(토스 주문 API 미구현)
+- `broker_balance_service.py` — 4사 실시간 잔고(+달러 예수금 `deposit_usd` — 원화주문 여부는 응답에 없고 화면이 계좌 목록 값을 쓴다). **주문 실행은 KIS/키움만**(토스 주문 API 미구현, 메리츠는 plans/166 배치 B)
 
 **목표 역산 추천 (`goal/`)**
 - `goal_recommendation_service.py` — 전체 자산 기준 진입점(필요수익률 역산 → MVO, 자동 반영 없음). 1h 캐시 + stale(1d) SWR(`refresh_recommendation_in_background` 공용). **캐시 키는 사용자별 세대 포함 — 무효화는 `invalidate_goal_recommendation_caches`(세대 교체)로만, 세대는 설정을 읽기 *전에* `get_goal_recommendation_generation`으로 잡는다**(계산 중 저장이 옛 결과로 덮이는 경합). sync는 `positions_changed=True`일 때만 무효화
@@ -236,10 +236,13 @@ kis/            **해외 거래소 코드 체계가 둘**: 주문/잔고 NASD/NY
                 NYSE Arca ETF(SPY·VOO 등)를 AMEX로 분류 → `exchange_master.resolve_kis_overseas_market()`로 주문·시세 직전 보정(키움은 무보정)
 kiwoom/         rate limit 4/s, return_code=5 = rate limit
 toss/           **IP 관리에 서버 IP 등록 필수**(미등록 403 edge-blocked). 샌드박스 없음, rate 1/s
+meritz/         **오류가 전부 HTTP 500 + 본문 `rsp_cd`**(입력 오류·rate limit `EGW00200`·토큰 만료까지) — `broker_request(raise_error_body=)`로 본문 코드 판정.
+                성공 코드는 API마다 다름(0000/5766/0001) — 200이면 성공. `mac_address` 헤더 필수(값 검증 없음, 고정 더미). 샌드박스 없음.
+                통합 보유종목은 해외 행(J)이 섞여 버리고 해외는 전용 API. AMEX(0066)에 Arca ETF가 섞여 `"US"`로 두고 Yahoo 보강
 providers/
   http_client.py broker_request(retry_on_request_error=False)는 주문·취소 접수 전용 — 응답 유실 시 중복 주문 방지(5xx도 재시도 안 함).
                 잔고 연속조회 **상한 도달·연속키 반복 시 부분 목록 대신 raise**(부분 결과는 나머지 보유를 "매도됨"으로 만듦)
-  base.py · kis_/kiwoom_/toss_/manual_provider.py · _token_cache · _retry · _overseas_cache · _error_mapping
+  base.py · kis_/kiwoom_/toss_/meritz_/manual_provider.py · _token_cache · _retry · _overseas_cache · _error_mapping
   _overseas_name_enrichment.py  시장 미확정 시 NASDAQ 폴백 — 키움 주문 오라우팅 위험이라 1h만 캐시
 utils/
   cache_keys.py · cache_invalidation.py  SCAN 패턴이 cache_keys 빌더 포맷과 맞아야 함(드리프트 테스트가 검사)
@@ -254,7 +257,7 @@ utils/
 limiter.py      키는 rate_limit_key(JWT sub / X-Forwarded-For 첫 hop — Vercel 프록시라 client.host는 공용).
                 **인증 없이 상태를 바꾸거나 토큰을 받는 라우트는 ip_rate_limit_key + peer_rate_limit_key 두 데코레이터를 겹친다**(테스트가 검사)
 enums.py        도메인 StrEnum — 매직 스트링 대신
-constants.py    시장·자산유형 집합, ORDER_EXECUTABLE_ASSET_TYPES(토스 제외), is_non_tradable(). **새 브로커는 여기에만 추가**(서비스별 로컬 집합 금지)
+constants.py    시장·자산유형 집합, ORDER_EXECUTABLE_ASSET_TYPES(토스·메리츠 제외), is_non_tradable(). **새 브로커는 여기에만 추가**(서비스별 로컬 집합 금지)
 exceptions.py   AppError 계열(전역 핸들러가 변환) + SyncError 계열
 scheduler.py    init_scheduler()의 jobs 스펙 리스트
 ```
@@ -312,7 +315,7 @@ scheduler.py    init_scheduler()의 jobs 스펙 리스트
 
 ## Absolute Rules
 
-**자격증명**: KIS/키움 App Key·Secret, 토스 Client ID·Secret은 `credential_service.encrypt()` 후 저장, 읽을 때 `decrypt()`. 평문 저장·로그 출력 금지.
+**자격증명**: KIS/키움/메리츠 App Key·Secret, 토스 Client ID·Secret은 `credential_service.encrypt()` 후 저장, 읽을 때 `decrypt()`. 평문 저장·로그 출력 금지.
 
 **금액**: `Numeric(18, 2)` / `Mapped[float | None]`. 전부 KRW 저장(루트 Key Constraints).
 

@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     toss_semaphore_limit: int = 5
     toss_default_retries: int = 3
     toss_rate_per_second: float = 1.0  # 토스 ACCOUNT group 1req/s 제한에 맞춤(가장 엄격한 그룹 기준)
+    meritz_semaphore_limit: int = 3
+    meritz_default_retries: int = 3
+    # 메리츠는 제한 수치를 공개하지 않는다 — 실측(plans/166 배치 0) 4/s 무오류, 간격 없는 연속 호출은 EGW00200
+    meritz_rate_per_second: float = 3.0
+    # 메리츠 필수 헤더 mac_address — 서버엔 의미 있는 MAC이 없고 값 검증도 하지 않는다(실측). 고정 더미값
+    meritz_mac_address: str = "0A1B2C3D4E5F"
 
     # Circuit breaker 공통 임계값
     cb_default_fail_max: int = 5  # 실패 횟수 임계값 (기본)

@@ -128,7 +128,7 @@ class TestRunIntradayAssetSync:
         18:00 전까지 토스 포지션이 오래된 값으로 남는다."""
         from app.constants import BROKER_API_DATA_SOURCES
 
-        assert {"KIS_API", "KIWOOM_API", "TOSS_API"} == BROKER_API_DATA_SOURCES
+        assert {"KIS_API", "KIWOOM_API", "TOSS_API", "MERITZ_API"} == BROKER_API_DATA_SOURCES
 
 
 class TestSyncAccountsLock:

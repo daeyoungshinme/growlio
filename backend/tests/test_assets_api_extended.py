@@ -49,6 +49,9 @@ def _make_account(user_id, account_id=None):
         toss_account_no=None,
         toss_client_id=None,
         toss_client_secret=None,
+        meritz_account_no=None,
+        meritz_app_key=None,
+        meritz_app_secret=None,
         deposit_krw=None,
         deposit_usd=None,
         goal_portfolio_id=None,
@@ -652,6 +655,56 @@ class TestVerifyKiwoomCredentials:
     def test_timeout(self, override_settings):
         resp, _ = self._post(httpx.ConnectTimeout("timeout"))
         assert resp.status_code == 504
+
+
+class TestVerifyMeritzCredentials:
+    _URL = "/api/v1/assets/verify-meritz-credentials"
+    _BODY = {"meritz_app_key": "k", "meritz_app_secret": "s"}
+    _SERVICE = "app.api.v1.assets._verify_meritz_credentials_service"
+
+    def _post(self, side_effect=None):
+        user = make_user()
+        app = setup_app(user, make_mock_db())
+        with (
+            patch(self._SERVICE, new=AsyncMock(side_effect=side_effect)) as svc,
+            TestClient(app, raise_server_exceptions=False) as client,
+        ):
+            resp = client.post(self._URL, json=self._BODY)
+        return resp, svc
+
+    def test_valid(self, override_settings):
+        resp, svc = self._post()
+        assert resp.status_code == 200
+        svc.assert_awaited_once_with("k", "s")
+
+    def test_invalid_key_body_code_is_400_not_502(self, override_settings):
+        # 메리츠는 잘못된 키도 HTTP 500 — 본문 코드(MeritzApiError)로 400을 돌려줘야 "서버 오류"로 오인하지 않는다
+        from app.meritz.client import MeritzApiError
+
+        resp, _ = self._post(MeritzApiError("EGW00103", "유효하지 않은 client_id", status_code=500))
+        assert resp.status_code == 400
+        assert "메리츠 자격증명이 잘못되었습니다" in resp.json()["detail"]
+
+    def test_timeout(self, override_settings):
+        resp, _ = self._post(httpx.ConnectTimeout("timeout"))
+        assert resp.status_code == 504
+
+
+class TestDeleteMeritzCredentials:
+    def test_delete_meritz_credentials_success(self, override_settings):
+        user = make_user()
+        account = _make_account(user.id)
+        account.meritz_app_key = "encrypted_key"
+        account.meritz_app_secret = "encrypted_secret"
+        db = make_mock_db()
+        db.scalar = AsyncMock(return_value=account)
+        app = setup_app(user, db)
+        with TestClient(app, raise_server_exceptions=False) as client:
+            resp = client.delete(f"/api/v1/assets/{account.id}/meritz-credentials")
+        assert resp.status_code == 204
+        assert account.meritz_app_key is None
+        assert account.meritz_app_secret is None
+        assert "meritz_tokens" in str(db.execute.await_args.args[0])
 
 
 class TestUpdateIsaPnlOverride:

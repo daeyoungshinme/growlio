@@ -1,4 +1,4 @@
-"""계좌 KIS/키움/토스 자격증명 검증·삭제 — assets.py 라우터에서 분리된 서비스 레이어.
+"""계좌 KIS/키움/토스/메리츠 자격증명 검증·삭제 — assets.py 라우터에서 분리된 서비스 레이어.
 
 credential_service.py(AES-256 암복호화 순수 유틸)와 책임 레벨이 다르다 — 이 모듈은
 계좌 상태 변경(토큰 삭제·캐시 무효화)과 브로커 API 호출(검증)을 포함하는 유스케이스를 담당한다.
@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import AsyncSessionLocal
 from app.kis.auth import ACCOUNT_TOKEN_CACHE_KEY as KIS_ACCOUNT_TOKEN_CACHE_KEY
 from app.kiwoom.constants import KIWOOM_TOKEN_CACHE_KEY
+from app.meritz.constants import MERITZ_TOKEN_CACHE_KEY
 from app.models.asset import AssetAccount
-from app.models.token import KisToken, KiwoomToken, TossToken
+from app.models.token import KisToken, KiwoomToken, MeritzToken, TossToken
 from app.toss.constants import TOSS_ACCTSEQ_CACHE_KEY, TOSS_TOKEN_CACHE_KEY
 
 
@@ -63,6 +64,13 @@ async def verify_toss_credentials(toss_client_id: str, toss_client_secret: str) 
     await verify_credentials(toss_client_id, toss_client_secret)
 
 
+async def verify_meritz_credentials(meritz_app_key: str, meritz_app_secret: str) -> None:
+    """메리츠 자격증명 유효성을 확인한다 (계좌 생성/토큰 저장 없이). 실패 시 예외를 그대로 전파한다."""
+    from app.meritz.auth import verify_credentials
+
+    await verify_credentials(meritz_app_key, meritz_app_secret)
+
+
 @dataclass(frozen=True)
 class BrokerCredentialSpec:
     """브로커별 계좌 자격증명 스펙 — assets 라우터의 생성/수정/응답/삭제가 이 테이블만 보고 동작한다.
@@ -78,7 +86,7 @@ class BrokerCredentialSpec:
     required_account_no_attr: str | None
     forced_asset_type: str | None  # 생성 시 강제 asset_type (KIS는 요청값 유지)
     missing_detail: str  # 생성 시 필수값 누락 400 메시지
-    token_model: type[KisToken] | type[KiwoomToken] | type[TossToken]
+    token_model: type[KisToken] | type[KiwoomToken] | type[TossToken] | type[MeritzToken]
     token_cache_key: str  # "{account_id}" 템플릿
     # 키로 발급·조회해 캐시한 다른 값(토스 accountSeq 등) — 키가 바뀌면 토큰과 함께 지운다
     derived_cache_keys: tuple[str, ...] = ()
@@ -124,6 +132,18 @@ BROKER_CREDENTIAL_SPECS: dict[str, BrokerCredentialSpec] = {
             token_model=TossToken,
             token_cache_key=TOSS_TOKEN_CACHE_KEY,
             derived_cache_keys=(TOSS_ACCTSEQ_CACHE_KEY,),
+        ),
+        BrokerCredentialSpec(
+            data_source="MERITZ_API",
+            key_attr="meritz_app_key",
+            secret_attr="meritz_app_secret",  # nosec B106 — 속성명 문자열, 비밀번호 아님
+            has_own_attr="has_own_meritz_credentials",
+            # 앱키에 계좌가 묶여 API에 계좌번호를 보내지 않는다 — 계좌번호는 표시용 선택 입력
+            required_account_no_attr=None,
+            forced_asset_type="STOCK_MERITZ",
+            missing_detail="메리츠 API 자격증명(App Key, App Secret)을 모두 입력하세요.",
+            token_model=MeritzToken,
+            token_cache_key=MERITZ_TOKEN_CACHE_KEY,
         ),
     )
 }

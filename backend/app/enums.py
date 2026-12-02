@@ -9,6 +9,7 @@ class AssetType(StrEnum):
     STOCK_KIS = "STOCK_KIS"
     STOCK_KIWOOM = "STOCK_KIWOOM"
     STOCK_TOSS = "STOCK_TOSS"
+    STOCK_MERITZ = "STOCK_MERITZ"
     STOCK_OTHER = "STOCK_OTHER"
     CASH_OTHER = "CASH_OTHER"
     CASH_STOCK = "CASH_STOCK"
@@ -21,6 +22,7 @@ class DataSource(StrEnum):
     KIS_API = "KIS_API"
     KIWOOM_API = "KIWOOM_API"
     TOSS_API = "TOSS_API"
+    MERITZ_API = "MERITZ_API"
 
 
 class TransactionType(StrEnum):

@@ -32,6 +32,7 @@ ASSET_TYPE_LABELS: dict[str, str] = {
     AssetType.STOCK_KIS: "주식(KIS)",
     AssetType.STOCK_KIWOOM: "주식(키움)",
     AssetType.STOCK_TOSS: "주식(토스)",
+    AssetType.STOCK_MERITZ: "주식(메리츠)",
     AssetType.STOCK_OTHER: "주식(타증권)",
     AssetType.CASH_OTHER: "예수금(기타)",
     AssetType.CASH_STOCK: "예수금(증권계좌)",

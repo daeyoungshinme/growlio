@@ -76,7 +76,8 @@ export default function StockAccountCard({
 }: Props) {
   const [showMoreStats, setShowMoreStats] = useState(false);
   const typeLabel = STOCK_TYPE_LABELS[account.asset_type] ?? account.asset_type;
-  const accountNo = account.kis_account_no ?? account.kiwoom_account_no ?? null;
+  const accountNo =
+    account.kis_account_no ?? account.kiwoom_account_no ?? account.meritz_account_no ?? null;
   const syncError = account.last_sync_error;
   const lastSyncedAt = account.last_synced_at;
   const hasStats =
@@ -158,6 +159,11 @@ export default function StockAccountCard({
             {account.has_own_toss_credentials && (
               <span className="px-1.5 py-px border border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 text-xs rounded-full shrink-0">
                 토스 API 키
+              </span>
+            )}
+            {account.has_own_meritz_credentials && (
+              <span className="px-1.5 py-px border border-rose-300 dark:border-rose-700 text-rose-600 dark:text-rose-400 text-xs rounded-full shrink-0">
+                메리츠 API 키
               </span>
             )}
           </div>

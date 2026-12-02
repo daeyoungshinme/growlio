@@ -27,6 +27,7 @@ from app.schemas.asset import (
     IsaPnlOverrideUpdate,
     KisCredentialVerifyRequest,
     KiwoomCredentialVerifyRequest,
+    MeritzCredentialVerifyRequest,
     TossCredentialVerifyRequest,
 )
 from app.services.accounts._account_queries import portfolio_accounts_stmt
@@ -43,6 +44,9 @@ from app.services.accounts.asset_credential_service import (
 )
 from app.services.accounts.asset_credential_service import (
     verify_kiwoom_credentials as _verify_kiwoom_credentials_service,
+)
+from app.services.accounts.asset_credential_service import (
+    verify_meritz_credentials as _verify_meritz_credentials_service,
 )
 from app.services.accounts.asset_credential_service import (
     verify_toss_credentials as _verify_toss_credentials_service,
@@ -107,6 +111,7 @@ async def list_accounts(
 _KIS_INVALID_CREDENTIALS = "KIS 자격증명이 잘못되었습니다. App Key/Secret 및 모드를 확인하세요."
 _KIWOOM_INVALID_CREDENTIALS = "키움 자격증명이 잘못되었습니다. App Key/Secret 및 모의/실계좌 모드를 확인하세요."
 _TOSS_INVALID_CREDENTIALS = "토스 자격증명이 잘못되었습니다. Client ID/Secret을 확인하세요."
+_MERITZ_INVALID_CREDENTIALS = "메리츠 자격증명이 잘못되었습니다. App Key/Secret을 확인하세요."
 
 
 def _verify_http_error(e: httpx.HTTPError, label: str, invalid_detail: str) -> HTTPException:
@@ -192,6 +197,29 @@ async def verify_toss_credentials(
     except (httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException) as e:
         raise _verify_http_error(e, "토스", _TOSS_INVALID_CREDENTIALS) from e
     return {"valid": True, "message": "토스 자격증명이 확인되었습니다."}
+
+
+@router.post("/verify-meritz-credentials")
+@limiter.limit("10/minute")
+async def verify_meritz_credentials(
+    request: Request,
+    req: MeritzCredentialVerifyRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """메리츠 자격증명 유효성 확인 (계좌 생성 없이)."""
+    from app.meritz.client import MeritzApiError
+
+    try:
+        await _verify_meritz_credentials_service(req.meritz_app_key, req.meritz_app_secret)
+    except MeritzApiError as e:
+        # 메리츠는 잘못된 키도 HTTP 500 + rsp_cd로 응답한다 — 상태 코드가 아니라 본문 코드로 판정
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"메리츠 자격증명이 잘못되었습니다: {e.message}",
+        ) from e
+    except (httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException) as e:
+        raise _verify_http_error(e, "메리츠", _MERITZ_INVALID_CREDENTIALS) from e
+    return {"valid": True, "message": "메리츠 자격증명이 확인되었습니다."}
 
 
 @router.post("", response_model=AssetAccountResponse, status_code=status.HTTP_201_CREATED)
@@ -356,6 +384,7 @@ for _slug, _data_source, _label in (
     ("kis", "KIS_API", "KIS API"),
     ("kiwoom", "KIWOOM_API", "키움 API"),
     ("toss", "TOSS_API", "토스 Open API"),
+    ("meritz", "MERITZ_API", "메리츠 Open API"),
 ):
     router.add_api_route(
         f"/{{account_id}}/{_slug}-credentials",

@@ -24,6 +24,24 @@ function TossApiNotice() {
   );
 }
 
+function MeritzApiNotice() {
+  return (
+    <div className="flex gap-2 rounded-lg bg-blue-50 dark:bg-blue-950/40 p-2.5 text-xs text-blue-700 dark:text-blue-300">
+      <Info size={14} className="mt-0.5 shrink-0" />
+      <div className="space-y-1">
+        <p>
+          메리츠증권 Open API 포털(<span className="font-mono">openapi.imeritz.com</span>)이나
+          MTS에서 Open API를 신청하고 App Key·Secret을 발급하세요. App Secret은 발급 화면에서만
+          확인할 수 있습니다.
+        </p>
+        <p>
+          앱키 하나가 신청한 계좌 하나에 연결됩니다. 모의투자는 없고, 지금은 잔고 조회만 됩니다.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 const LABEL_CLASS = "text-sm font-medium text-gray-700 dark:text-gray-300";
 
 interface Props {
@@ -64,7 +82,7 @@ export default function BrokerCredentialFields({
       {!isEdit && (
         <div>
           <label htmlFor={accountNoId} className={LABEL_CLASS}>
-            {accountNo.label} *
+            {accountNo.label} {accountNo.optional ? "(선택)" : "*"}
           </label>
           <input
             id={accountNoId}
@@ -124,6 +142,7 @@ export default function BrokerCredentialFields({
         onVerify={onVerify}
       />
       {source === "TOSS_API" && <TossApiNotice />}
+      {source === "MERITZ_API" && <MeritzApiNotice />}
     </>
   );
 }
