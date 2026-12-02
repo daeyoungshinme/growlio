@@ -158,3 +158,38 @@ class TestMeritzProviderSync:
                 mock_cache,
                 domestic=AsyncMock(side_effect=MeritzApiError("5018", "입력값 오류")),
             )
+
+
+class TestMeritzAccountCreateSchema:
+    """메리츠 API는 계좌번호를 쓰지 않지만 계좌 구분용으로 키움처럼 필수로 받는다(2026-12-02 사용자 결정)."""
+
+    _BASE = {"name": "메리츠", "asset_type": "STOCK_MERITZ", "data_source": "MERITZ_API"}
+
+    def test_requires_account_no(self):
+        from pydantic import ValidationError
+
+        from app.schemas.asset import AssetAccountCreate
+
+        with pytest.raises(ValidationError, match="메리츠 계좌번호"):
+            AssetAccountCreate(**self._BASE, meritz_account_no="  ", meritz_app_key="k", meritz_app_secret="s")
+
+    def test_requires_key_and_secret(self):
+        from pydantic import ValidationError
+
+        from app.schemas.asset import AssetAccountCreate
+
+        with pytest.raises(ValidationError, match="App Key"):
+            AssetAccountCreate(**self._BASE, meritz_account_no="12345678-01", meritz_app_key="k")
+
+    def test_valid(self):
+        from app.schemas.asset import AssetAccountCreate
+
+        acc = AssetAccountCreate(
+            **self._BASE, meritz_account_no="12345678-01", meritz_app_key="k", meritz_app_secret="s"
+        )
+        assert acc.meritz_account_no == "12345678-01"
+
+    def test_create_route_spec_requires_account_no(self):
+        from app.services.accounts.asset_credential_service import BROKER_CREDENTIAL_SPECS
+
+        assert BROKER_CREDENTIAL_SPECS["MERITZ_API"].required_account_no_attr == "meritz_account_no"

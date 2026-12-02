@@ -78,7 +78,7 @@ class AssetAccount(Base):
     toss_client_secret: Mapped[str | None] = mapped_column(String(512))
 
     # 메리츠증권 계좌 (STOCK_MERITZ) — data_source=MERITZ_API. 앱키 하나가 계좌 하나에 묶여 API에 계좌번호를
-    # 보내지 않는다 — 계좌번호는 표시용 선택 입력. 자격증명은 AES-256, 모의투자 없음
+    # 보내지 않는다 — 계좌번호는 등록 시 필수지만 표시·구분용. 자격증명은 AES-256, 모의투자 없음
     meritz_account_no: Mapped[str | None] = mapped_column(String(20))
     meritz_app_key: Mapped[str | None] = mapped_column(String(512))
     meritz_app_secret: Mapped[str | None] = mapped_column(String(512))

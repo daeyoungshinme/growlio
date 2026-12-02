@@ -16,8 +16,7 @@ type AccountNoKey =
 interface BrokerCredentialConfig {
   /** input id 접두사 — `stock-${idPrefix}-account-no` 등 */
   idPrefix: string;
-  /** optional — API가 계좌번호를 쓰지 않아 표시용으로만 받는 브로커(메리츠: 앱키에 계좌가 묶임) */
-  accountNo: { field: AccountNoKey; label: string; placeholder: string; optional?: boolean };
+  accountNo: { field: AccountNoKey; label: string; placeholder: string };
   key: { field: CredentialKey; idSuffix: string; label: string; placeholder: string };
   secret: { field: CredentialKey; idSuffix: string; label: string; placeholder: string };
   /** 수정 모드: 비워두면 기존 자격증명을 유지한다는 안내 + 입력 placeholder */
@@ -96,8 +95,7 @@ export const BROKER_CREDENTIAL_CONFIG: Record<BrokerDataSource, BrokerCredential
     accountNo: {
       field: "meritz_account_no",
       label: "메리츠증권 계좌번호",
-      placeholder: "표시용 (비워도 됩니다)",
-      optional: true,
+      placeholder: "12345678-01",
     },
     key: {
       field: "meritz_app_key",

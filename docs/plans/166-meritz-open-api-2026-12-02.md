@@ -10,7 +10,7 @@ Growlio는 KIS·키움(조회+주문), 토스(조회 전용)를 지원한다. �
 
 **사용자 결정(2026-12-02)**
 - 단계 분리: 배치 A(조회 전용) PR → 배치 B(주문 실행) PR. 계획서는 이것 하나.
-- 계좌번호는 선택 입력·표시용. API가 앱키에 계좌를 묶어 계좌번호 파라미터가 없다.
+- 계좌번호는 키움처럼 등록 시 필수(2026-12-02 변경 — 처음엔 선택 입력). API가 앱키에 계좌를 묶어 계좌번호 파라미터가 없으므로 표시·구분용으로만 쓴다.
 
 ## 메리츠 API 사실 (명세 기준, [미확인]은 배치 0에서 실측)
 
@@ -74,7 +74,7 @@ Growlio는 KIS·키움(조회+주문), 토스(조회 전용)를 지원한다. �
 - 통합 보유종목(`/accounts/v1/me/holdings`)의 해외 행: `iscd="QQQ.OQ"`, `pros_trgt_cls_code="J"`, 단가는 USD·금액은 KRW → **버리고** 해외 전용 API 사용(중복 확인).
 - 해외 보유(`/overseas/holdings`): `ovrs_stck_symb_iscd`, `ovrs_exch_vndr_idno`, `crcd`, `rmnd_dqty`(소수 문자열), `avrg_unpr`, `psnt_prc`, `frcr_vltn_amt`. **VOO·SCHD(NYSE Arca)를 AMEX(0066)로 준다** → AMEX는 `"US"` 센티널로 Yahoo 보강(다른 계좌는 NYSE로 저장돼 매칭 키가 갈림).
 - 예수금: `tfam=0`인데 `d2_aft_tfam`이 실제 → `deposit_krw=d2_aft_tfam`(D+2 규칙), `orderable_krw=oder_able_cash_amt`.
-- 달러: `/overseas/currencies` USD `frcr_amt=1,339` vs `estm_frcr_amt=20,975`. 자산평가 `aset_vltn_amt` = 원화 예수금 + 해외 평가 + `frcr_tfam`(=20,975×환율)로 맞는 쪽이 `estm_frcr_amt` → `deposit_usd=estm_frcr_amt`(없으면 `frcr_amt`). **메리츠 앱의 달러 표시와 대조 필요.**
+- 달러: `/overseas/currencies` USD `frcr_amt=1,339` vs `estm_frcr_amt=20,975`. 자산평가 `aset_vltn_amt` = 원화 예수금 + 해외 평가 + `frcr_tfam`(=20,975×환율)로 맞는 쪽이 `estm_frcr_amt` → `deposit_usd=estm_frcr_amt`(없으면 `frcr_amt`). 메리츠 앱의 달러 예수금도 $20,975로 사용자 확인(2026-12-02).
 - 해외 현재가 `/market/v1/overseas/prices`는 파라미터 미확인(`IGW50025`/`IGW50004`) — 시세는 기존 `fetch_prices_batch`를 쓰므로 배치 A 범위 밖.
 
 ## 배치 A — 조회 전용 연동 (PR 1)
@@ -106,7 +106,7 @@ Growlio는 KIS·키움(조회+주문), 토스(조회 전용)를 지원한다. �
 - 주문 경로의 "키움 아니면 KIS" else 분기는 건드리지 않는다. 메리츠는 `ORDER_EXECUTABLE_ASSET_TYPES` 밖이라 그 경로에 들어가지 않는다.
 
 **프론트엔드**
-- `constants/brokerCredentials.ts`: `MERITZ_API`(계좌번호 선택 입력).
+- `constants/brokerCredentials.ts`: `MERITZ_API`(계좌번호·App Key·App Secret 필수 — 키움과 같은 폼).
 - `constants/index.ts`: 라벨 "주식 (메리츠)"/"메리츠", `STOCK_TYPES`·`BROKER_BALANCE_ASSET_TYPES`·`SYNCABLE_DATA_SOURCES`.
 - `components/assets/StockAccountModal.tsx`: 옵션, `sourceToAssetType`, 검증 분기, `has_own_*`.
 - 검증 훅: `createCredentialVerify` 팩토리, `useBrokerCredentialVerify.ts`.

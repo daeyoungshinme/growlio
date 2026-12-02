@@ -35,7 +35,8 @@ function MeritzApiNotice() {
           확인할 수 있습니다.
         </p>
         <p>
-          앱키 하나가 신청한 계좌 하나에 연결됩니다. 모의투자는 없고, 지금은 잔고 조회만 됩니다.
+          앱키 하나가 신청한 계좌 하나에 연결되니, 그 계좌의 번호를 입력하세요. 모의투자는 없고,
+          지금은 잔고 조회만 됩니다.
         </p>
       </div>
     </div>
@@ -82,7 +83,7 @@ export default function BrokerCredentialFields({
       {!isEdit && (
         <div>
           <label htmlFor={accountNoId} className={LABEL_CLASS}>
-            {accountNo.label} {accountNo.optional ? "(선택)" : "*"}
+            {accountNo.label} *
           </label>
           <input
             id={accountNoId}
