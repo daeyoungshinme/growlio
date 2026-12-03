@@ -82,81 +82,19 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 - `BiometricGuard` — Android 생체 인증 게이트. **UI 게이트일 뿐 보안 경계 아님**(캐시된 JWT로 API 호출은 막히지 않음).
 - `OfflineBanner` — 오프라인 안내. SW는 앱 셸(html·js·css)만 precache하고 API 응답은 캐시하지 않는다(오프라인 데이터는 쿼리 persist 캐시). `globPatterns`에서 js·css를 빼면 배포 후 옛 html이 사라진 청크를 가리켜 부팅이 멈춘다.
 
-**주요 화면 컴포넌트 — 진입 지점과 함정만**
+### 디렉터리별 문서
 
-- `dashboard/ActionItemsCard` — 홈 "지금 할 일"(`GET /dashboard/action-items`). **홈에서 리밸런싱을 다루는 유일한 카드**(REBALANCE 행 + 시장 신호 배지). 배지 상수 `utils/marketSignalBadge.ts`, 우선순위·마감 라벨 `utils/actionPriority.ts`(둘 다 공용).
-- `tax/{IsaMaturityCard,PensionContributionCard,HealthInsuranceRiskCard}` — 계획탭 › 절세의 `TaxLimitsSection`이 렌더(건보 카드는 항상). ISA 카드 앵커 `#isa-status`는 백엔드 절세 CTA 링크와 같아야 함.
-- `tax/TaxTabContainer` — 계획탭 "절세"(절세 화면 컴포넌트는 전부 `tax/`)(`?taxTab=`, `?taxAccount=`). 옛 `/assets?portfolioTab=세금` 링크는 `utils/legacyTabRedirect.ts`가 옮김.
-- `dashboard/AllocationHistoryCard` — 홈 "자산 추이" + 자산탭 투자현황(계좌를 고른 경우만, `accountId`·별도 storageKey·기본 접힘). 접힌 동안 차트 청크·이력을 받지 않는다
-- `portfolio/AllocationCard` — 자산탭 비중 분석(국내/해외·지수). 하위 뷰 `portfolio/allocation/`. 종목별 비중은 아래 보유 종목 목록(비중 열·비중순)이 담당 — "종목" 보기를 다시 만들지 말 것.
-- `assets/AccountHistoryTab` — 계좌관리 "내역"(`?history=` 현금 흐름/매수 내역).
-- `rebalancing/GoalAdjustTab` — 목표 조정(추천·전술 서브탭). 상단 포트폴리오 선택기는 **전술 모드만**, 추천은 `RecommendationCard` 적용 영역 select에서 고름 — 선택은 둘 다 URL `portfolioId` 공유. 콘텐츠 ErrorBoundary/Suspense는 **`key={mode}`로 모드마다 새 경계** — React Router v7이 URL 변경을 `startTransition`으로 감싸 공유 경계면 이전 모드 화면이 남는다.
-- `rebalancing/TacticalAllocationTab` — 전술 배분. 적용은 `POST /tactical/{id}/apply`(**주문 없음**) 후 포트폴리오 탭 실행 흐름으로. 차트 지표는 이 탭이 아니라 진단 탭. **설정 upsert는 항상 현재 `tilt_shift_pct`·`dip_shift_pct`·`use_macro`를 함께 보낸다**(생략 시 서버 기본값으로 덮임).
-- `rebalancing/RecommendationCard` — 목표 역산 추천. 콜드 계산이 수십 초라 **카드 전체를 막지 않고 결과 영역만 로딩**. `RebalancingPage`가 같은 queryKey로 미리 발화.
-- **자동화 설정 모달(`RebalancingAlertModalRouter`)의 호스트는 `PortfolioManageTab` 하나뿐** — 다른 진입점은 `portfolioId=<id>&openAlert=1`(`openAlert=dca`는 적립식 자동매수 프리셋) URL 파라미터로 요청. 모달을 직접 마운트하지 말 것.
-- `invest/ChallengeSection` — 챌린지 탭. 홈 요약 `dashboard/ChallengeProgressCard`, 네비 빨간 점 `useChallengeNudge`(챌린지 목록으로 판정 — 기준일 20일은 백엔드 `_NUDGE_DAY_OF_MONTH`와 같게).
-- `invest/GoalSettingWizard` — 목표 최초 설정 6단계 마법사(`InvestPlanPage`의 재설정 모달과 별개).
-- `invest/FxPlanCard` — 계획 › 환전 탭(`GET /invest/fx-plan`). 구간 알림은 `syncFxPlanAlerts`로 한 번에 맞춘다(서버 규칙은 백엔드 `fx_plan_service`). 알림 등록 상태 `utils/fxPlanAlerts.planAlertState`는 **범위(`portfolioId`/`fxNeedId`)를 넣어 비교** — 항목 알림은 `portfolio_id`가 null이라 범위 없이 비교하면 적립 계획 알림으로 센다. `InvestPlanPage`가 `FX_PLAN_DEFAULT_MONTHS`로 프리페치하므로 카드 기본 기간과 맞출 것. 하단 `FxExtraNeedsSection`(추가 환전)은 상태 분기 밖 — 해외 포트폴리오가 없어도 보인다. 보관 계좌가 적립 계획 보유 달러를 줄이므로 `invalidateFxExtraNeedData`가 `fxPlanBase`도 지운다.
-- `invest/DipBuyCard` — 적립 계획 탭 "낙폭 추매 안내"(주문 없음). ETF 목록은 **대안**(하나만 산다), 후보가 추천 등록 후보라 `invalidateGoalRecommendationData`도 이 카드를 지운다. 앵커 `#dip-buy`(`DIP_BUY_ANCHOR`)는 백엔드 링크·푸시와 같아야 함. `DEFAULT_DIP_BUY_TIERS`·`utils/dipBuyAllocation.shrinkAllocations`는 백엔드(`DEFAULT_TIERS`·`shrink_allocations`)와 **같은 규칙**
+그 디렉터리 파일을 Read로 열 때 자동 로드된다. **`cat`·`grep`으로만 봤거나 새 파일을 만들 땐 먼저 직접 읽는다.**
 
-**Android 홈 위젯**: `useWidget.ts` ↔ `plugins/WidgetPlugin.ts` ↔ 네이티브 `android/app/src/main/java/com/growlio/app/{GrowlioWidget,WidgetPlugin}.java` — 위젯 UI 변경 시 Java도 함께.
+- `src/components/CLAUDE.md` — 주요 화면 컴포넌트의 진입 지점·함정, Android 홈 위젯
+- `src/hooks/CLAUDE.md` — 훅 목록·함정. **새 훅을 만들기 전에 이미 있는지 확인**하고, 추가·삭제 시 갱신
 
-### hooks/ (추가/삭제 시 해당 그룹 갱신)
+그 디렉터리 밖에서도 지킬 것:
 
-_공통/입력_
-
-- `useExchangeRate` · `useForm` · `useStockSearch` · `useCurrencyInput` · `useCapsLockWarning` · `useTransactionFormState` · `useUsdAmountInput`(달러 입력, 저장은 항상 원화) · `useTradeDateUsdRate`(수기 해외 매매 환산 — 거래일 종가, 실패 시 현재 환율로 대신하고 안내)
-- `useCollapsible` — `[isOpen, toggle, setIsOpen]`(setter 참조 고정)
-- `useLatestRef` — 한 번 등록하는 네이티브 리스너에서 최신 값 읽기. `useNavigate()`는 경로마다 새 함수라 effect deps에 넣으면 이동마다 재등록됨
-- `useTimeout` — 언마운트 시 해제되는 setTimeout. 상태를 바꾸는 지연 콜백은 맨 `setTimeout` 대신 이것
-- `useTapToConfirm` — "한 번 더 누르면 실행" 2단계 확인(3초). 되돌릴 수 없는 금융 동작은 이것 대신 `ConfirmModal`
-- `useModalBehavior` — 스크롤 잠금·포커스 트랩·Escape. Escape·트랩은 **맨 위 모달만**(Android 뒤로가기가 Escape를 보내므로)
-- `useEditableSettingsForm` — 설정 편집 모달 상태 머신. `numberFieldPayload()`로 부분 갱신 payload를 만든다(빈 칸 → 키 생략, 지움 → null) — `PUT /settings/goal`이 보낸 키만 바꾸기 때문
-- `useMediaQuery`(`useIsSmUp`) — 모바일 카드/데스크톱 표 중 보이는 쪽만 렌더
-- `useInView` — 화면 근처에 처음 들어왔는지(콜백 ref). 아래쪽 무거운 차트를 스크롤해 닿을 때만 마운트
-
-_자산관리/대시보드_
-
-- `useAssetManagementData` · `useAssetModals` · `useDashboardData` · `useAccountMutations` · `useAccountPositions` · `useStockAccountStats` · `usePositionsEditor` · `usePortfolioItemsEditor`
-- `useAccountSortMode` — 계좌관리 목록 정렬(기본/금액순/이름순, localStorage). 정렬·은행 잔액은 `utils/accountSort.ts`(`bankBalanceKrw` — 은행 카드·합계·정렬이 같은 함수, 환율 없으면 달러 빼고 `usdPending`)
-- `createCredentialVerify` — 자격증명 확인 상태 머신 팩토리. `useKisCredentialVerify`/`useKiwoomCredentialVerify`/`useTossCredentialVerify`/`useMeritzCredentialVerify`는 얇은 래퍼, `useBrokerCredentialVerify`가 브로커별로 묶음(필드 정의 `constants/brokerCredentials.ts`)
-
-_세금·배당_
-
-- `useTaxSimulation` · `useDividendData` · `useDividendPlanSettings`
-
-_리밸런싱/추천_
-
-- `useSelectedPortfolio` — "지금 보는 포트폴리오"(URL → 기준 → 첫 번째). `{ preferTactical: true }`면 전술 켠 포트폴리오 우선. 기본값은 URL에 쓰지 않고 파생만
-- `useRebalancingUrlState` — rtab·gmode·portfolioId. 탭은 state로 복사하지 않고 URL에서 파생
-- `useRebalancingExecution` — **공개 진입점(barrel)**. 구현은 `rebalancingExecution/` 패키지지만 직접 import 금지
-- `useAnalysisState` — 분석(기본은 동기화 기준 예수금, 결과 5분 재사용). 실시간 예수금은 "실시간 잔고로 다시 분석"(`live: true`)에서만
-- `useRebalancingBalances` · `useRebalancingPrices` · `useAllocationHistory` · `useOptimizationSuggestions` · `useBacktestDateRange` · `useGoalSettings`
-- `useAlertCrud` · `useRebalancingAlertForm`(`useRebalancingAlertQueries`·`useRebalancingAlertFormState`)
-- `useSyncAccounts` — 여러 계좌 동기화(동시 3개) + 무효화(`run`이 전부 성공 여부, `runWithResult`가 실패 수 반환)
-- `useDcaTacticalLink` — 적립식 자동매수의 전술 연동 여부 `{dcaAuto, linked}`. 계좌별 알림이 여럿일 수 있어 `mergeAlertsByPortfolio` 대신 행 단위 판정. `linked`는 적립식 알림이 **모두** TACTICAL일 때만 참 — 안내 문구용이지 캐시 무효화 판정에 쓰면 안 됨
-- `useAutoExecutionNotice` — 켜진 AUTO가 있으면 "다음 자동 실행부터 새 목표로 주문" 문구
-- `useAddSuggestedCandidates` · `useCandidateOverlap`(디바운스 포함)
-- `useTacticalAllocation` — `useTacticalStatus`/`useTacticalBacktest`/`useTacticalMutations`(적용은 `invalidateTacticalData(qc, { portfolioChanged: true })`)
-- `useChallenges` · `useChallengeMutations` · `useChallengeNudge`
-- `useNavBadges` — 하단 내비·사이드바 공용 빨간 점(리밸런싱·챌린지). drift-summary를 직접 부르지 않고 받아 둔 캐시로만 판정
-- `usePortfolioTabFetching`(`useMainPageFetching`) — 새로고침 인디케이터용
-
-_알림 토글_ (`["settings"]` boolean 필드 조회/PUT)
-
-- `useSettingsToggle` — 제네릭 팩토리(`{ field, defaultValue, mutationFn, invalidate? }`). 아래 토글 대부분이 이것 위에 얹힘
-- `useCompositeSignalToggle`(전용 상태 엔드포인트라 팩토리 미사용) · `useMarketSignalDigestToggle` · `useYearEndTaxReminderToggle`(기본 off) · `useGoalAchievementAlertsToggle`(on) · `useMonthlyReportAlertsToggle`(on) · `useRecommendationDriftAlertToggle`(off) · `useChallengeRemindersToggle`(off)
-- `useAutoRebalancingDailyCap` — 금액 입력이지만 같은 패턴(null=무제한)
-
-_모바일/네이티브_
-
-- `useBiometric` · `useHaptic` · `usePullToRefresh` · `useSwipeNavigation` · `useRevealFocusedInput`(키보드에 가린 입력 올림 — AppLayout에서 1회만) · `usePushNotifications` · `useRegisterRefresh` · `useWidget`
-- `useSyncAllWatcher` — "전체 갱신" 폴링. `App.tsx` `AppRoutes()`에서 **한 번만** 마운트(상태는 `stores/syncStore.ts`)
-
-_기타_
-
-- `useInsights` · `useLogout` · `useOnlineStatus`
-- `useUsageTracking` — 화면 전환 사용 횟수(plans/158 C, `AppLayout`에서 1회 마운트). 보조 도구는 **펼치거나 실행할 때** `trackUsage("tool:…")` — 열림 상태가 저장되므로 "열려 있음"을 세면 방문마다 잡힌다. 키 접두사(`USAGE_KEY_PREFIXES`)는 백엔드 `SCREEN_KEY_PATTERN`과 같게(밖의 키 하나면 묶음 전체 422). 옛 링크·모르는 탭 값은 세지 않는다(페이지가 URL을 고친 뒤 한 번). 전송 실패는 삼킨다
+- 자동화 설정 모달(`RebalancingAlertModalRouter`)은 직접 마운트하지 않는다 — `portfolioId=<id>&openAlert=1` URL로 요청.
+- 리밸런싱 실행은 `hooks/useRebalancingExecution`에서만 import(`rebalancingExecution/` 직접 import 금지).
+- 언마운트 뒤 상태를 바꿀 수 있는 지연 콜백은 `setTimeout` 대신 `useTimeout`.
+- `useSyncAllWatcher`·`useUsageTracking`·`useRevealFocusedInput`은 앱에서 한 번만 마운트한다.
 
 ### constants/
 
