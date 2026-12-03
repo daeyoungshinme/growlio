@@ -133,7 +133,7 @@ line-length = 120
 extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "C90", "ASYNC", "PT", "RUF100"]
+select = ["E", "F", "I", "UP", "B", "SIM", "C90", "ASYNC", "PT", "PLE", "RUF100"]
 ignore = [
     "E712",   # SQLAlchemy boolean 비교 (Model.is_active == True) 허용
     "B008",   # FastAPI Depends() 호출 허용

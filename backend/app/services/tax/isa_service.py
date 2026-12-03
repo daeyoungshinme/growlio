@@ -41,7 +41,7 @@ _NON_EQUITY_ETF_RE = re.compile(
     r"국고채|국채|통안|CD금리|KOFR|단기채|머니마켓|채권|회사채|금융채|금리|골드|금현물|원유|달러|원자재|리츠",
     re.IGNORECASE,
 )
-_DERIVATIVE_ETF_RE = re.compile(r"레버리지|인버스|선물|2X|X2", re.IGNORECASE)
+_DERIVATIVE_ETF_RE = re.compile(r"레버리지|인버스|선물|2X|\bX2\b", re.IGNORECASE)
 _NON_EQUITY_INDEX_KEYS = frozenset({"KR_TREASURY_3Y", "KR_CD_RATE", "KR_SHORT_BOND"})
 
 
