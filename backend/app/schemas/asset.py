@@ -296,6 +296,7 @@ class AssetAccountResponse(BaseModel):
     isa_baseline_captured_at: date | None = None
     last_synced_at: datetime | None = None
     last_sync_error: str | None = None
+    sync_paused: bool = False  # 응답한 서버가 이 계좌를 동기화하지 않음(서버 설정, DB 값 아님)
 
     model_config = {"from_attributes": True}
 

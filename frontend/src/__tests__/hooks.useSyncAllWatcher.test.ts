@@ -82,6 +82,21 @@ describe("useSyncAllWatcher", () => {
     expect(useSyncStore.getState().isSyncingAll).toBe(false);
   });
 
+  it("건너뛴 키움 계좌가 있으면 완료 토스트에 알린다", async () => {
+    vi.mocked(getSyncAllStatus).mockResolvedValue({
+      status: "done",
+      total: 2,
+      done: 2,
+      failed: 0,
+      skipped: 1,
+    });
+    useSyncStore.getState().startSyncAll(2);
+    renderHook(() => useSyncAllWatcher(), { wrapper: createWrapper() });
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("키움 1개"), "success");
+    });
+  });
+
   it("일부 계좌 실패 시 실패 토스트를 표시한다", async () => {
     vi.mocked(getSyncAllStatus).mockResolvedValue({
       status: "done",

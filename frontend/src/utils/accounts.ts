@@ -29,6 +29,10 @@ export function isBankAccount(assetType: string): boolean {
   return BANK_TYPES.includes(assetType);
 }
 
+/** `sync_paused` 계좌를 동기화하려 할 때의 안내 — 운영 서버는 키움에 IP를 등록할 수 없다 */
+export const SYNC_PAUSED_MESSAGE =
+  "이 서버에서는 키움 계좌를 동기화하지 않아요. 로컬 PC에서 동기화해 주세요";
+
 /** KIS/키움/토스/메리츠 API 연동 계좌라 브로커 동기화가 가능한지 판별 (account.data_source 전달) */
 export function isSyncableAccount(dataSource: string): boolean {
   return SYNCABLE_DATA_SOURCES.includes(dataSource);

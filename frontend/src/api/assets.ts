@@ -46,6 +46,8 @@ export interface AssetAccount {
   isa_baseline_captured_at?: string | null;
   last_synced_at?: string | null;
   last_sync_error?: string | null;
+  /** 지금 접속한 서버가 이 계좌를 동기화하지 않음(운영의 키움 — 로컬 PC에서만 동기화) */
+  sync_paused?: boolean;
 }
 
 // GENERAL: 일반 | ISA: ISA | PENSION_SAVINGS: 연금저축 | IRP: IRP | OVERSEAS_DEDICATED: 해외전용
@@ -138,6 +140,8 @@ export interface SyncAllStatus {
   done?: number;
   failed?: number;
   failed_accounts?: FailedSyncAccount[];
+  /** 이 서버가 동기화하지 않아 건너뛴 계좌 수 */
+  skipped?: number;
   error?: string;
 }
 

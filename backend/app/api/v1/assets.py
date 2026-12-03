@@ -53,6 +53,9 @@ from app.services.accounts.asset_credential_service import (
     verify_toss_credentials as _verify_toss_credentials_service,
 )
 from app.services.accounts.asset_service import (
+    is_sync_paused,
+)
+from app.services.accounts.asset_service import (
     list_accounts as _list_accounts,
 )
 from app.services.accounts.asset_service import (
@@ -86,6 +89,7 @@ def _account_response(account: AssetAccount) -> AssetAccountResponse:
     for spec in BROKER_CREDENTIAL_SPECS.values():
         setattr(data, spec.has_own_attr, bool(getattr(account, spec.key_attr)))
     data.is_mock_mode = uses_mock_trading(account)
+    data.sync_paused = is_sync_paused(account)
     return data
 
 
@@ -487,7 +491,7 @@ async def sync_all_accounts(
 
     background_tasks.add_task(run_sync_all, current_user.id, list(accounts))
 
-    return {"total": len(accounts), "status": "started"}
+    return {"total": sum(not is_sync_paused(a) for a in accounts), "status": "started"}
 
 
 @router.get("/sync-all/status")

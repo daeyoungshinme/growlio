@@ -23,7 +23,7 @@ from app.core.database import AsyncSessionLocal
 from app.core.job_runner import report_handled_failure
 from app.core.logging import format_sync_error
 from app.models.asset import AssetAccount
-from app.services.accounts.asset_service import sync_account
+from app.services.accounts.asset_service import is_sync_paused, sync_account
 from app.utils.cache_keys import (
     TTL_SYNC_ALL_STATUS,
     get_cached_json,
@@ -52,6 +52,10 @@ async def sync_accounts(
     각 계좌는 자신만의 짧게 스코프된 AsyncSessionLocal을 열어서 사용하므로,
     이 함수를 호출하는 쪽의 요청 DB 커넥션을 오래 붙잡지 않는다.
     """
+    paused = [a for a in accounts if is_sync_paused(a)]
+    if paused:
+        logger.info("account_sync_skipped_paused", job=job_name, count=len(paused))
+        accounts = [a for a in accounts if not is_sync_paused(a)]
     cache = await get_cache_store()
     failed: list[tuple[str, str, str]] = []
     sem = asyncio.Semaphore(_ACCOUNT_SYNC_CONCURRENCY)
@@ -128,7 +132,8 @@ async def run_sync_all(user_id: uuid.UUID, accounts: list[AssetAccount]) -> None
     """
     cache = await get_cache_store()
     status_key = sync_all_status_key(user_id)
-    total = len(accounts)
+    skipped = sum(is_sync_paused(a) for a in accounts)
+    total = len(accounts) - skipped
 
     async with inproc_lock(cache, _lock_key(user_id), ttl=_LOCK_TTL_SECONDS) as acquired:
         if not acquired:
@@ -191,6 +196,7 @@ async def run_sync_all(user_id: uuid.UUID, accounts: list[AssetAccount]) -> None
                 "total": total,
                 "done": total,
                 "failed": len(failed),
+                "skipped": skipped,
                 "failed_accounts": failed_accounts,
             },
             TTL_SYNC_ALL_STATUS,

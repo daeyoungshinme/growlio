@@ -180,3 +180,35 @@ class TestRunSyncAll:
         assert "[REDACTED]" in error_message
         assert "abcd1234efgh5678" not in error_message
         assert len(error_message) <= 200
+
+
+class TestPausedAccounts:
+    @pytest.mark.asyncio
+    async def test_paused_accounts_are_skipped_and_counted(self, make_user_id, make_account, mock_cache, monkeypatch):
+        """키움 동기화를 끈 서버는 키움만 건너뛰고 건너뛴 수를 상태에 남긴다."""
+        import json
+
+        from app.core.config import settings
+        from app.services.accounts.sync_all_service import run_sync_all
+
+        monkeypatch.setattr(settings, "kiwoom_sync_enabled", False)
+        mock_cache.set = AsyncMock(return_value=True)
+        mock_cache.get = AsyncMock(return_value="lock-value")
+        kis = make_account(data_source="KIS_API")
+        db = AsyncMock()
+        db.get = AsyncMock(return_value=kis)
+        session = AsyncMock()
+        session.__aenter__ = AsyncMock(return_value=db)
+        session.__aexit__ = AsyncMock(return_value=None)
+
+        with (
+            patch("app.services.accounts.sync_all_service.get_cache_store", AsyncMock(return_value=mock_cache)),
+            patch("app.services.accounts.sync_all_service.AsyncSessionLocal", return_value=session),
+            patch("app.services.accounts.sync_all_service.sync_account", new_callable=AsyncMock) as sync,
+        ):
+            await run_sync_all(make_user_id, [kis, make_account(data_source="KIWOOM_API")])
+
+        sync.assert_awaited_once()
+        assert sync.await_args.args[0] is kis
+        stored = json.loads(mock_cache.setex.await_args_list[-1].args[2])
+        assert (stored["status"], stored["total"], stored["failed"], stored["skipped"]) == ("done", 1, 0, 1)

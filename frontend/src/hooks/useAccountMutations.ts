@@ -10,8 +10,9 @@ import {
   invalidateSyncData,
 } from "@/utils/queryInvalidation";
 import { toast } from "@/utils/toast";
+import { useSyncStore } from "@/stores/syncStore";
 import { STOCK_TYPE_LABELS } from "@/constants";
-import { isSyncableAccount } from "@/utils/accounts";
+import { isSyncableAccount, SYNC_PAUSED_MESSAGE } from "@/utils/accounts";
 
 interface Options {
   onBankModalClose: () => void;
@@ -37,7 +38,7 @@ export function useAccountMutations({
   const createMutation = useMutation({
     mutationFn: createAccount,
     onSuccess: async (data) => {
-      const syncable = isSyncableAccount(data.data_source);
+      const syncable = isSyncableAccount(data.data_source) && !data.sync_paused;
       // 동기화할 계좌는 첫 sync 뒤에 한 번만 전체 무효화한다 — 그 전엔 목록만(plans/125 D3)
       void (syncable ? invalidateAccountListData(queryClient) : invalidateAll());
       onBankModalClose();
@@ -62,6 +63,7 @@ export function useAccountMutations({
         }
       } else {
         toast("계좌가 추가되었습니다", "success");
+        if (data.sync_paused) toast(SYNC_PAUSED_MESSAGE, "info");
       }
     },
     onError: (e) => toast(extractErrorMessage(e, "계좌 추가에 실패했습니다"), "error"),
@@ -140,10 +142,16 @@ export function useAccountMutations({
   const handleSyncKisAccount = useCallback(
     async (id: string, accounts: AssetAccount[]) => {
       const acc = accounts.find((a) => a.id === id);
+      if (acc?.sync_paused) {
+        toast(SYNC_PAUSED_MESSAGE, "info");
+        return;
+      }
       setSyncingStockIds((prev) => new Set(prev).add(id));
       try {
         await syncAccount(id);
         await invalidateSyncData(queryClient);
+        // 투자현황 배너에 이전 "전체 갱신" 실패가 남지 않게
+        useSyncStore.getState().removeFailedAccount(id);
         toast("동기화 완료", "success");
       } catch (e) {
         void invalidateSyncData(queryClient);

@@ -1,7 +1,10 @@
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { syncAccount } from "@/api/assets";
+import { accountsQuery } from "@/api/queryOptions";
+import { SYNC_PAUSED_MESSAGE } from "@/utils/accounts";
 import { invalidateSyncData } from "@/utils/queryInvalidation";
+import { toast } from "@/utils/toast";
 
 export type SyncAccountsState = "idle" | "syncing" | "done" | "error";
 
@@ -42,7 +45,15 @@ export function useSyncAccounts() {
   const [state, setState] = useState<SyncAccountsState>("idle");
 
   const runWithResult = useCallback(
-    async (accountIds: string[]): Promise<SyncAccountsResult> => {
+    async (requestedIds: string[]): Promise<SyncAccountsResult> => {
+      // 이 서버가 동기화하지 않는 계좌는 빼고 알린다 — 넣으면 늘 "일부 실패"라 재분석이 막힌다
+      const pausedIds = new Set(
+        (queryClient.getQueryData(accountsQuery.queryKey) ?? [])
+          .filter((a) => a.sync_paused)
+          .map((a) => a.id),
+      );
+      const accountIds = requestedIds.filter((id) => !pausedIds.has(id));
+      if (accountIds.length < requestedIds.length) toast(SYNC_PAUSED_MESSAGE, "info");
       const total = accountIds.length;
       if (total === 0) return { total, failed: 0 };
       setState("syncing");
