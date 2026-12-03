@@ -72,153 +72,25 @@ cd backend && uv run mypy app/
 - `InvestmentChallenge` — DEPOSIT/RETURN_PCT/TARGET_VALUE. `account_id`는 DEPOSIT만. 진행률·스트릭은 저장 안 하고 매 조회 재계산
 - `UserSettings` — 브로커 자격증명(AES-256), 투자·입금 목표, 추천 옵션, 알림 옵트인. `PUT /settings/goal`은 **보낸 키만** 바꾼다(`model_fields_set` — 명시적 null은 비우고 생략은 유지). `challenge_reminders_enabled`는 챌린지별 알림 ON으로 첫 챌린지 생성 시 자동 True(이중 게이트 방지)
 
-### API 라우터 (`api/v1/`, `router.py`에서 등록 — `positions`는 `assets.py`, 알림 하위 라우터는 `alerts.py`를 거친다)
+### 디렉터리별 문서
 
-> 라우터 추가/prefix 변경 시 이 목록도 갱신.
+아래 목록·함정은 해당 디렉터리의 `CLAUDE.md`에 있다. 그 디렉터리 파일을 Read로 열 때 자동 로드되므로, **`cat`·`grep`으로만 봤거나 새 파일을 만들 땐 먼저 직접 읽는다.** 파일 추가·삭제 시 그 문서의 목록을 갱신한다.
 
-```
-assets.py                계좌 CRUD + 동기화 트리거, 브로커 자격증명 검증·삭제, ISA 누적손익 수동입력
-auth.py                  /me, /sync-profile, /password-reset-complete, /account/delete. 로그인·가입·refresh는 프론트가 Supabase에 직접 — 백엔드엔 없음
-alerts.py                알림 목록·읽음 (+ 하위 /alerts/*: exchange_rate_alerts.py / stock_price_alerts.py / rebalancing_alerts.py)
-backtest.py              백테스트
-dashboard.py             대시보드 집계(구현은 asset_aggregator) + GET /dashboard/action-items
-dividends.py             배당 요약·예상·균등화 — ?account_id= 미지정 시 전체 통합
-invest.py                DCA 분석 + goal-feasibility·fx-plan(저장 없음) + fx-plan/alerts + fx-extra-needs CRUD + dip-buy 설정·규칙(주문 없음)
-challenges.py            적립 챌린지 CRUD + 진행률 (/challenges/summary는 구버전 앱 배지 호환 — 현재 프론트는 목록으로 판정)
-portfolios.py            포트폴리오 CRUD — 항목은 단독 종목 또는 지수 그룹(group). index-group-suggestions는 **항상 전체 계좌 기준**, 범위 밖 종목은 in_scope=False
-portfolio_analysis.py    /portfolio/{overview,allocation-history,risk,rebalancing-strategy,index-exposure}. overview는 `account_id` 하나 또는 `account_ids` 반복(최대 50) — 여러 계좌는 한 요청으로(라우트 10/분)
-rebalancing.py           리밸런싱 분석(portfolios/{id}/analyze) + 목표 역산 추천(goal-recommendation/{by-horizon,by-age}) + expected-metrics + candidates/overlap + broker-balance(/{id}, -all) + drift-summary + composite-signal
-rebalancing_execution.py 주문 실행·이력 + 미체결 취소(POST /history/results/{id}/cancel)
-rebalancing_plan.py      대기 플랜 조회/취소/승인 + 환전 대기 재매수(retry-fx) (인증 필요)
-rebalancing_plan_public.py 이메일 링크 토큰 액션 — **인증 없음, Depends(get_current_user) 사용 금지**
-settings.py              DART 키 + 목표/알림 설정 + GET /automation-health(서버 자동 점검 중단 구간, 전역 값) (브로커 자격증명은 assets.py 소관)
-stocks.py                종목 검색 + /stocks/{index-region,exchange-rate,exchange-rate/on,price,prices-batch} — **전부 인증 필요**(기본 한도 키가 검증 안 한 JWT sub라 비인증이면 위조 토큰으로 우회). `exchange-rate/on?date=`은 지난 날짜 종가(수기 해외 매매 환산, 오늘·미래는 400)
-tax.py                   /tax/{summary,overseas-positions,overseas-realized,isa-status,pension-contribution,action-plan}
-transactions.py          입출금/배당 CRUD
-trades.py                수기 매매 CRUD + GET /trades/period-summary (기본 KST 이번 달, 미래 기간 400)
-economic_indicators.py   GET /economic-indicators/inflation-summary 하나뿐
-insights.py              인사이트·진단
-market_signals.py        복합 시장 신호
-tactical.py              전술 배분. GET /tactical/market은 **/{portfolio_id}보다 먼저 선언**. POST /{id}/apply는 목표만 저장(**주문 없음**, fraction<1은 분할)
-positions.py             포지션 CRUD + 현재가 sync (/assets/{id}/positions)
-usage.py                 화면 사용 횟수 기록(POST /usage, 화면 키별 일 합산)·요약(GET /usage/summary) — 내부 계측(plans/158 C), 외부 전송 없음
-external.py              자매 앱 nestlio 전용(같은 Supabase JWT, growlio 프론트 미사용). 조회는 services/external_queries.py. POST /external/transactions의 external_ref는 멱등 키(재전송 → duplicate=True). GET /external/goal은 요약 실패 시 그 필드만 None
-_account_deps.py         계좌 소유권 검증(get_owned_account) + get_owned_or_404 재노출
-_alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토리, `count_user_alerts`(생성 상한)
-```
+| 문서 | 내용 |
+|---|---|
+| `app/api/CLAUDE.md` | 라우터 목록 |
+| `app/services/CLAUDE.md` | 서비스 관례·목록 (`rebalancing/`·`goal/`은 각자 문서) |
+| `app/services/rebalancing/CLAUDE.md` | 분석·AUTO 플랜·주문 실행·취소 |
+| `app/services/goal/CLAUDE.md` | 목표 역산 추천 |
+| `app/jobs/CLAUDE.md` | 잡 주기표·새 잡 절차·스케줄러 실행 제약(서버 슬립·중복 실행) |
 
-### Services (`services/`)
+그 디렉터리 밖에서 작업해도 지킬 것:
 
-> 접미사 관례: `*_service.py`(DB/외부 API 유스케이스), `*_calculator.py`/`*_aggregator.py`(순수 계산), 접미사 없음(도메인 유틸). 강제 아님. 파일 추가/삭제 시 이 목록도 갱신.
-> 도메인 패키지(`accounts/`·`portfolio/`·`market_data/`·`notifications/`·`goal/`·`etf/`·`tactical/`·`tax/`·`market_signal/`·`backtest/`·`rebalancing/`·`alerts/`·`dividend/`)는 re-export shim 없이 `app.services.<pkg>.<module>`로 import·patch한다. 평면에 남은 건 단일 도메인 모듈뿐(아래 "기타").
-
-**계좌·동기화 (`accounts/`)**
-- `credential_service.py` — AES-256 암복호화
-- `asset_service.py` — 계좌별 sync + `sync_account_now`(assets `/sync` 전용 — 사용자가 누른 동기화라 "해외 없음" 표식 `has_overseas_key`를 지우고 다시 조회한다. 정기 잡·전체 갱신은 표식을 쓴다)
-- `asset_credential_service.py` — 브로커 자격증명 검증·삭제
-- `sync_all_service.py` — "전체 갱신" 백그라운드 배치(락·진행상태는 in-memory 캐시). `sync_accounts`(세마포어 3)는 `jobs/asset_sync`도 재사용. 계좌별로 **짧게 스코프된 `AsyncSessionLocal()`을 새로 연다** — 풀 고갈 방지. 넘겨받은 계좌는 `merge` 말고 `db.get`으로 다시 읽는다(merge는 stale 컬럼을 커밋해 대기 중 삭제·수정을 되돌림). 계좌 수만큼 동시 호출하는 새 엔드포인트도 이 패턴
-- `snapshot_service.py` — 스냅샷 upsert·포지션 sync 헬퍼. 수동 계좌 예수금 변경 → 오늘 스냅샷 재작성은 `write_manual_deposit_snapshot`(포지션 복사 포함 — 빠뜨리면 오늘 스냅샷에서 보유종목이 사라진다)
-- 쿼리 헬퍼: `_snapshot_queries.py`(최신 스냅샷 서브쿼리), `_account_queries.py`(활성 계좌 — `active_accounts_stmt()`/`active_broker_accounts_stmt()`)
-
-**포트폴리오·자산 집계 (`portfolio/`)**
-- `asset_aggregator.py` — 대시보드 집계, XIRR·벤치마크, 월별 추이(`get_monthly_trend`). 홈 전용 필드(`stock_pnl`·`goal_expected_month`)는 `get_home_dashboard`에만 — **공용 요약 `get_dashboard_summary`(챌린지·인사이트·nestlio·잡 공유)에 넣지 말 것**. `dashboard_home_extras_key`는 요약 키를 지우는 곳에서 함께 지운다. **요약 dict에 월별 추이는 없다**(월간 리포트는 `get_monthly_trend` 직접)
-- `portfolio_service.py` — overview 집계. 부분집합 총자산 반복 계산은 `prefetch_accounts_snapshot_positions()`/`compute_total_assets_krw()`로 1회 조회 재사용. **합산 제외 계좌는 기본값에선 총자산만 빠지고 주식 합계·손익·`all_positions`엔 섞인다** — 자산탭 경로(`/portfolio/overview`·index-exposure)만 `exclude_out_of_total=True`(전체 조회일 때만, 캐시 suffix `in_total`)
-- `portfolio_crud_service.py`(캐시 무효화는 라우터. `target_source`는 항목·비중이 실제로 바뀌었거나 출처를 명시했을 때만 기록 — 편집기는 이름만 고쳐도 items를 보낸다) · `portfolio_history_service.py` · `position_aggregator.py` · `returns_calculator.py`
-- `composition_calculator.py` — 자산 구성. `exclude_real_estate()`는 목표 진행률·필요수익률 등 "투자자산" 계산 전용(대시보드 총자산 표시엔 미적용)
-- `period_purchase_service.py` — 기간별 매수 수익률(스냅샷 변화로 추정, 수기 BUY 기록 우선). **해외는 `avg_price_usd`로 역산**(원화 평단은 매일 재환산돼 역산 불가). 기록·브로커 market이 달라 `_position_key_aligner`로 정렬
-- 쿼리 헬퍼: `_position_queries.py`, `_portfolio_queries.py`
-
-**시세 (`market_data/`)**
-- `price_service.py` — 현재가 단일 경로 `fetch_prices_batch`(횡단 관심사 참고). 실패 표식 규칙은 `resolve_misses`(일시 장애 한 번으로 10분 공백을 만들지 않음). `/stocks/price`·`prices-batch`의 KIS 폴백은 **요청에 지정된 소유 계좌만**(`kis_accounts`)
-- `yahoo_price.py` — **브로커 잔고는 국내 market을 전부 "KOSPI"로 채운다** → `to_yf_symbol()`이 `_kosdaq_tickers`(FDR)로 `.KQ` 교정. 저장된 market은 매칭 키라 바꾸지 않음. pykrx 상장목록은 KRX 로그인 요구로 사용 불가
-- `price_sync_sources.py` — 국내 Naver/pykrx 폴백 (Yahoo 클라우드 IP 차단 대비)
-- `stock_search_service.py` — 네이버(한글)/Yahoo(영문·티커) 검색
-- `market_data_fetcher.py` — 팩터·리스크용 배치 수익률 (개별 현재가와 별개)
-- `fx_history.py` — 지난 날짜 USD/KRW 종가(그날 이하 최근 거래일, 7일 캐시 — 최근 3일은 일봉이 장중·지연일 수 있어 1시간). 장중값이 아닌 종가라 대략의 환산이다
-
-**리밸런싱 (`rebalancing/`)**
-- `service.py` — 리밸런싱 추천. 지수 그룹은 그룹 행 하나(`shares_to_trade=None`, 종목별은 `members`). 항목 접근(`_item_attr`)·그룹 행 조립·현재 보유 맵은 `analysis_items.py`
-- `group_expansion.py` — 그룹 행 → 종목 단위 매매 전개. 그룹 차이는 **노출 단위**(멤버 `leverage` 배수). **그룹 행은 수량이 없으므로 수량 기반 소비처를 새로 만들면 반드시 `expand_group_items`/`iter_trade_items`로 펼칠 것**
-- `order_builder.py` — 주문 생성 공용(AUTO·원클릭·플랜). 시장 게이트 단일 판정 `is_market_signal_blocking_auto_mode`(CAUTIOUS=RED, STRICT=YELLOW·RED, TACTICAL=같은 포트폴리오 확정 국면 RISK_OFF면 매수 보류 — 호출부는 `tactical_regime_for_gate()` 결과를 함께 넘긴다). `clamp_orders_to_max_value()` 1건당 상한, `drop_orders_below_min_value()` 알림 최소 거래액(**정액 적립에는 적용 안 함**, 알림 메일 미리보기도 플랜과 같은 순서로 경계·최소액 반영). 방법론 `docs/plans/21-market-signal-methodology.md`
-- `plan_service.py` — AUTO 2단계 플랜 진입점, 하위 3모듈 심볼 재노출. **테스트 patch는 `plan_service.X`가 아니라 실제 호출부 서브모듈 경로로**
-  - `plan_generation.py` — 플랜 생성. 게이트 차단 시 `TaxGateBlocked`/`MarketSignalGateBlocked`/`DailyValueCapBlocked` sentinel(플랜 미생성) — sentinel·세금·스냅샷 신선도 게이트는 `plan_gates.py`(plan_generation이 import해 쓰므로 patch는 `plan_generation.X`). **정액 적립 매수 leg만** 장 밖·대기 중 마감·기한이 서버 새벽 휴식(`in_nightly_rest`)이면 기한을 다음 개장(`next_korean_market_open`/`next_us_market_open`)+대기(최대 60분)로 미룬다 — 일반 AUTO에 넣으면 밤사이 시세로 리밸런싱 매수가 나간다
-  - `plan_execution.py` — leg 실행/취소/만료. 매수는 대기 후 자동, 매도는 이메일 승인(토큰은 SHA-256 해시만 저장). **세션에 이미 읽은 행을 `FOR UPDATE`로 다시 읽을 땐 `populate_existing=True` 필수** — 없으면 락 대기 후에도 옛 값으로 판정해 주문이 두 번 나간다. 해외 매수 달러 부족은 `WAITING_FX`(`plan_fx_wait.py`), 정리 잡은 `plan_sweeps.py` — 둘 다 leg 헬퍼를 `_pe.X`로 불러 **patch 경로는 `plan_execution.X` 하나**. **달러 조회(토큰 발급 commit)는 락이 풀리므로 조회 뒤 다시 잠그고 재확인**. `WAITING_FX`도 대기 중으로 센다(`OPEN_LEG_STATUSES`)
-  - `dca_allocation.py` — 정액 적립 분할(순수). 알림 `dca_amount_krw`가 있으면(`is_dca_amount_mode`) 드리프트 대신 금액을 목표 비중대로 나눈다(`dca_allocation_mode=GAP_FIRST`면 모자란 종목부터 — 지수 그룹은 `dca_row_current_values`로 **그룹 합계** 기준). **`refresh_live_prices`가 `shares_to_trade`를 재계산하므로 분할은 반드시 시세 갱신 뒤**
-  - `usd_buying_power.py` — 실행 계좌 실시간 달러 예수금과 필요 달러. 조회 실패는 None(확인 없이 주문). 키움 원화주문 계좌(`constants.uses_krw_overseas_order` — 주문 API에 결제통화 필드가 없어 사용자가 표시)는 원화 여력÷(실환율×1.03)을 더하고, 부족 알림·환전 계획·WAITING_FX 상쇄도 원화 기준. 한 잡 안에선 `UsdLedger` — 판정 통과는 `hold`, 주문이 나갔거나 재개됐을 때만 `confirm`(빠뜨리면 거짓 환전 대기). 예수금은 경량 `get_overseas_deposit_usd`, 포지션이 필요한 곳만 `get_overseas_balance`
-  - `plan_notifications.py` — 플랜 알림 (차단 안내는 하루 1회 durable dedup)
-- `quick_execute_service.py` — "지금 계획 생성". 상태 enum만 반환, 문구는 라우터가 조립. 계좌 소유권 검증은 콜백 주입(**서비스→API 계층 import 금지**)
-- `execution_service.py` — 주문 조율. 브로커별 `_kis_order_executor.py`/`_kiwoom_order_executor.py`/`_meritz_order_executor.py`(달러로만 판정, **NYSE Arca ETF는 거래소 코드가 AMEX 0066** — 잔고 코드 우선, 없으면 KIS 아멕스 마스터), 공용 `_order_executor_common.py`(국내 호가 보정), `_order_quantity_guard.py`(매도→보유수량, 매수→예산 — 모자라면 계획 금액 **비례**로 줄이고 `fill_leftover_shares`로 보충. TWO_PHASE 1단계는 순서대로가 설계), `_broker_order_flow.py`(clamp 흐름, 브로커 차이는 `BrokerOrderOps`). 키움 해외 매수는 **결제통화 필드가 없어** 달러 우선 → 원화주문 계좌만 원화 → 그 외 달러 부족은 SKIPPED. 결제 전 해외 매도 대금(`pending_sell_usd` — 같은 실행 + 직전 미국장 마감 이후 이전 실행)을 여력에 더한다(없으면 매도→매수가 거짓 SKIPPED, AUTO 매수 leg는 매도 leg와 별도 실행)
-- `order_cancel_service.py` — 미체결분 취소. **KIS 국내 취소는 주문 응답의 `KRX_FWDG_ORD_ORGNO`(`order_org_no`) 저장이 필수**. 증권사 거부는 `BrokerOrderRejectedError`가 아니라 `KisApiError`/`KiwoomApiError`/`MeritzApiError`로 먼저 온다. 취소 가능 판정은 `order_cancel_rules.py` 하나. **토큰 발급은 DB commit을 하므로 주문 행 `FOR UPDATE` 전에** 받고 잠근 뒤 재확인
-- `krx_tick.py` — 국내 지정가 호가단위 보정(ETF·ETN 5원, 매수 내림·매도 올림)
-- `alert_check.py` — 드리프트 알림(10분 job). 복합신호 on/off는 **유저 단위**
-- `portfolio_analysis_service.py` — analyze 파이프라인(overview→배당·수익률→현재가 보강→분석→진단, 계좌범위·예수금별 캐시). 라우터는 소유 확인만
-- `drift_summary_service.py` — 이탈 요약(drift-summary·action-items 공유, 같은 세션이라 순차) + 시점 필드(마지막 실행·다음 예정일·매도 비용·`timing`). 확정 등급은 `get_last_composite_level`로 **읽기만** — `get_confirmed_composite_level`은 확정 후보를 기록하므로 조회 경로에서 부르지 않는다
-- `drift_rule.py` — 이탈 판정 단일 규칙(절대 %p **또는** 상대 `relative_threshold_pct`). 프론트 `utils/portfolio.isDriftingItem`과 **같아야 함**. `shrink_to_band`(알림 `trade_to_band`)는 **그룹 펼침·시세 갱신 전에** — 수량이 `target_value_krw`에서 파생된다. 상대 기준은 `alert_relative_threshold`로 읽는다(MagicMock 속성이 `float()`로 1.0이 되는 것 방지)
-- `timing_verdict.py` — 진단 행 시점 판정(순수). 보류(HOLD)는 호출부가 `is_market_signal_blocking_auto_mode` 결과를 넘긴다 — 자동 실행과 같은 판정이어야 화면과 동작이 어긋나지 않는다
-- `strategy_service.py` · `alert_scope.py`(계좌 범위 + 알림용 overview·분석 `load_alert_overview`·`analyze_alert_overview`) · `alert_test.py` · `diagnosis_service.py`(설명 전용, alert 아님) · `overview_enrichment.py` · `_alert_queries.py`
-- `broker_balance_service.py` — 4사 실시간 잔고(+달러 예수금 `deposit_usd` — 원화주문 여부는 응답에 없고 화면이 계좌 목록 값을 쓴다). **주문 실행은 KIS/키움/메리츠**(토스 주문 API 미구현), 자동 실행 계좌는 `AUTO_EXECUTABLE_ASSET_TYPES`
-
-**목표 역산 추천 (`goal/`)**
-- `goal_recommendation_service.py` — 전체 자산 기준 진입점(필요수익률 역산 → MVO, 자동 반영 없음). 1h 캐시 + stale(1d) SWR(`refresh_recommendation_in_background` 공용). **캐시 키는 사용자별 세대 포함 — 무효화는 `invalidate_goal_recommendation_caches`(세대 교체)로만, 세대는 설정을 읽기 *전에* `get_goal_recommendation_generation`으로 잡는다**(계산 중 저장이 옛 결과로 덮이는 경합). sync는 `positions_changed=True`일 때만 무효화
-- `_goal_recommendation_common.py` — 세 진입점 공용 헬퍼·계산 골격(`import ... as _grc`, patch 경로도 여기 하나). **단 외부 조회(`get_historical_returns`/`fetch_yf_daily_returns`/`build_portfolio_overview`)는 테스트가 진입점 모듈 경로로 patch하므로 진입점에 남기고 인자로 넘긴다**(옮기면 patch 수백 곳 무효화). 추천 출력은 `tests/test_goal_recommendation_snapshots.py`가 고정 — 리팩터링 후 반드시 통과, 의도적 변경 시만 `UPDATE_GOAL_SNAPSHOTS=1`
-- `goal_age_recommendation_service.py`(연령대) · `goal_horizon_recommendation_service.py`(투자기간 × 세제유형, 최대 15조합 — 조합 정책·IRP 안전자산 30% 하한은 `goal_horizon_policy.py`)
-- `_goal_dividend_suggestions.py` — 배당 목표 후보 제안·가중평균(`_gds`). 배당수익률 조회는 `_grc._fetch_dividend_yields`로 불러 patch 경로 유지
-- `recommendation_drift.py` — 추천 변화 판정(`compute_recommendation_drift`·`fold_into_portfolio_groups`). 프론트 `recommendationDrift.ts`와 **동일 로직 — 임계값 함께 맞출 것**
-- `goal_portfolio_optimizer.py` — MVO(SLSQP). **배당 목표 사전검증은 `class_bounds` 그룹 예산도 반영 필수** — 종목 상한만 보면 SLSQP 전체 실패(빈 추천). 공분산·비중 반올림·기대 지표는 `goal_portfolio_weights.py`
-- `goal_candidate_service.py` — 후보 관리(락). `pension_ineligibility_reason()`은 종목명 브랜드 휴리스틱 — 신규 ETF 브랜드는 `_KR_ETF_BRAND_PREFIXES`에 추가
-- `goal_return_solver.py` — 역산 순수 함수 + `build_feasibility_preview`(마법사·nestlio 공유). **월 수익률은 `monthly_rate`(복리)만** — 프론트 `utils/savingsProjection.monthlyRate`와 같은 식이고, 필요 수익률은 CAGR과 비교되므로 `annual/12`(명목)로 풀면 안 된다
-- `recommendation_universe.py` — 큐레이션 ETF 유니버스. `index_key_from_base_index`는 중복 분석·지수 분류 공용 — **복제 금지**
-
-**ETF·지수 (`etf/`)**
-- `etf_profile_service.py` — 총보수·기초지수(국내 Naver `totalFee`, 해외 yfinance `netExpenseRatio` — 둘 다 이미 % 단위)
-- `etf_overlap_service.py` — 후보 중복(SAME_INDEX + 주간 상관 ≥0.97 & 변동성비 ≤1.5). 상장시장이 다른 후보끼리는 비교 안 함(의도된 병존)
-- `etf_index_classifier.py` — 보유 종목 → 추종 지수 분류. 지수 패턴은 `recommendation_universe.py`와 공유 — 수정 시 중복 분석·dedup에도 반영됨
-- `index_exposure_service.py` — 지수별 비중 + 리밸런싱 지수 그룹 제안
-
-**전술 배분 (`tactical/`, QQQ/SPY)**
-- `tactical_allocation_service.py` — 시장 관측·전략 저장·상태·목표 교체(DB). `tactical_regime`·`tactical_apply` 심볼을 재노출 — 서브모듈 내부 호출을 가로채는 patch는 서브모듈 경로로
-- `tactical_regime.py` — 국면 판정(서로 다른 KST 날짜 2회 확정, 백테스트도 같은 함수) + 제안 비중. `tactical_apply.py` — 적용 계획. **QQQ·SPY·DIA는 지수 그룹 비중** — 적용 시 기존 그룹은 보존하고 비중만, QLD·SSO 0%면 짝 그룹의 레버리지 멤버로(전량 매도 방지). `ASSET_LABELS`는 프론트 `tacticalLabels.ASSET_LABEL`과 같게
-- `tactical_tilt.py`(QQQ↔SPY 월 1회, 기본 끔) · `tactical_dip.py`(웅덩이 투입, 공격 국면만, 기본 끔) · `tactical_hints.py`(다음 전환 조건)
-- `tactical_backtest.py` — 실시간과 같은 판정 함수 사용. 매크로는 VIX로만 근사(`macro_note` 고지). **계산 방식 변경 시 `tactical_backtest_key` 버전을 올려 캐시 무효화**
-
-**세금 (`tax/`)**
-- **세금 집계 함정**: 삭제 계좌도 포함한다(실제 소득·납입). 모의 계좌 판정은 `is_paper_account`(`uses_mock_trading` + 브로커 연동). 취득가는 현재 환율 환산이라 환차익이 빠진 추정이다(`OVERSEAS_FX_BASIS_NOTE`).
-- `tax_service.py` — 연도별 세금 추정·종합과세·건보 피부양자. 해외 실현손익은 직접 조회하지 않고 `overseas_realized_krw` 인자로 받음
-- `overseas_realized_service.py` — 해외 실현손익. KIS 실전은 브로커, 그 외는 해외 SELL `TradeRecord`(KIS 실전 계좌 기록은 이중 집계 방지로 무시). sync 무효화는 종목 **또는 수량** 변화(`holdings_changed`). KIS 계좌는 **계좌별 짧은 세션**(토큰 발급이 commit — 요청 세션 공유 금지)
-- `tax_action_service.py` — 절세 액션 플랜(조회·조합). 세법 수치 `_DEDUCTION_RULES` 연도별 테이블과 액션 빌더(순수)는 `tax_action_builders.py`, 해외 이익실현·손실수확·연말 귀속 마감일(12월 마지막 NYSE 거래일 − 2거래일)은 `tax_action_overseas.py`
-- `pension_contribution_service.py` · `isa_service.py`(일반계좌 대비 절세액 — 국내상장 해외·채권형 ETF 평가이익은 과세(`is_taxable_domestic_listed_etf`), 시장 코드만 보면 KOSPI라 비과세로 샌다)
-
-**알림 (`alerts/`)**
-- `alert_service.py` — 공통 저장·조회·격리 루프(rollback 뒤 행 객체는 refresh 후 사용), `already_sent_alert_today`. 한 채널이라도 성공해야 발동 기록. 주가 알림 목표가는 **원화** — 해외는 `fetch_prices_batch_krw(require_live_rate=True)`(실환율 없으면 판정 건너뜀). 체크 함수 re-export 없음
-- `exchange_rate_service.py` · `stock_price_service.py` · `calculator.py`(조건 판단)
-- `market_signal_alert_service.py` — 등급 전환 즉시 알림 + 08:30 요약. `check_composite_signal`을 alert_check·diagnosis와 공유
-- `_dispatch.py` — 이메일+푸시 2채널, 하나라도 성공하면 AlertHistory 저장. 단독 푸시는 `send_push_safely`(예외 로깅 후 삼킴)
-- `tax_reminder_service.py` · `recommendation_drift_alert_service.py`(추천 변화 3%p↑ — 프론트와 임계값 동일)
-
-**시장 신호 (`market_signal/`)**
-- `market_signal_service.py` — 8종 지표 복합 점수. `get_confirmed_composite_level()`(hysteresis 2회)은 AUTO 게이트·알림 전용, raw는 배너용. 지표 조회는 `market_signal_indicators.py`, 점수는 `market_signal_scoring.py` — 외부는 `market_signal_service`에서 import. **지표끼리 내부 호출하므로 patch는 `market_signal_indicators.*` 경로**
-- `economic_indicator_service.py`(CPI)
-- `market_outlook.py` — 즉시 매크로 등급 × QQQ·SPY·DIA 추세 폭 종합 판단(`GET /market-signals/outlook`). **표시 전용** — 자동 실행 게이트·전술 국면은 쓰지 않는다
-- `technical_indicators.py`(순수, pandas는 함수 내부 import — 기동 시 로드 방지) · `technical_signal_service.py`(QQQ/SPY/DIA 6h 캐시. **정규장이 끝난 거래일 종가만** — `fetch_close_history`가 장중 일봉을 버리고, 캐시 키에 `last_completed_us_session`이 들어간다)
-
-**기타**
-- `factor_service.py` · `insight_service.py` · `portfolio_optimizer.py`(효율적 프론티어)
-- `risk_service.py` — 진단 위험 지표. 종가를 **날짜로** 맞추고(국내·미국 휴장일 차이) 미국 상장은 `USDKRW=X`로 원화 환산, 증권 계좌 예수금은 수익률 0 자산, 베타는 주간 수익률. `fetch_yf_daily_returns`(날짜 없는 list)를 다시 쓰면 순번 정렬 버그가 돌아온다
-- `estimation.py` — Ledoit-Wolf 공분산·James-Stein 기대수익률 축소(고정 노이즈분산 사용 — 표본분산 재사용 시 축소 상쇄 버그). `goal/goal_portfolio_optimizer`·`portfolio_optimizer` 공용이라 평면
-- `action_items_service.py` — 홈 "지금 할 일" 최대 5건, 소스별 실패 격리. `REBALANCE_GROUP_ID`·`TIMING_LABEL`은 프론트(`api/dashboard.ts`·`rebalancingTiming`)와 같은 값. `RECOMMENDATION_DRIFT`는 **캐시에 있는 추천만**(`peek_drifted_portfolios` — 홈에서 계산 안 함), 적용한 추천 종류를 저장하지 않으므로 캐시된 추천 **모두와** 3%p 넘게 다를 때만. 세금 소스만 15분 캐시 — 세금 입력이 바뀌는 새 경로는 `invalidate_tax_action_items_cache`도 부를 것
-- `usage_service.py` — 화면 사용 횟수 upsert(복합 PK `user_id·day·screen`, `count` 가산)·기간 요약. 키 형식은 `schemas/usage.SCREEN_KEY_PATTERN`(정해진 접두사만, 프론트 `utils/usageTracking`과 같게), 사용자·하루 키 `MAX_SCREENS_PER_DAY`(넘는 새 키는 버림)
-- `scheduler_health_service.py` — 스케줄러 하트비트·중단 구간(`app_state` 전역 키 2개, 20분 이상 간격만 중단). **운영이 아닌 환경은 키에 `:<app_env>` 접미사**(`state_keys`) — 스케줄러가 로컬에서도 떠서, 공유 DB를 가리키는 로컬 서버가 운영 슬립을 가린다. 조회는 마지막 하트비트가 오래됐으면 진행 중 구간을 더한다(깨어난 직후 첫 기록 전 요청). 홈 `AUTOMATION_PAUSED`는 중단 구간이 AUTO 실행 기회를 통째로 삼킨 날이 있을 때만(`missed_auto_run_days` — 잡과 같은 tick 조건을 다시 세운다. 무료 플랜은 슬립이 상시라 "중단 있음"만으로 띄우면 늘 뜬다). 시작점은 알림 `auto_enabled_at`(AUTO 전환·재활성·실행 날짜/시각 변경 때 `rebalancing_alerts._apply_alert_fields`가 찍음, 없으면 `created_at`)
-- `challenge_service.py` — 스트릭 단위는 "월 순입금>0"(목표액 수정해도 과거 스트릭 불변). `deadline_month`가 지나면 그 달까지만 세고(`is_expired`, status는 그대로) 독려·결산·배지 쿼리는 `not_expired_clause`로 거른다
-- `dca_service.py` · `dca_cash_shortfall_service.py`(적립 자동매수 전 예수금 부족 판정, 잡·action-items 공유 — 원화·달러를 따로 비교하고 분할은 실행과 같은 규칙) · `backtest/`(`backtest_service.py` + `backtest_metrics.py`) · `dart_service.py`
-- `fx_plan_service.py` — 환율 1년 위치와 해외 적립 필요 달러의 분할 환전 구간(**예측 아님**). 보유 달러는 **활성 증권 계좌 전체의 동기화 `deposit_usd`** — 로딩 경로에서 증권사 실시간 조회 금지(plans/127). `WAITING_FX` 부족분은 **그 leg 실행 계좌 달러로만** 상쇄. 구간 알림은 `fx_plan_alerts.sync_fx_plan_alerts`(`source=FX_PLAN`) — **MANUAL 알림은 건드리지 않고**, 범위(`portfolio_id`/`fx_need_id`)끼리 서로 안 건드린다(`_in_scope`, 프론트 `utils/fxPlanAlerts`와 같은 규칙). 포트폴리오 계획끼리 목표 환율이 같으면 알림은 하나(`skipped_shared`). 링크 탭 이름은 프론트 `INVEST_PLAN_TABS`와 같아야 함
-- `dip_buy_calculator.py`(순수) · `dip_buy_service.py` — 낙폭 추매 안내(**주문 없음, 포트폴리오와 무관**). 사용자당 여윳돈 하나를 지수별 규칙이 배분 %로 나눈다. ETF는 **대안 목록**(분할 아님) — 조회 경로에서 후보 시딩 금지. 회복 리셋 기준(`reset_threshold_pct`)이 도달 기준과 같으면 기준선 근처 종가마다 기록이 지워진다
-- `fx_extra_need_service.py` — 추가 환전 항목(여행 등). **증권 계좌 달러로 상쇄하지 않는다**. 항목 알림은 `fx_need_id` **CASCADE**. `reserved_account_id`는 **계좌가 소프트 삭제라 FK SET NULL이 안 걸려 계좌 삭제 라우트가 직접 해제**. 보관 달러 차감은 **적립 환전 계획에만** 적용(총자산·리밸런싱·자동매수 현금은 그대로)
-- `dividend/` — `fetcher.py`(폴백 체인 Naver → yfinance → KIS ETF → FDR(+pykrx 펀더멘털) → KIS → DART → 정적), `sync_sources.py`, `orchestrator.py`(`get_ticker_dividend_summary`), `aggregator.py`, `calculator.py`(순수), `plan_service.py`, `drip_service.py`, `constants.py`, `_dividend_queries.py`
-- `auth_service.py` — Supabase JWT 검증(JWKS, aud=authenticated) + 탈퇴 재인증. 자체 JWT 발급 없음
-- `external_queries.py` — nestlio 전용 조회(멱등 조회, 월 순입금, 계좌 범위 XIRR) · `_settings_queries.py`
-
-**알림 발송 채널 (`notifications/`)**
-- `email_service.py` · `email_templates/`(`_shared`·`alerts`·`rebalancing`·`rebalancing_blocked`·`market_signal`·`reports`, `__init__.py` 전체 재노출) · `push_service.py`(폐기 토큰 별도 세션 삭제, 토큰은 기기 단위)
+- 리밸런싱 **그룹 행은 수량이 없다**(`shares_to_trade=None`) — 수량을 쓰면 `expand_group_items`/`iter_trade_items`로 펼친다.
+- 추천 캐시 무효화는 `invalidate_goal_recommendation_caches`로만, 세금 입력이 바뀌는 새 경로는 `invalidate_tax_action_items_cache`도 부른다.
+- **브로커 토큰 발급은 DB commit을 한다** — `FOR UPDATE` 락이 풀리므로 잠그기 전에 받고, 잠근 뒤 재확인한다. 이미 읽은 행을 다시 잠글 땐 `populate_existing=True`.
+- 하루 1회 잡은 서버가 깨어 있는 평일 07:20~다음 날 01:00 KST 안에 둔다. Actions 백업과 겹치는 알림은 발송 전 `claim_durable`로 선점한다.
+- 서비스에서 API 계층을 import하지 않는다.
 
 ### 그 외 패키지
 
@@ -263,45 +135,6 @@ constants.py    시장·자산유형 집합, ORDER_EXECUTABLE_ASSET_TYPES(토스
 exceptions.py   AppError 계열(전역 핸들러가 변환) + SyncError 계열
 scheduler.py    init_scheduler()의 jobs 스펙 리스트
 ```
-
-### Jobs (`jobs/`, APScheduler)
-
-| 파일 | 주기 (KST) | 비고 |
-|---|---|---|
-| `asset_sync.py` | 평일 07:50 + 15:30 intraday + 18:00 daily | 07:50은 **접수 주문이 마지막 동기화보다 뒤인 계좌만**(`plan_gates.last_accepted_order_at`) — 없으면 밤 체결 계좌의 오전 AUTO가 막힌다. 나머지는 전체 계좌 스냅샷 |
-| `exchange_rate_alert.py` / `stock_price_alert.py` | 5분 / 10분 | |
-| `rebalancing_alert.py` | 10분(:00·:10…) | 드리프트 알림. 07:30 이전 `notify_time`은 07:30에 발송(`EARLIEST_NOTIFY_TIME`) |
-| `rebalancing_auto_execution.py` | 5분(두 시장이 닫히면 정액 적립만) | AUTO 플랜 생성(실행 안 함). **스케줄 준수**: DRIFT_ONLY/SCHEDULE_ONLY는 `is_auto_schedule_day`일 때만(빠지면 월간 AUTO가 매 거래일 실행). 알림마다 `claim_durable`로 원자적 선점 |
-| `rebalancing_plan_buy_execution.py` | 1분 | 대기 지난 매수 leg 실행 |
-| `rebalancing_plan_sell_expiry.py` | 15분 | 매도 승인 만료 + stuck leg 마감 |
-| `market_signal_alert.py` / `market_signal_daily_digest.py` | 1시간 / 08:30 | 등급 전환 / 요약(옵트인) |
-| `tactical_regime_check.py` | 07:40 | 국면 확정·틸트 + 국면/웅덩이 알림. 주문 없음 |
-| `dca_cash_shortfall.py` | 18~21시 매시 30분 | 적립 자동매수 1~3일 전 예수금 부족 알림. 판정은 `services/dca_cash_shortfall_service.py`(action-items와 공유) |
-| `dca_dip_buy_notice.py` | 18~21시 :40 + 08~21시 :10·:40 | 낙폭 추매 안내 — 사용자 알림 방식대로: 구간 도달(규칙 `notified_tiers`로 구간당 1회) / 매달 정한 날(1~3일 전 예정·당일 확정(지난 알림일도 3일 안이면 보충)·회복 시 취소, 사용자·날짜·시점별 durable dedup). 사용자당 한 건으로 묶음 |
-| `dca_missed_notice.py` | 08~21시 :20·:50 | 서버 중단으로 빠진 정기 적립(최근 3일)을 알림(`DCA_MISSED`). 판정은 `missed_auto_run_days` |
-| `dca_fx_wait_retry.py` | 30분 | 환전 대기(WAITING_FX) leg — 미국장 중 달러 재확인해 충분하면 PENDING 복귀, 기한(평일 5일) 지나면 만료 |
-| `goal_achievement.py` | 18:45 | 같은 목표는 1회만(연간 목표는 연도별, 목표 금액 바꾸면 재발송) — `app_state` 발송 키 |
-| `monthly_report.py` / `challenge_monthly_wrap.py` | 매월 1일 09:00 / 09:30 | |
-| `challenge_deposit_reminder.py` | 매월 25일 09:00 | 옵트인 |
-| `year_end_tax_reminder.py` | 11~12월 매주 월 09:00 | 옵트인 |
-| `recommendation_drift_alert.py` | 매주 월 09:15 | 옵트인 |
-| `token_refresh.py` | 07:30 | 만료 18h 미만 토큰만 `force_refresh` — 없으면 남은 토큰을 돌려받아 장중 만료. 실패는 스택 없는 capture_message(자격증명 지역변수 전송 방지) |
-| `startup_warmup.py` | 기동 직후 1회 | 환율·JWKS·시장신호·차트 지표·환율 1년 일봉·전술 틸트 입력 예열 |
-| `periodic_catchup.py` | 기동 2분 뒤 + 10~21시 매시 25분 | 놓친 월간 잡 보충(1~3일: 리포트·챌린지 결산, 25~28일: 독려). 월 단위 dedup이 있는 잡만 넣을 것 |
-| `cache_sweep.py` / `app_state_sweep.py` | 15분 / 12:10 | 만료 캐시 / durable row 청소 |
-| `scheduler_heartbeat.py` | 5분 + 기동 직후 | 마지막 실행 시각·중단 구간 기록(`scheduler_health_service`) — 슬립 동안 AUTO 실행이 빠진 걸 화면에 보이기 위함 |
-| `kosdaq_tickers_refresh` (`market_data/yahoo_price.py`, jobs 파일 없음) | 기동 직후 + 07:35 | KOSDAQ 종목 목록(`.KQ` 교정용) |
-| `cli.py` | — | 알림 잡 단독 실행(`python -m app.jobs.cli <잡>`) — GitHub Actions 백업 전용(`alerts-fallback.yml`). **주문·브로커 조회 잡은 넣지 않는다**, 하트비트도 안 쓴다 |
-| `_job_helpers.py` | — | job 공통 헬퍼(`run_alert_job`·`within_kst_hours`·`peak_rss_mb`·`challenge_reminder_recipients`). 유저별 루프 `run_per_user`·`report_job_failure`는 `core/job_runner.py`(알림 서비스도 쓰므로 core) |
-
-- **새 job**: 파일 생성 → `scheduler.py` `init_scheduler()` jobs 리스트에 `(함수, 트리거, id)` 추가(cron은 `kst(...)` 헬퍼) → `tests/test_scheduler.py` `EXPECTED_JOB_IDS` 갱신.
-
-### 스케줄러 실행 제약 (운영)
-
-- 잡은 전부 웹 프로세스 안 APScheduler(메모리 jobstore). **Render 무료 플랜은 15분 무요청 시 잠들고, 그동안 AUTO 실행 포함 모든 잡이 멈춘다.** 깨우기는 `scripts/supabase_keepalive_cron.sql`(pg_cron). **평일 07:20~다음 날 01:00 KST만 깨운다**(무료 750시간을 다른 서비스와 나눠 쓴다, plans/168) — 하루 1회 잡은 이 안에 둘 것. 시간대는 SQL·`scheduler_health_service.AWAKE_*`·프론트 `constants/serverSchedule.ts` 세 곳을 함께 바꾼다. 쉬는 시간은 화면 표시에서만 빼고(`outside_planned_rest`) `missed_auto_run_days`에는 그대로 넣는다. NOTIFY 알림의 주말 지정일은 월요일로 미룬다. GitHub Actions 스케줄은 스로틀로 2~9시간 간격이라 깨우기로 못 쓴다.
-- 재시작 사이 놓친 실행은 스케줄러가 복구하지 않는다. 대신 잡이 스스로 보충한다: **정기 적립(정액)만** 지정 시각 뒤 그날 늦게 실행(`is_auto_execution_due` — 시장 조건 없음, 두 시장이 다 닫힌 휴장일 저녁에도 평가: 정액 적립 매수 leg는 그 시장이 닫혀 있거나 대기 중 마감되면 다음 개장까지 기한을 미룬다. 일반 AUTO는 ±4분 창 그대로, 닫힌 시장 leg는 만료), 적립·추매 알림은 시간대 안에서 반복 + 기동 3분 뒤 1회. 중단 구간은 `scheduler_heartbeat`가 기록한다. **`missed_auto_run_days`는 잡과 같은 tick 조건(`_tick_eligible`)** — 실행 창을 바꾸면 함께 고칠 것. `misfire_grace_time`(900초)은 살아 있는 동안의 지연만 커버.
-- **실행 주체가 둘일 수 있다**: Render 스케줄러 + Actions 백업(`jobs/cli.py`, 알림만). 백업 대상 잡의 dedup은 **발송 전 `claim_durable` 선점**(실패 시 `delete_durable`) — get→send→set으로 되돌리면 중복 발송된다. 백업 대상 잡은 밤 발송을 막도록 `within_kst_hours`로 스스로 거른다. `JOB_RUNNER=actions`는 자격증명 키 없이 뜨고 KIS 시세 폴백을 건너뛴다.
-- 단일 인스턴스 전제 — 2개↑(무중단 재배포 겹침 포함)면 선점 키가 없는 잡은 중복 실행된다.
 
 ### 횡단 관심사
 
@@ -348,7 +181,7 @@ db.add(obj); await db.commit(); await db.refresh(obj)
 
 **계좌 소유권**: account_id를 받는 라우터는 직접 조회 금지 → `get_owned_account`/`get_owned_or_404`(타 유저 계좌는 404로 통일).
 
-**새 라우터/모델**: 라우터는 `api/v1/router.py`에 `include_router()`. 모델은 `app/models/__init__.py`에 import. E2E 순서: 모델 → 스키마 → 서비스 → 라우터 → router 등록 → models/__init__ import → 마이그레이션 → 테스트 → 이 문서 목록 갱신.
+**새 라우터/모델**: 라우터는 `api/v1/router.py`에 `include_router()`. 모델은 `app/models/__init__.py`에 import. E2E 순서: 모델 → 스키마 → 서비스 → 라우터 → router 등록 → models/__init__ import → 마이그레이션 → 테스트 → `app/api`·`app/services` 문서 목록 갱신.
 
 **Rate Limiting**: `@limiter.limit("X/minute")`를 달면 시그니처에 `request: Request` 필수.
 ```python

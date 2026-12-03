@@ -15,7 +15,7 @@ logger = structlog.get_logger()
 # 잡이 "missed"로 조용히 버려진다. coalesce=True라 늦게 실행돼도 1회로 합쳐지므로 넉넉히 잡는다.
 # 주의: jobstore가 메모리라 프로세스 재시작(재배포/Render 무료 플랜 슬립) 사이에 놓친 잡은 이 값과 무관하게
 # 복구되지 않는다 — 슬립은 Supabase pg_cron 핑(scripts/supabase_keepalive_cron.sql)이
-# 막는다 (backend/CLAUDE.md "스케줄러 실행 제약").
+# 막는다 (app/jobs/CLAUDE.md "스케줄러 실행 제약").
 MISFIRE_GRACE_SECONDS = 900
 
 scheduler = AsyncIOScheduler(

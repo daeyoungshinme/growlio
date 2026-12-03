@@ -1,0 +1,22 @@
+# 화면 컴포넌트
+
+> 공통 규칙은 `frontend/CLAUDE.md`. 여기엔 **한 줄 요약 + 코드만 봐선 모르는 함정**만 적는다.
+
+**주요 화면 컴포넌트 — 진입 지점과 함정만**
+
+- `dashboard/ActionItemsCard` — 홈 "지금 할 일"(`GET /dashboard/action-items`). **홈에서 리밸런싱을 다루는 유일한 카드**(REBALANCE 행 + 시장 신호 배지). 배지 상수 `utils/marketSignalBadge.ts`, 우선순위·마감 라벨 `utils/actionPriority.ts`(둘 다 공용).
+- `tax/{IsaMaturityCard,PensionContributionCard,HealthInsuranceRiskCard}` — 계획탭 › 절세의 `TaxLimitsSection`이 렌더(건보 카드는 항상). ISA 카드 앵커 `#isa-status`는 백엔드 절세 CTA 링크와 같아야 함.
+- `tax/TaxTabContainer` — 계획탭 "절세"(절세 화면 컴포넌트는 전부 `tax/`)(`?taxTab=`, `?taxAccount=`). 옛 `/assets?portfolioTab=세금` 링크는 `utils/legacyTabRedirect.ts`가 옮김.
+- `dashboard/AllocationHistoryCard` — 홈 "자산 추이" + 자산탭 투자현황(계좌를 고른 경우만, `accountId`·별도 storageKey·기본 접힘). 접힌 동안 차트 청크·이력을 받지 않는다
+- `portfolio/AllocationCard` — 자산탭 비중 분석(국내/해외·지수). 하위 뷰 `portfolio/allocation/`. 종목별 비중은 아래 보유 종목 목록(비중 열·비중순)이 담당 — "종목" 보기를 다시 만들지 말 것.
+- `assets/AccountHistoryTab` — 계좌관리 "내역"(`?history=` 현금 흐름/매수 내역).
+- `rebalancing/GoalAdjustTab` — 목표 조정(추천·전술 서브탭). 상단 포트폴리오 선택기는 **전술 모드만**, 추천은 `RecommendationCard` 적용 영역 select에서 고름 — 선택은 둘 다 URL `portfolioId` 공유. 콘텐츠 ErrorBoundary/Suspense는 **`key={mode}`로 모드마다 새 경계** — React Router v7이 URL 변경을 `startTransition`으로 감싸 공유 경계면 이전 모드 화면이 남는다.
+- `rebalancing/TacticalAllocationTab` — 전술 배분. 적용은 `POST /tactical/{id}/apply`(**주문 없음**) 후 포트폴리오 탭 실행 흐름으로. 차트 지표는 이 탭이 아니라 진단 탭. **설정 upsert는 항상 현재 `tilt_shift_pct`·`dip_shift_pct`·`use_macro`를 함께 보낸다**(생략 시 서버 기본값으로 덮임).
+- `rebalancing/RecommendationCard` — 목표 역산 추천. 콜드 계산이 수십 초라 **카드 전체를 막지 않고 결과 영역만 로딩**. `RebalancingPage`가 같은 queryKey로 미리 발화.
+- **자동화 설정 모달(`RebalancingAlertModalRouter`)의 호스트는 `PortfolioManageTab` 하나뿐** — 다른 진입점은 `portfolioId=<id>&openAlert=1`(`openAlert=dca`는 적립식 자동매수 프리셋) URL 파라미터로 요청. 모달을 직접 마운트하지 말 것.
+- `invest/ChallengeSection` — 챌린지 탭. 홈 요약 `dashboard/ChallengeProgressCard`, 네비 빨간 점 `useChallengeNudge`(챌린지 목록으로 판정 — 기준일 20일은 백엔드 `_NUDGE_DAY_OF_MONTH`와 같게).
+- `invest/GoalSettingWizard` — 목표 최초 설정 6단계 마법사(`InvestPlanPage`의 재설정 모달과 별개).
+- `invest/FxPlanCard` — 계획 › 환전 탭(`GET /invest/fx-plan`). 구간 알림은 `syncFxPlanAlerts`로 한 번에 맞춘다(서버 규칙은 백엔드 `fx_plan_service`). 알림 등록 상태 `utils/fxPlanAlerts.planAlertState`는 **범위(`portfolioId`/`fxNeedId`)를 넣어 비교** — 항목 알림은 `portfolio_id`가 null이라 범위 없이 비교하면 적립 계획 알림으로 센다. `InvestPlanPage`가 `FX_PLAN_DEFAULT_MONTHS`로 프리페치하므로 카드 기본 기간과 맞출 것. 하단 `FxExtraNeedsSection`(추가 환전)은 상태 분기 밖 — 해외 포트폴리오가 없어도 보인다. 보관 계좌가 적립 계획 보유 달러를 줄이므로 `invalidateFxExtraNeedData`가 `fxPlanBase`도 지운다.
+- `invest/DipBuyCard` — 적립 계획 탭 "낙폭 추매 안내"(주문 없음). ETF 목록은 **대안**(하나만 산다), 후보가 추천 등록 후보라 `invalidateGoalRecommendationData`도 이 카드를 지운다. 앵커 `#dip-buy`(`DIP_BUY_ANCHOR`)는 백엔드 링크·푸시와 같아야 함. `DEFAULT_DIP_BUY_TIERS`·`utils/dipBuyAllocation.shrinkAllocations`는 백엔드(`DEFAULT_TIERS`·`shrink_allocations`)와 **같은 규칙**
+
+**Android 홈 위젯**: `useWidget.ts` ↔ `plugins/WidgetPlugin.ts` ↔ 네이티브 `android/app/src/main/java/com/growlio/app/{GrowlioWidget,WidgetPlugin}.java` — 위젯 UI 변경 시 Java도 함께.

@@ -6,10 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 > 백엔드 전용 규칙/명령: `backend/CLAUDE.md`
 > 프론트엔드 전용 규칙/명령: `frontend/CLAUDE.md`
+> 더 좁은 영역의 목록·함정은 하위 디렉터리 `CLAUDE.md`(`backend/app/{api,services,services/rebalancing,services/goal,jobs}`, `frontend/src/{components,hooks}`) — 해당 디렉터리 파일을 Read로 열 때만 로드된다
 
 ## Project Overview
 
-**Growlio** — 한국투자증권(KIS)/키움증권(Kiwoom)/토스증권(Toss) API를 연동하는 자산관리 웹앱. React SPA + FastAPI 백엔드 구조.
+**Growlio** — 한국투자증권(KIS)/키움증권(Kiwoom)/토스증권(Toss)/메리츠증권(Meritz) API를 연동하는 자산관리 웹앱. React SPA + FastAPI 백엔드 구조.
 
 ## Prerequisites
 
@@ -83,8 +84,11 @@ growlio/
 - Render는 `autoDeployTrigger: checksPass` — main의 CI가 통과해야 배포된다(대시보드가 Blueprint 동기화 상태여야 반영).
 - **마이그레이션은 자동 실행되지 않는다**(Render 무료 플랜은 pre-deploy 미지원). 스키마 변경이 있으면 **코드 배포 전에** `backend/.env`의 `MIGRATION_DATABASE_URL`을 운영 DB로 지정하고 `cd backend && uv run python scripts/bootstrap_alembic.py && uv run alembic upgrade head`.
 - `/metrics`는 `METRICS_TOKEN`으로 보호된 채 유지되지만 저장소에 수집 구성은 없다.
-- `.github/` — 3개 워크플로우: `ci.yml` (lint/test/build + 이미지 빌드 스모크 `docker-build` + 보안 스캔(TruffleHog·bandit·pip-audit·npm audit) + 네이티브 변경 시 `android` assembleDebug + PR `coverage-comment`, push·PR마다), `build-android.yml` (APK 빌드, tag push 또는 workflow_dispatch 수동 실행 — 웹 빌드·`cap sync`·Gradle을 한 잡에서 실행, 저장소 Variables `VITE_API_DOMAIN`/`VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`/`VITE_REDIRECT_URL` 필수, release는 키스토어 Secrets 필요), `alerts-fallback.yml` (3시간마다 — GitHub 지연이 커서 저녁 창을 놓치지 않으려고. Render가 죽어도 적립·추매 알림만 직접 보내는 백업, 주문 없음. Secrets `DATABASE_URL`·`RESEND_API_KEY`·`EMAIL_FROM`·`FIREBASE_CREDENTIALS_JSON`, Variable `FRONTEND_URL` — 자격증명 키는 두지 않는다).
-- **Render 무료 플랜은 15분 무요청 시 잠들고 스케줄러도 함께 멈춘다** — 깨우기는 `backend/scripts/supabase_keepalive_cron.sql`(공유 Supabase에 수동 적용, 평일 07:20~다음 날 01:00 KST만). `backend/CLAUDE.md` "스케줄러 실행 제약".
+- `.github/workflows/` 3개:
+  - `ci.yml` (push·PR마다) — lint/test/build, 이미지 빌드 스모크 `docker-build`, 보안 스캔(TruffleHog·bandit·pip-audit·npm audit), 네이티브 변경 시 `android` assembleDebug, PR `coverage-comment`
+  - `build-android.yml` (tag push·수동) — 웹 빌드·`cap sync`·Gradle을 한 잡에서 실행해 APK 빌드. 저장소 Variables `VITE_API_DOMAIN`/`VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`/`VITE_REDIRECT_URL` 필수, release는 키스토어 Secrets 필요
+  - `alerts-fallback.yml` (3시간마다 — GitHub 지연이 커서 저녁 창을 놓치지 않으려고) — Render가 죽어도 적립·추매 알림만 직접 보내는 백업, 주문 없음. Secrets `DATABASE_URL`·`RESEND_API_KEY`·`EMAIL_FROM`·`FIREBASE_CREDENTIALS_JSON`, Variable `FRONTEND_URL`. **자격증명 키는 두지 않는다**
+- **Render 무료 플랜은 15분 무요청 시 잠들고 스케줄러도 함께 멈춘다** — 깨우기는 `backend/scripts/supabase_keepalive_cron.sql`(공유 Supabase에 수동 적용, 평일 07:20~다음 날 01:00 KST만). `backend/app/jobs/CLAUDE.md` "스케줄러 실행 제약".
 
 ---
 
@@ -122,8 +126,8 @@ cd frontend && npm run lint -- --max-warnings 0 && npm run format:check && npm r
 
 - 모델을 바꿨으면 `cd backend && uv run alembic check`도 — 마이그레이션 누락은 위 단계를 모두 통과하고 CI에서만 실패한다(로컬 DB 필요).
 - Windows pytest 종료 코드 `-1073741819`는 실패가 아님 (`backend/CLAUDE.md` Tests).
-- 파일 추가·삭제·이동 시 `backend/CLAUDE.md`·`frontend/CLAUDE.md`의 해당 목록(라우터·서비스·훅·유틸 등)도 함께 갱신 — 각 목록이 "추가/삭제 시 갱신"을 전제로 유지됨.
-- CLAUDE.md 항목은 **한 줄 요약 + 코드만 봐선 모르는 함정**까지만. 구현 세부·설계 경위·`plans/NN` 이력은 계획서와 커밋 메시지에 남기고 여기엔 쓰지 않는다(하위 CLAUDE.md는 해당 디렉토리 작업 때마다 통째로 컨텍스트에 로드됨).
+- 파일 추가·삭제·이동 시 가장 가까운 `CLAUDE.md`의 해당 목록(라우터·서비스·잡·훅·유틸 등)도 함께 갱신 — 각 목록이 "추가/삭제 시 갱신"을 전제로 유지됨.
+- CLAUDE.md 항목은 **한 줄 요약 + 코드만 봐선 모르는 함정**까지만. 구현 세부·설계 경위·`plans/NN` 이력은 계획서와 커밋 메시지에 남기고 여기엔 쓰지 않는다(하위 CLAUDE.md는 해당 디렉토리 작업 때마다 통째로 컨텍스트에 로드됨). 새 항목은 **그 규칙이 필요한 가장 좁은 디렉터리** 문서에 넣고, 여러 영역에 걸친 것만 상위에 둔다.
 
 ---
 
