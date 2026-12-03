@@ -8,7 +8,7 @@
 -- growlio 테이블이 아니어서 env.py의 include_name 필터 밖이고, 로컬 Docker DB에는 pg_cron이 없다.
 --
 -- pg_cron을 쓸 수 없으면 cron-job.org(무료, 1~5분 간격)나 UptimeRobot(5분)에 같은 URL을 등록해도 된다.
--- 등록 뒤 설정 › 알림의 "서버 자동 점검"이 48시간 동안 중단 0인지 확인하고 .github/workflows/keep-alive.yml을 지운다.
+-- 등록 뒤 운영 화면의 설정 › 알림 "서버 자동 점검"에 새 중단이 생기지 않는지 확인한다.
 
 create extension if not exists pg_cron;
 create extension if not exists pg_net;

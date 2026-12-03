@@ -48,6 +48,33 @@ describe("AutomationHealthNote", () => {
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("서버가 2번, 모두 3시간 10분 멈췄어요");
     expect(status).toHaveTextContent("최근:");
+    expect(status).toHaveTextContent("정액 적립만 같은 날 서버가 다시 켜지면 늦게 실행돼요");
+    expect(status).not.toHaveTextContent("로컬 서버 기록");
+  });
+
+  it("비운영 서버 기록이면 로컬 기록임을 표시한다", async () => {
+    vi.mocked(fetchAutomationHealth).mockResolvedValue({
+      ...base,
+      is_production: false,
+      outage_count: 1,
+      outage_minutes: 600,
+      outages: [
+        {
+          start: "2026-12-02T14:06:00Z",
+          end: "2026-12-03T00:04:00Z",
+          minutes: 598,
+          ongoing: false,
+        },
+      ],
+    });
+    renderWithProviders(<AutomationHealthNote />);
+    expect(await screen.findByRole("status")).toHaveTextContent("로컬 서버 기록이에요");
+  });
+
+  it("중단이 없어도 비운영 서버면 로컬 기록임을 표시한다", async () => {
+    vi.mocked(fetchAutomationHealth).mockResolvedValue({ ...base, is_production: false });
+    renderWithProviders(<AutomationHealthNote />);
+    expect(await screen.findByText(/로컬 서버 기록 · 최근 7일/)).toBeInTheDocument();
   });
 
   it("진행 중 구간은 '지금까지'로 표시", async () => {

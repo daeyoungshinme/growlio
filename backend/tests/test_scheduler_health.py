@@ -139,7 +139,8 @@ def test_state_keys_separate_non_production(monkeypatch):
     assert svc.state_keys() == ("scheduler:heartbeat:development", "scheduler:outages:development")
 
 
-def test_automation_health_endpoint(override_settings):
+@pytest.mark.parametrize(("app_env", "expected"), [("production", True), ("development", False)])
+def test_automation_health_endpoint(override_settings, monkeypatch, app_env, expected):
     from app.api.deps import get_current_user
     from app.core.database import get_db
 
@@ -149,6 +150,7 @@ def test_automation_health_endpoint(override_settings):
         outages=[svc.Outage(NOW - timedelta(hours=2), NOW - timedelta(hours=1))],
     )
     app = setup_app(make_user(), make_mock_db())
+    monkeypatch.setattr(svc.settings, "app_env", app_env)
     try:
         with (
             patch("app.api.v1.settings.get_scheduler_health", new=AsyncMock(return_value=health)),
@@ -161,6 +163,7 @@ def test_automation_health_endpoint(override_settings):
         assert data["outage_minutes"] == 60
         assert data["window_days"] == 7
         assert data["outages"][0]["ongoing"] is False
+        assert data["is_production"] is expected
     finally:
         app.dependency_overrides.pop(get_current_user, None)
         app.dependency_overrides.pop(get_db, None)

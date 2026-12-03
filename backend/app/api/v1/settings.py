@@ -146,6 +146,7 @@ async def get_automation_health(
             SchedulerOutageOut(start=o.start, end=o.end, minutes=o.minutes, ongoing=o.ongoing)
             for o in health.outages[:5]
         ],
+        is_production=settings.app_env == "production",
     )
 
 
