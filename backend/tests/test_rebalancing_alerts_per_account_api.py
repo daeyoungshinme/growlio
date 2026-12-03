@@ -336,14 +336,17 @@ class TestTriggerAccountRebalancingAlertTest:
 class TestValidateAutoExecutionAccount:
     """plans/62 A9 — 비활성(삭제·숨김) 계좌는 AUTO 실행 계좌로 받지 않는다(실행 경로는 활성 계좌만 주문)."""
 
-    async def test_meritz_is_manual_only(self, mock_db):
-        """메리츠는 실계좌 검증 전이라 수동 주문만 된다(plans/166)."""
+    async def test_meritz_allowed_but_toss_rejected(self, mock_db):
+        """메리츠는 실계좌 검증을 마쳐 자동 실행 계좌로 받는다(plans/166 배치 C). 토스는 주문 미구현."""
         import pytest
         from fastapi import HTTPException
 
         from app.api.v1.rebalancing_alerts import _validate_auto_execution_account
 
         mock_db.scalar = AsyncMock(return_value=MagicMock(asset_type="STOCK_MERITZ"))
+        await _validate_auto_execution_account(mock_db, uuid.uuid4(), uuid.uuid4())
+
+        mock_db.scalar = AsyncMock(return_value=MagicMock(asset_type="STOCK_TOSS"))
         with pytest.raises(HTTPException) as exc_info:
             await _validate_auto_execution_account(mock_db, uuid.uuid4(), uuid.uuid4())
         assert exc_info.value.status_code == 422

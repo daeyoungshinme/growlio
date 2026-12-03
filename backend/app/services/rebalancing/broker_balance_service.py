@@ -2,7 +2,7 @@
 
 세 브로커 모두 이 헬퍼에 도달한다(엔드포인트 게이트·`active_broker_accounts_stmt()`·프론트
 필터가 STOCK_TOSS 포함). 단 **주문 실행**은 별개다 — 토스 Open API에 주문 클라이언트가
-없어 `execution_service.py`/`order_builder.py`는 KIS/키움만 통과시킨다(토스·메리츠는 진단·잔고까지만).
+없어 `execution_service.py`/`order_builder.py`는 KIS/키움/메리츠만 통과시킨다(토스는 진단·잔고까지만).
 """
 
 from __future__ import annotations

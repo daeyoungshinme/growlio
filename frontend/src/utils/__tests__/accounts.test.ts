@@ -108,9 +108,10 @@ describe("isOrderExecutableAccount", () => {
 });
 
 describe("isAutoExecutableAccount", () => {
-  it("메리츠는 수동 주문만 되고 자동 실행 계좌로는 고를 수 없다", () => {
+  it("KIS/키움/메리츠만 자동 실행 계좌로 고를 수 있다", () => {
     expect(isAutoExecutableAccount("STOCK_KIS")).toBe(true);
     expect(isAutoExecutableAccount("STOCK_KIWOOM")).toBe(true);
-    expect(isAutoExecutableAccount("STOCK_MERITZ")).toBe(false);
+    expect(isAutoExecutableAccount("STOCK_MERITZ")).toBe(true);
+    expect(isAutoExecutableAccount("STOCK_TOSS")).toBe(false);
   });
 });

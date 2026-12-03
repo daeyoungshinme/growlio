@@ -58,7 +58,7 @@ def _reject_if_per_account_scope(portfolio: Portfolio) -> None:
 
 
 async def _validate_auto_execution_account(db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> None:
-    """AUTO 모드 실행 계좌(account_id 지정됨)가 활성 KIS/키움 연동 계좌인지 검증한다. 아니면 422.
+    """AUTO 모드 실행 계좌(account_id 지정됨)가 활성 KIS/키움/메리츠 연동 계좌인지 검증한다. 아니면 422.
 
     실행 경로(execution_service)는 활성 계좌만 주문하므로, 비활성 계좌를 받아두면 매번 조용히 실패한다.
     """
@@ -66,7 +66,7 @@ async def _validate_auto_execution_account(db: AsyncSession, account_id: uuid.UU
     if not exec_account or exec_account.asset_type not in AUTO_EXECUTABLE_ASSET_TYPES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="자동 실행 계좌는 KIS/키움 연동 계좌만 사용할 수 있습니다",
+            detail="자동 실행 계좌는 KIS/키움/메리츠 연동 계좌만 사용할 수 있습니다",
         )
 
 
@@ -232,7 +232,7 @@ async def upsert_rebalancing_alert(
         if body.account_id is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="자동 실행 모드에는 KIS/키움 연동 계좌를 선택해야 합니다",
+                detail="자동 실행 모드에는 KIS/키움/메리츠 연동 계좌를 선택해야 합니다",
             )
         await _validate_auto_execution_account(db, body.account_id, current_user.id)
     elif body.account_id is not None:

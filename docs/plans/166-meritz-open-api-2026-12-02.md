@@ -156,7 +156,13 @@ Growlio는 KIS·키움(조회+주문), 토스(조회 전용)를 지원한다. �
 1. `overseas/orders/estimate`의 `oder_crnc_oder_able_camt`(N 기준)가 결제 전 매도 대금을 이미 포함하는지. 포함이면 `meritz_ops`의 `pending_sell_usd` 가산을 뺀다(지금은 더한다 — 과대면 증권사가 거부한다).
 2. `overseas/orders/history`의 `oder_date`가 KST인지 현지일인지(지금은 ±1일 조회라 어느 쪽이든 동작).
 
-## 배치 C — 자동 실행 개방 (실계좌 검증 뒤)
+**실측(2026-12-03, 사용자 실계좌 조회)**
+- USD `stnd_deps_camt=23,315.65`, `stnd_evdn_camt=1,339.10`, `oder_crnc_oder_able_camt=21,976.55`(=예수금-증거금, `estm_frcr_amt`와 같은 값), `camt=0`. 통합증거금 Y·N 응답이 같다.
+- 조회 시점에 `camt`가 0이라 **1번(결제 전 매도 대금 포함 여부)은 판정하지 못했다.** 가산을 유지한다 — 과대면 증권사가 거부할 뿐이고, 빼면 매도→매수가 거짓 SKIPPED될 수 있다. 해외 매도 직후 같은 조회로 확정한다.
+- 2번: `oder_date`는 **미국 현지일**(KST 10-02 02:10 주문이 20261001). 취소 조회·폴백 날짜를 미국 동부일로 바꿨다(배치 C).
+- Arca ETF 접미사는 `.AX`(SCHD.AX·VOO.AX).
+
+## 배치 C — 자동 실행 개방 (2026-12-03 구현, 사용자가 1주 시험 확인)
 - 검증(사용자, 장중): 체결되지 않을 낮은 지정가로 미국 ETF 1주 매수 → 앱에서 취소 → 메리츠 앱에서 확인. Arca ETF(SCHD 등) 1건 포함, 국내 1주도 같은 방식.
 - `AUTO_EXECUTABLE_ASSET_TYPES`(백엔드·프론트)에 `STOCK_MERITZ` 추가, "메리츠는 수동 주문만" 문구 정리(`AlertModeSection`·`NoTradableAccountNotice`·`AlertQuickDcaSection`·`rebalancing_alerts` 422).
 

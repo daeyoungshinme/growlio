@@ -1,4 +1,4 @@
-"""메리츠 리밸런싱 주문 실행 — 국내주식·미국주식 (plans/166 배치 B). 수동 실행 전용(`AUTO_EXECUTABLE_ASSET_TYPES`)."""
+"""메리츠 리밸런싱 주문 실행 — 국내주식·미국주식 (plans/166 배치 B)."""
 
 from __future__ import annotations
 

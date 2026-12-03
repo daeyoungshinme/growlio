@@ -28,7 +28,7 @@ export function AlertQuickDcaSection({
       <p className="text-xs text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg px-3 py-2 leading-relaxed">
         매월 지정한 날짜에 정한 금액(비우면 예수금 전체)을 포트폴리오 목표 비중대로 나눠 자동
         매수합니다. 미리 계좌에 입금해두세요 (Growlio가 은행 이체·환전을 대신 해주지는 않습니다).
-        토스·메리츠 계좌는 자동매수를 지원하지 않습니다.
+        토스 계좌는 자동매수를 지원하지 않습니다.
       </p>
 
       <div>

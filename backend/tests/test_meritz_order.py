@@ -20,7 +20,7 @@ from app.providers.http_client import BrokerRequestError, is_outcome_unknown_mes
 OVERSEAS = f"{MERITZ_BASE_URL}/trading/v1/overseas/orders"
 DOMESTIC = f"{MERITZ_BASE_URL}/trading/v1/orders"
 ACCEPTED = {"data": {"oder_no": 284260, "warn_cls_code": "0", "warn_msg": ""}, "rsp_cd": "0001", "tr_cont": "0"}
-ORDERED_AT = datetime(2026, 12, 3, 15, 30, tzinfo=UTC)  # KST 12-04 00:30
+ORDERED_AT = datetime(2026, 12, 3, 15, 30, tzinfo=UTC)  # KST 12-04 00:30, 미국 동부 12-03 10:30
 
 
 @pytest.fixture(autouse=True)
@@ -152,7 +152,7 @@ class TestCancel:
 
     @staticmethod
     def _row(**kw) -> dict:
-        row = {"oder_date": "20261204", "oder_no": 284260, "iscd": "SCHD.K"}
+        row = {"oder_date": "20261203", "oder_no": 284260, "iscd": "SCHD.K"}
         return {**row, "oder_dqty": "10.0000", "cntg_dqty": "4.0000", "ncnt_odqt": 0, **kw}
 
     def _history(self, httpx_mock: HTTPXMock, rows: list[dict]) -> None:
@@ -160,8 +160,8 @@ class TestCancel:
 
     @pytest.mark.asyncio
     async def test_overseas_sends_remaining_qty_and_history_date(self, httpx_mock: HTTPXMock):
-        """다른 날 같은 번호보다 실행일 행을, 잔량은 ncnt_odqt가 아니라 주문-체결로 구한다."""
-        other_day = self._row(oder_date="20261203", cntg_dqty="0")
+        """다른 날 같은 번호보다 실행일(미국 현지일) 행을, 잔량은 ncnt_odqt가 아니라 주문-체결로 구한다."""
+        other_day = self._row(oder_date="20261204", cntg_dqty="0")
         other_ticker = self._row(iscd="VOO.K", cntg_dqty="0")
         self._history(httpx_mock, [other_day, other_ticker, self._row()])
         httpx_mock.add_response(method="POST", url=f"{OVERSEAS}/cancel", json=ACCEPTED)
@@ -169,9 +169,9 @@ class TestCancel:
         await self._cancel()
 
         params = httpx_mock.get_requests()[0].url.params
-        assert (params["oder_sta_date"], params["oder_fin_date"]) == ("20261203", "20261205")
+        assert (params["oder_sta_date"], params["oder_fin_date"]) == ("20261202", "20261204")
         assert _last_body(httpx_mock) == {
-            "oder_date": "20261204",
+            "oder_date": "20261203",
             "orgl_oder_no": "284260",
             "oder_cls_code": "01",
             "odqt": "6",
@@ -194,7 +194,7 @@ class TestCancel:
         await self._cancel()
 
         body = _last_body(httpx_mock)
-        assert (body["oder_date"], body["odqt"]) == ("20261204", "10")
+        assert (body["oder_date"], body["odqt"]) == ("20261203", "10")
 
     @pytest.mark.asyncio
     async def test_domestic_cancels_everything_left(self, httpx_mock: HTTPXMock):

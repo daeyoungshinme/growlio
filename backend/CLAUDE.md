@@ -155,7 +155,7 @@ _alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토�
 - `drift_rule.py` — 이탈 판정 단일 규칙(절대 %p **또는** 상대 `relative_threshold_pct`). 프론트 `utils/portfolio.isDriftingItem`과 **같아야 함**. `shrink_to_band`(알림 `trade_to_band`)는 **그룹 펼침·시세 갱신 전에** — 수량이 `target_value_krw`에서 파생된다. 상대 기준은 `alert_relative_threshold`로 읽는다(MagicMock 속성이 `float()`로 1.0이 되는 것 방지)
 - `timing_verdict.py` — 진단 행 시점 판정(순수). 보류(HOLD)는 호출부가 `is_market_signal_blocking_auto_mode` 결과를 넘긴다 — 자동 실행과 같은 판정이어야 화면과 동작이 어긋나지 않는다
 - `strategy_service.py` · `alert_scope.py`(계좌 범위 + 알림용 overview·분석 `load_alert_overview`·`analyze_alert_overview`) · `alert_test.py` · `diagnosis_service.py`(설명 전용, alert 아님) · `overview_enrichment.py` · `_alert_queries.py`
-- `broker_balance_service.py` — 4사 실시간 잔고(+달러 예수금 `deposit_usd` — 원화주문 여부는 응답에 없고 화면이 계좌 목록 값을 쓴다). **주문 실행은 KIS/키움/메리츠**(토스 주문 API 미구현), 자동 실행은 KIS/키움만(`AUTO_EXECUTABLE_ASSET_TYPES`)
+- `broker_balance_service.py` — 4사 실시간 잔고(+달러 예수금 `deposit_usd` — 원화주문 여부는 응답에 없고 화면이 계좌 목록 값을 쓴다). **주문 실행은 KIS/키움/메리츠**(토스 주문 API 미구현), 자동 실행 계좌는 `AUTO_EXECUTABLE_ASSET_TYPES`
 
 **목표 역산 추천 (`goal/`)**
 - `goal_recommendation_service.py` — 전체 자산 기준 진입점(필요수익률 역산 → MVO, 자동 반영 없음). 1h 캐시 + stale(1d) SWR(`refresh_recommendation_in_background` 공용). **캐시 키는 사용자별 세대 포함 — 무효화는 `invalidate_goal_recommendation_caches`(세대 교체)로만, 세대는 설정을 읽기 *전에* `get_goal_recommendation_generation`으로 잡는다**(계산 중 저장이 옛 결과로 덮이는 경합). sync는 `positions_changed=True`일 때만 무효화
@@ -239,7 +239,7 @@ toss/           **IP 관리에 서버 IP 등록 필수**(미등록 403 edge-bloc
 meritz/         **오류가 전부 HTTP 500 + 본문 `rsp_cd`**(입력 오류·rate limit `EGW00200`·토큰 만료까지) — `broker_request(raise_error_body=)`로 본문 코드 판정.
                 성공 코드는 API마다 다름(0000/5766/0001) — 200이면 성공. `mac_address` 헤더 필수(값 검증 없음, 고정 더미). 샌드박스 없음.
                 통합 보유종목은 해외 행(J)이 섞여 버리고 해외는 전용 API. AMEX(0066)에 Arca ETF가 섞여 `"US"`로 두고 Yahoo 보강
-                주문(`order.py`): **`warn_cls_code`≠0이면 `rsp_cd=0001`이어도 미접수**(자동 재전송 금지), `EGW00002`는 접수 여부 불명. 해외 취소는 주문내역에서 일자·잔량 조회
+                주문(`order.py`): **`warn_cls_code`≠0이면 `rsp_cd=0001`이어도 미접수**(자동 재전송 금지), `EGW00002`는 접수 여부 불명. 해외 취소는 주문내역에서 일자(**미국 현지일**)·잔량 조회
 providers/
   http_client.py broker_request(retry_on_request_error=False)는 주문·취소 접수 전용 — 응답 유실 시 중복 주문 방지(5xx도 재시도 안 함).
                 잔고 연속조회 **상한 도달·연속키 반복 시 부분 목록 대신 raise**(부분 결과는 나머지 보유를 "매도됨"으로 만듦)
@@ -258,7 +258,7 @@ utils/
 limiter.py      키는 rate_limit_key(JWT sub / X-Forwarded-For 첫 hop — Vercel 프록시라 client.host는 공용).
                 **인증 없이 상태를 바꾸거나 토큰을 받는 라우트는 ip_rate_limit_key + peer_rate_limit_key 두 데코레이터를 겹친다**(테스트가 검사)
 enums.py        도메인 StrEnum — 매직 스트링 대신
-constants.py    시장·자산유형 집합, ORDER_EXECUTABLE_ASSET_TYPES(토스 제외, 수동 주문·취소), AUTO_EXECUTABLE_ASSET_TYPES(메리츠도 제외 — 실계좌 검증 전), is_non_tradable(). **새 브로커는 여기에만 추가**(서비스별 로컬 집합 금지)
+constants.py    시장·자산유형 집합, ORDER_EXECUTABLE_ASSET_TYPES(토스 제외, 수동 주문·취소), AUTO_EXECUTABLE_ASSET_TYPES(자동 실행 — 새 브로커는 실계좌 검증 뒤), is_non_tradable(). **새 브로커는 여기에만 추가**(서비스별 로컬 집합 금지)
 exceptions.py   AppError 계열(전역 핸들러가 변환) + SyncError 계열
 scheduler.py    init_scheduler()의 jobs 스펙 리스트
 ```
