@@ -134,7 +134,7 @@ describe("RebalancingConfirmStep", () => {
   it("주문 가능 계좌가 없거나 주문이 0건이면 안내한다", () => {
     ctx.value = makeContext({ tradableAccounts: [] });
     const { unmount } = render(<RebalancingConfirmStep ordersCount={0} />);
-    expect(screen.getByText("연결된 KIS/키움 계좌가 없습니다.")).toBeDefined();
+    expect(screen.getByText("연결된 KIS/키움/메리츠 계좌가 없습니다.")).toBeDefined();
     unmount();
 
     ctx.value = makeContext();

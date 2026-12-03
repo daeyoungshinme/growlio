@@ -67,6 +67,13 @@ def decrypt_kiwoom_credentials(account: AssetAccount) -> tuple[str, str] | None:
     return decrypt(account.kiwoom_app_key), decrypt(account.kiwoom_app_secret)
 
 
+def decrypt_meritz_credentials(account: AssetAccount) -> tuple[str, str] | None:
+    """계좌의 메리츠 App Key/Secret을 복호화한다. 둘 중 하나라도 미설정이면 None."""
+    if not account.meritz_app_key or not account.meritz_app_secret:
+        return None
+    return decrypt(account.meritz_app_key), decrypt(account.meritz_app_secret)
+
+
 async def get_kis_user_credentials(user_id: uuid.UUID, db: AsyncSession) -> dict | None:
     """유저의 활성 KIS 계좌 자격증명을 조회해 액세스 토큰까지 발급한다.
 

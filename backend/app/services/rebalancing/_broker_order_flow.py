@@ -1,4 +1,4 @@
-"""KIS·키움 공용 주문 흐름 — 매도→매수 순서, 매도 보유수량 clamp, FULL 전략 매수 예산 clamp.
+"""KIS·키움·메리츠 공용 주문 흐름 — 매도→매수 순서, 매도 보유수량 clamp, FULL 전략 매수 예산 clamp.
 
 브로커마다 다른 것은 잔고·예산 조회 API, 단건 주문 함수, 해외 보유수량 키뿐이라 `BrokerOrderOps`로 주입한다.
 각 실행기는 호출마다 ops를 만들고, 그 콜러블은 실행기 모듈의 이름을 **호출 시점에** 조회한다
@@ -53,9 +53,10 @@ class BrokerOrderOps:
     overseas_position_key: Callable[[dict], str]
     overseas_order_key: Callable[[ExecutionOrderItem], str]
     log_prefix: str = ""
-    # 해외 매수 결제 여력(달러·원화주문) — 있으면 해외 매수를 주문마다 판정한다(키움, plans/140).
+    # 해외 매수 결제 여력(달러·원화주문) — 있으면 해외 매수를 주문마다 판정한다(키움·메리츠, plans/140).
     # None이면 판정 없이 발주
     overseas_buy_funding: Callable[[], Awaitable[OverseasFunding]] | None = None
+    usd_short_hint: str = "환전하세요."  # 달러 부족 SKIPPED 문구 뒤에 붙는 증권사별 안내
 
 
 def _held_qty(positions: list[dict], key: Callable[[dict], str]) -> dict[str, int]:
@@ -155,11 +156,8 @@ async def _execute_domestic_buys_within_budget(
     return results
 
 
-def usd_short_message(required: float, available: float) -> str:
-    return (
-        f"달러 예수금이 부족해 매수를 건너뜁니다(필요 약 ${required:,.2f}, 남은 ${available:,.2f}). "
-        "환전하거나, 키움 원화주문을 신청했다면 계좌관리에서 '원화주문'을 켜세요."
-    )
+def usd_short_message(required: float, available: float, hint: str) -> str:
+    return f"달러 예수금이 부족해 매수를 건너뜁니다(필요 약 ${required:,.2f}, 남은 ${available:,.2f}). {hint}"
 
 
 def krw_order_short_message(required: float, available: float) -> str:
@@ -235,7 +233,11 @@ async def execute_overseas_buys_with_funding(ops: BrokerOrderOps, buys: list[Exe
                 required_usd=round(required, 2),
                 available_usd=round(usd_left, 2),
             )
-            results.append(OrderResult.for_order(order, "SKIPPED", error_msg=usd_short_message(required, usd_left)))
+            results.append(
+                OrderResult.for_order(
+                    order, "SKIPPED", error_msg=usd_short_message(required, usd_left, ops.usd_short_hint)
+                )
+            )
             continue
         if krw_left is None:
             # 실환율이 없어 원화 여력을 달러로 못 바꾼다 — 판정 없이 보내 증권사에 맡긴다

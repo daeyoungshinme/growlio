@@ -23,6 +23,7 @@ from app.meritz.constants import (
     MERITZ_HOLDINGS_PATH,
     MERITZ_MAX_PAGES,
     MERITZ_OVERSEAS_CURRENCIES_PATH,
+    MERITZ_OVERSEAS_ESTIMATE_PATH,
     MERITZ_OVERSEAS_HOLDINGS_PATH,
     OVERSEAS_EXCHANGE_MARKETS,
     OVERSEAS_ROW_FLAG,
@@ -31,7 +32,7 @@ from app.meritz.constants import (
 logger = structlog.get_logger()
 
 
-def _num(value: Any) -> float:
+def parse_num(value: Any) -> float:
     """정수·소수 문자열·빈 값 → float. 해석 불가면 BalanceResponseError(0으로 저장하면 보유가 지워진다)."""
     if value is None or value == "":
         return 0.0
@@ -52,7 +53,7 @@ def _rows(resp: dict[str, Any]) -> list[dict[str, Any]]:
     return [row for row in data if isinstance(row, dict)]
 
 
-async def _fetch_all_pages(access_token: str, path: str, params: dict[str, str] | None = None) -> list[dict[str, Any]]:
+async def fetch_all_pages(access_token: str, path: str, params: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """연속조회(tr_cont/tr_cont_key)로 전 페이지를 모은다 — 상한·키 반복이면 부분 목록 대신 raise."""
     rows: list[dict[str, Any]] = []
     base_params = dict(params or {})
@@ -88,7 +89,7 @@ async def get_domestic_balance(access_token: str) -> dict[str, Any]:
     반환: positions(KRW), total_value_krw(국내 평가액), invested_krw, deposit_krw(D+2), orderable_krw.
     """
     holdings, deposit_resp = await asyncio.gather(
-        _fetch_all_pages(access_token, MERITZ_HOLDINGS_PATH, {"nthn_rmnd_incu_yn": "N"}),
+        fetch_all_pages(access_token, MERITZ_HOLDINGS_PATH, {"nthn_rmnd_incu_yn": "N"}),
         meritz_request("GET", MERITZ_DEPOSIT_PATH, access_token=access_token),
     )
 
@@ -96,7 +97,7 @@ async def get_domestic_balance(access_token: str) -> dict[str, Any]:
     for row in holdings:
         if str(row.get("pros_trgt_cls_code") or "").strip() == OVERSEAS_ROW_FLAG:
             continue
-        qty = _num(row.get("rmnd_qty"))
+        qty = parse_num(row.get("rmnd_qty"))
         if qty <= 0:
             continue
         positions.append(
@@ -106,10 +107,10 @@ async def get_domestic_balance(access_token: str) -> dict[str, Any]:
                 # 브로커 잔고는 국내를 전부 KOSPI로 둔다 — 시세 조회가 KOSDAQ을 교정한다(yahoo_price)
                 "market": "KOSPI",
                 "qty": qty,
-                "avg_price": _num(row.get("byng_unpr")),
-                "current_price": _num(row.get("psnt_prc")),
-                "value_krw": _num(row.get("vltn_amt")),
-                "invested_krw": _num(row.get("byng_amt")),
+                "avg_price": parse_num(row.get("byng_unpr")),
+                "current_price": parse_num(row.get("psnt_prc")),
+                "value_krw": parse_num(row.get("vltn_amt")),
+                "invested_krw": parse_num(row.get("byng_amt")),
                 "currency": "KRW",
             }
         )
@@ -119,16 +120,16 @@ async def get_domestic_balance(access_token: str) -> dict[str, Any]:
         raise BalanceResponseError("메리츠 예수금 응답 형식이 올바르지 않습니다")
     if deposit.get("d2_aft_tfam") is None:
         logger.warning("meritz_deposit_d2_missing_fallback_d0")
-        deposit_krw = _num(deposit.get("tfam"))
+        deposit_krw = parse_num(deposit.get("tfam"))
     else:
-        deposit_krw = _num(deposit.get("d2_aft_tfam"))
+        deposit_krw = parse_num(deposit.get("d2_aft_tfam"))
 
     return {
         "positions": positions,
         "total_value_krw": sum(p["value_krw"] for p in positions),
         "invested_krw": sum(p["invested_krw"] for p in positions),
         "deposit_krw": deposit_krw,
-        "orderable_krw": _num(deposit.get("oder_able_cash_amt")),
+        "orderable_krw": parse_num(deposit.get("oder_able_cash_amt")),
     }
 
 
@@ -136,20 +137,20 @@ def _parse_usd_deposit(rows: list[dict[str, Any]]) -> float:
     for row in rows:
         if str(row.get("crcd") or "").strip().upper() == "USD":
             estimated = row.get("estm_frcr_amt")
-            return _num(estimated if estimated not in (None, "") else row.get("frcr_amt"))
+            return parse_num(estimated if estimated not in (None, "") else row.get("frcr_amt"))
     return 0.0
 
 
 async def get_overseas_balance(access_token: str) -> dict[str, Any]:
     """해외(미국) 보유종목 + 달러 예수금. 반환 형식은 키움·KIS 해외 잔고와 같다(`combine_domestic_overseas`)."""
     holdings, currencies = await asyncio.gather(
-        _fetch_all_pages(access_token, MERITZ_OVERSEAS_HOLDINGS_PATH),
-        _fetch_all_pages(access_token, MERITZ_OVERSEAS_CURRENCIES_PATH),
+        fetch_all_pages(access_token, MERITZ_OVERSEAS_HOLDINGS_PATH),
+        fetch_all_pages(access_token, MERITZ_OVERSEAS_CURRENCIES_PATH),
     )
 
     positions: list[dict[str, Any]] = []
     for row in holdings:
-        qty = _num(row.get("rmnd_dqty"))
+        qty = parse_num(row.get("rmnd_dqty"))
         if qty <= 0:
             continue
         currency = str(row.get("crcd") or "USD").strip().upper()
@@ -167,9 +168,9 @@ async def get_overseas_balance(access_token: str) -> dict[str, Any]:
                 "market": market,
                 "exchange_vendor": vendor,  # 해외 주문 거래소 코드(plans/166 배치 B) — Position 변환에선 무시
                 "qty": qty,
-                "avg_price": _num(row.get("avrg_unpr")),
-                "current_price": _num(row.get("psnt_prc")),
-                "value_usd": _num(row.get("frcr_vltn_amt")),
+                "avg_price": parse_num(row.get("avrg_unpr")),
+                "current_price": parse_num(row.get("psnt_prc")),
+                "value_usd": parse_num(row.get("frcr_vltn_amt")),
                 "currency": "USD",
             }
         )
@@ -179,3 +180,16 @@ async def get_overseas_balance(access_token: str) -> dict[str, Any]:
         "total_value_usd": sum(p["value_usd"] for p in positions),
         "deposit_usd": _parse_usd_deposit(currencies),
     }
+
+
+async def get_overseas_orderable_usd(access_token: str) -> float:
+    """달러 주문가능금액 — 통합증거금을 뺀 일반 기준(`intg_marg_iqry_yn=N`). USD 행이 없으면 0."""
+    resp = await meritz_request(
+        "GET", MERITZ_OVERSEAS_ESTIMATE_PATH, access_token=access_token, params={"intg_marg_iqry_yn": "N"}
+    )
+    for row in _rows(resp):
+        if str(row.get("crcd") or "").strip().upper() == "USD":
+            if row.get("oder_crnc_oder_able_camt") in (None, ""):
+                raise BalanceResponseError("메리츠 해외 주문가능금액 응답에 금액이 없습니다")
+            return parse_num(row["oder_crnc_oder_able_camt"])
+    return 0.0

@@ -58,7 +58,7 @@ export function CashSummaryBar({ analysis }: { analysis: CashAnalysis }) {
   );
 }
 
-/** 달러 예수금과 해외 매수 판정(키움 — 달러 우선, 원화주문 계좌만 원화, plans/140) */
+/** 달러 예수금과 해외 매수 판정(키움 — 달러 우선, 원화주문 계좌만 원화, plans/140. 메리츠 — 달러만) */
 function UsdLine({ analysis }: { analysis: CashAnalysis }) {
   const { depositUsd, usd, krwOverseasOrder } = analysis;
   if (depositUsd === null) return null;
@@ -80,7 +80,7 @@ function UsdLine({ analysis }: { analysis: CashAnalysis }) {
         <p className="text-amber-600 dark:text-amber-400">
           {krwOverseasOrder
             ? `달러가 ${fmtUsd(usd.shortfall)} 모자라 부족분은 원화(약 ${fmtKrwPrice(usd.krwForUsdShortfall)})로 결제됩니다(원화주문).`
-            : `달러가 ${fmtUsd(usd.shortfall)} 모자라 일부 해외 매수는 주문하지 않고 건너뜁니다. 환전하거나, 키움 원화주문을 신청했다면 계좌관리에서 '원화주문'을 켜세요.`}
+            : `달러가 ${fmtUsd(usd.shortfall)} 모자라 일부 해외 매수는 주문하지 않고 건너뜁니다. ${usd.krwOrderSupported ? "환전하거나, 키움 원화주문을 신청했다면 계좌관리에서 '원화주문'을 켜세요." : "환전한 뒤 다시 실행하세요."}`}
         </p>
       )}
     </div>

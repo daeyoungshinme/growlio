@@ -26,10 +26,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.constants import (
+    AUTO_EXECUTABLE_ASSET_TYPES,
     BROKER_API_ASSET_TYPES,
     CASH_EQUIVALENT_MARKET,
     DOMESTIC_MARKETS,
-    ORDER_EXECUTABLE_ASSET_TYPES,
     POSITION_STOCK_ASSET_TYPES,
     uses_krw_overseas_order,
 )
@@ -367,7 +367,7 @@ def _waiting_fx_shortfall(waiting: list[tuple[uuid.UUID | None, float]], held: l
     그 leg는 진행되지 않으므로, 합쳐서 상쇄하면 "지금" 구간이 사라진 채 leg가 만료된다(plans/128 C2).
     계좌를 모르는 옛 플랜(account_id 없음)만 주문 실행 계좌 달러 합으로 상쇄한다.
     """
-    executable = {h.account.id: h.usd for h in held if h.account.asset_type in ORDER_EXECUTABLE_ASSET_TYPES}
+    executable = {h.account.id: h.usd for h in held if h.account.asset_type in AUTO_EXECUTABLE_ASSET_TYPES}
     total_executable = sum(executable.values())
     return sum(
         max(0.0, need - (executable.get(account_id, 0.0) if account_id is not None else total_executable))

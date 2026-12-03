@@ -107,6 +107,8 @@ def _unsupported_reason(acc: AssetAccount) -> str:
         return "키움 API는 기간 실현손익 조회를 제공하지 않아요"
     if acc.asset_type == "STOCK_TOSS":
         return "토스 API는 기간 실현손익 조회를 제공하지 않아요"
+    if acc.asset_type == "STOCK_MERITZ":
+        return "메리츠 계좌는 아직 자동으로 집계하지 않아요"
     return "수기 계좌라 자동 집계할 수 없어요"
 
 

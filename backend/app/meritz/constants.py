@@ -14,6 +14,16 @@ MERITZ_HOLDINGS_PATH = "/accounts/v1/me/holdings"
 MERITZ_OVERSEAS_HOLDINGS_PATH = "/accounts/v1/me/overseas/holdings"
 MERITZ_OVERSEAS_CURRENCIES_PATH = "/accounts/v1/me/overseas/currencies"
 
+# 주문(plans/166 배치 B) — 뒤에 /buy·/sell·/cancel을 붙인다
+MERITZ_DOMESTIC_ORDER_PATH = "/trading/v1/orders"
+MERITZ_OVERSEAS_ORDER_PATH = "/trading/v1/overseas/orders"
+MERITZ_OVERSEAS_HISTORY_PATH = "/trading/v1/overseas/orders/history"
+MERITZ_OVERSEAS_ESTIMATE_PATH = "/trading/v1/overseas/orders/estimate"
+MERITZ_ORDER_ACCEPTED_CODE = "0001"
+# 서버측 오류 — 주문이 접수됐는지 알 수 없다(그 밖의 rsp_cd 오류는 확정 거부)
+MERITZ_ORDER_UNKNOWN_CODES = frozenset({"EGW00002"})
+MERITZ_DOMESTIC_EXCHANGE_KRX = "01"
+
 MERITZ_TOKEN_CACHE_KEY = "meritz_token:account:{account_id}"  # nosec B105 — 캐시 키 템플릿
 
 # 토큰 만료(EGW00123)·무효(EGW00121) — 재발급 후 1회 재시도
@@ -29,3 +39,6 @@ OVERSEAS_ROW_FLAG = "J"
 # 메리츠는 NYSE Arca ETF(VOO·SCHD 등)를 AMEX(0066)로 준다(실측). 다른 계좌는 Yahoo 판정으로 NYSE라
 # 그대로 저장하면 "{ticker}-{market}" 매칭 키가 갈린다 — AMEX는 "US" 센티널로 두고 Yahoo 보강에 맡긴다.
 OVERSEAS_EXCHANGE_MARKETS: dict[str, str] = {"0537": "NASDAQ", "0321": "NYSE", "0066": "US"}
+
+# 주문용 시장 → 벤더 코드. Arca ETF는 앱에 NYSE로 저장돼 있어 AMEX 보정 뒤에 쓴다(`_meritz_order_executor`)
+OVERSEAS_ORDER_VENDORS: dict[str, str] = {"NASDAQ": "0537", "NYSE": "0321", "AMEX": "0066"}

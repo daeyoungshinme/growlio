@@ -145,7 +145,7 @@ export default function RebalancingTable({
         <div className="flex items-center gap-2 ml-auto">
           {tradableAccounts.length === 0 && (
             <span className="text-xs text-gray-500 dark:text-gray-400">
-              자산 › 계좌관리에서 KIS·키움 증권계좌를 연동하면 주문할 수 있어요
+              자산 › 계좌관리에서 KIS·키움·메리츠 증권계좌를 연동하면 주문할 수 있어요
             </span>
           )}
           <button

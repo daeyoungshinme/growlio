@@ -279,7 +279,7 @@ export function useRebalancingExecution({
     const isDomestic = (m: string) => !isOverseasMarket(m);
 
     // 키움은 해외 주문 결제통화를 API로 고를 수 없어 실행기가 달러 우선 → 원화주문 계좌만 원화로 판정한다(plans/140).
-    // 화면도 같은 기준으로 원화·달러를 따로 본다. 달러·환율·시세 중 하나라도 모르면 예전처럼 원화 환산 합계로.
+    // 메리츠는 달러로만 판정한다(plans/166). 화면도 같은 기준으로 원화·달러를 따로 본다. 달러·환율·시세 중 하나라도 모르면 예전처럼 원화 환산 합계로.
     const overseasBuyUsd = sumSelectedOverseasBuyUsd(
       prices,
       buyRowsByAccount[accountId] ?? [],
@@ -290,7 +290,7 @@ export function useRebalancingExecution({
     const overseasSellKrw = sum("sell", isOverseasMarket);
     const rate = globalUsdRate;
     if (
-      account?.asset_type === "STOCK_KIWOOM" &&
+      (account?.asset_type === "STOCK_KIWOOM" || account?.asset_type === "STOCK_MERITZ") &&
       depositUsd !== null &&
       rate != null &&
       rate > 0 &&
@@ -315,7 +315,13 @@ export function useRebalancingExecution({
         surplus,
         depositUsd,
         krwOverseasOrder,
-        usd: { available: usdAvailable, required: overseasBuyUsd, shortfall, krwForUsdShortfall },
+        usd: {
+          available: usdAvailable,
+          required: overseasBuyUsd,
+          shortfall,
+          krwForUsdShortfall,
+          krwOrderSupported: account.asset_type === "STOCK_KIWOOM",
+        },
       };
     }
 

@@ -174,7 +174,7 @@ export function RebalancingConfirmStep({ ordersCount }: Props) {
 
       {tradableAccounts.length === 0 ? (
         <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-4">
-          연결된 KIS/키움 계좌가 없습니다.
+          연결된 KIS/키움/메리츠 계좌가 없습니다.
         </p>
       ) : (
         <>

@@ -5,6 +5,7 @@ import {
   isBankAccount,
   isSyncableAccount,
   isBrokerBalanceAccount,
+  isAutoExecutableAccount,
   isOrderExecutableAccount,
 } from "@/utils/accounts";
 
@@ -89,19 +90,27 @@ describe("isBrokerBalanceAccount", () => {
 });
 
 describe("isOrderExecutableAccount", () => {
-  it("KIS/키움 증권계좌는 true다", () => {
+  it("KIS/키움/메리츠 증권계좌는 true다", () => {
     expect(isOrderExecutableAccount("STOCK_KIS")).toBe(true);
     expect(isOrderExecutableAccount("STOCK_KIWOOM")).toBe(true);
+    expect(isOrderExecutableAccount("STOCK_MERITZ")).toBe(true);
   });
 
-  it("토스·메리츠는 주문 미구현이라 false다", () => {
+  it("토스는 주문 미구현이라 false다", () => {
     expect(isOrderExecutableAccount("STOCK_TOSS")).toBe(false);
-    expect(isOrderExecutableAccount("STOCK_MERITZ")).toBe(false);
   });
 
   it("그 외 유형은 false다", () => {
     expect(isOrderExecutableAccount("STOCK_OTHER")).toBe(false);
     expect(isOrderExecutableAccount("BANK_ACCOUNT")).toBe(false);
     expect(isOrderExecutableAccount("")).toBe(false);
+  });
+});
+
+describe("isAutoExecutableAccount", () => {
+  it("메리츠는 수동 주문만 되고 자동 실행 계좌로는 고를 수 없다", () => {
+    expect(isAutoExecutableAccount("STOCK_KIS")).toBe(true);
+    expect(isAutoExecutableAccount("STOCK_KIWOOM")).toBe(true);
+    expect(isAutoExecutableAccount("STOCK_MERITZ")).toBe(false);
   });
 });

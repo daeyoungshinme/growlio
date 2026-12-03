@@ -192,7 +192,13 @@ describe("CashSummaryBar — 달러 예수금(plans/140)", () => {
     surplus: 1_000_000,
     depositUsd: 50,
     krwOverseasOrder: false,
-    usd: { available: 50, required: 200, shortfall: 150, krwForUsdShortfall: 0 },
+    usd: {
+      available: 50,
+      required: 200,
+      shortfall: 150,
+      krwForUsdShortfall: 0,
+      krwOrderSupported: true,
+    },
   };
 
   it("달러 예수금과 해외 매수필요를 표시한다", () => {
@@ -204,7 +210,15 @@ describe("CashSummaryBar — 달러 예수금(plans/140)", () => {
 
   it("일반 계좌의 달러 부족은 건너뜀과 원화주문 안내를 보인다", () => {
     render(<CashSummaryBar analysis={base} />);
-    expect(screen.getByText(/건너뜁니다/)).toBeDefined();
+    expect(screen.getByText(/건너뜁니다.*키움 원화주문/)).toBeDefined();
+  });
+
+  it("메리츠처럼 원화주문이 없는 증권사는 환전만 안내한다", () => {
+    render(
+      <CashSummaryBar analysis={{ ...base, usd: { ...base.usd!, krwOrderSupported: false } }} />,
+    );
+    expect(screen.getByText(/건너뜁니다.*환전한 뒤/)).toBeDefined();
+    expect(screen.queryByText(/키움/)).toBeNull();
   });
 
   it("원화주문 계좌는 부족분을 원화로 결제한다고 보인다", () => {

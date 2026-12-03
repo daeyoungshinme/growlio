@@ -211,7 +211,7 @@ export default function SettingsPage() {
         <SettingsLinkRow
           to={assetManagementUrl()}
           icon={<Landmark size={18} className="text-gray-400 dark:text-gray-500" />}
-          label="계좌 연동 (KIS·키움 / 토스 조회 전용)"
+          label="계좌 연동 (KIS·키움·메리츠 / 토스 조회 전용)"
           status={accountLinkSummary}
           statusClassName={
             accountLinked

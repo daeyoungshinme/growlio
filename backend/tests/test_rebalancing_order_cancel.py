@@ -18,6 +18,7 @@ from app.exceptions import (
     UnprocessableError,
 )
 from app.kis.client import KisApiError
+from app.meritz.client import MeritzApiError
 from app.models.asset import RebalancingExecutionResult
 from app.schemas.rebalancing import ExecutionResult, OrderResult
 from app.services.rebalancing.order_cancel_service import (
@@ -275,11 +276,31 @@ class TestCancelExecutionOrder:
         assert cancel.await_args.args == ("ktok", "5555")
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(("market", "fn"), [("KOSPI", "cancel_domestic_order"), ("NYSE", "cancel_overseas_order")])
+    async def test_meritz_routes_by_market(self, mock_db, mock_cache, market, fn):
+        row = _row(market=market, order_org_no=None, is_mock=False)
+        execution = _execution()
+        _wire_db(mock_db, row, execution, _account(row, "STOCK_MERITZ"))
+        cancel = AsyncMock(return_value={})
+        with (
+            patch(f"{SVC}.get_checked_meritz_token", new=AsyncMock(return_value="mtok")),
+            patch(f"{SVC}.meritz_order.{fn}", new=cancel),
+        ):
+            out = await cancel_execution_order(uuid.uuid4(), row.id, mock_db, mock_cache)
+
+        assert out.cancel_status == CANCELED
+        assert cancel.await_args.args == ("mtok",)
+        assert cancel.await_args.kwargs["order_no"] == row.order_no
+        if market == "NYSE":
+            assert cancel.await_args.kwargs["ordered_at"] == execution.executed_at
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "error",
         [
             BrokerOrderRejectedError("취소가능수량이 없습니다"),
             KisApiError("7", "취소가능수량이 없습니다"),
+            MeritzApiError("3000", "취소가능수량이 없습니다"),
         ],
     )
     async def test_broker_rejection_recorded_as_cancel_failed(self, mock_db, mock_cache, error):

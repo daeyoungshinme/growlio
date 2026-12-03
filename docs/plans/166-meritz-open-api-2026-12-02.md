@@ -138,7 +138,30 @@ Growlio는 KIS·키움(조회+주문), 토스(조회 전용)를 지원한다. �
 - 테스트: `test_meritz_order_executor.py`, `test_broker_order_requests.py`에 메리츠 요청 모양, 취소·미체결·경고 거부.
 - 실계좌 검증: 사용자가 1주 지정가 국내·해외 주문 → 미체결 취소를 직접 확인한 뒤 AUTO를 켠다.
 
+### 배치 B 구현 결과(2026-12-03)
+위 배치 B 초안과 다르면 이 절이 맞다. 공식 명세(2026-12-03 생성본)와 `open-api-studio` 정정표를 다시 확인했다.
+
+**사용자 결정**
+- 수동 실행·취소만 먼저 연다. 자동 실행은 실계좌 검증 뒤 배치 C에서 연다.
+- 해외 매수는 달러만 쓴다(부족하면 SKIPPED). 통합증거금은 쓰지 않는다.
+
+**초안과 달라진 점**
+- `mr2`는 없다. 국내는 `exch_kind_code="01"`(KRX) 고정, 해외 취소의 주문일자·잔량은 `overseas/orders/history`에서 얻는다(`ncnt_odqt`는 믿지 않고 주문-체결로 계산).
+- `AUTO_EXECUTABLE_ASSET_TYPES`(KIS·키움)를 새로 뒀다. `ORDER_EXECUTABLE_ASSET_TYPES`만 넓히면 이미 켜 둔 AUTO가 배포 즉시 메리츠 보유분을 팔 수 있다(`order_builder._build_sell_orders`).
+- `EGW00002`(서버측 오류)는 확정 거부가 아니라 "접수 여부 불명"으로 처리한다.
+- Arca ETF는 앱에 NYSE로 저장되지만 메리츠 주문은 AMEX(0066)다 — 잔고의 `exchange_vendor` 우선, 없으면 `resolve_kis_overseas_market`.
+- 주문·취소 전에 조회 1회로 토큰을 확인한다(`get_checked_meritz_token`).
+
+**[미확인] — 머지 전 실계좌 조회(GET만)로 확인**
+1. `overseas/orders/estimate`의 `oder_crnc_oder_able_camt`(N 기준)가 결제 전 매도 대금을 이미 포함하는지. 포함이면 `meritz_ops`의 `pending_sell_usd` 가산을 뺀다(지금은 더한다 — 과대면 증권사가 거부한다).
+2. `overseas/orders/history`의 `oder_date`가 KST인지 현지일인지(지금은 ±1일 조회라 어느 쪽이든 동작).
+
+## 배치 C — 자동 실행 개방 (실계좌 검증 뒤)
+- 검증(사용자, 장중): 체결되지 않을 낮은 지정가로 미국 ETF 1주 매수 → 앱에서 취소 → 메리츠 앱에서 확인. Arca ETF(SCHD 등) 1건 포함, 국내 1주도 같은 방식.
+- `AUTO_EXECUTABLE_ASSET_TYPES`(백엔드·프론트)에 `STOCK_MERITZ` 추가, "메리츠는 수동 주문만" 문구 정리(`AlertModeSection`·`NoTradableAccountNotice`·`AlertQuickDcaSection`·`rebalancing_alerts` 422).
+
 ## 범위 밖 (이관)
+- 통합증거금(원화로 해외 매수), 소수점 주문, 환전 API, 해외 실현손익 자동 집계(`/accounts/v1/me/overseas/profit-loss` — 거래소 코드 체계가 주문과 다름)
 - 거래내역 API(`/accounts/v1/me/transactions`)로 입금·실현손익 자동 집계
 - 예약주문, 원화 해외주문(명세 미확인), 실시간 WebSocket
 

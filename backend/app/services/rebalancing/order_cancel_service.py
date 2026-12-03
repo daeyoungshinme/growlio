@@ -3,7 +3,7 @@
 대부분 체결 여부를 미리 조회하지 않고 취소를 바로 요청한다 — 조회와 취소 사이에 체결될 수 있어 조회가 정확성을
 보장하지 못한다. 이미 체결된 주문은 증권사가 거부하며 그 사유를 그대로 기록·노출한다. 부분체결이면 잔량 전부를
 취소한다. 예외: KIS 해외 취소는 "잔량 전부" 플래그가 없어 실계좌에서만 미체결 잔량을 먼저 조회해 보낸다
-(plans/100 B). 체결분 되돌리기(반대매매)는 하지 않는다.
+(plans/100 B), 메리츠 해외도 주문내역에서 잔량을 구해 보낸다(plans/166). 체결분 되돌리기(반대매매)는 하지 않는다.
 """
 
 import uuid
@@ -23,8 +23,11 @@ from app.kis.client import KisApiError
 from app.kiwoom import order as kiwoom_order
 from app.kiwoom.auth import get_access_token as kiwoom_get_access_token
 from app.kiwoom.client import KiwoomApiError
+from app.meritz import order as meritz_order
+from app.meritz.client import MeritzApiError
 from app.models.asset import AssetAccount, RebalancingExecution, RebalancingExecutionResult
 from app.services.rebalancing.execution_service import (
+    get_checked_meritz_token,
     load_executable_account,
     load_kis_credentials,
     load_kiwoom_credentials,
@@ -39,23 +42,45 @@ async def _get_broker_token(
     row: RebalancingExecutionResult, account: AssetAccount, user_id: uuid.UUID, db: AsyncSession, cache
 ) -> str:
     """취소 요청에 쓸 접근 토큰. 새로 발급하면 DB 저장소에 commit하므로 주문 행을 잠그기 전에 부른다(plans/90 A2)."""
+    if account.asset_type == "STOCK_MERITZ":
+        return await get_checked_meritz_token(account, user_id, db, cache)
     if account.asset_type == "STOCK_KIWOOM":
         app_key, app_secret = load_kiwoom_credentials(account)
         getter = kiwoom_get_access_token
-    else:
+    elif account.asset_type == "STOCK_KIS":
         app_key, app_secret = load_kis_credentials(account)
         getter = get_access_token
+    else:
+        raise BadRequestError(detail="이 계좌는 앱에서 주문을 취소할 수 없습니다.")
     return await getter(
         app_key, app_secret, is_mock=row.is_mock, cache=cache, db=db, user_id=str(user_id), account_id=str(account.id)
     )
 
 
-async def _request_broker_cancel(row: RebalancingExecutionResult, account: AssetAccount, token: str) -> None:
+async def _request_broker_cancel(
+    row: RebalancingExecutionResult, account: AssetAccount, token: str, executed_at: datetime
+) -> None:
     is_mock = row.is_mock
     is_overseas = (row.market or "").upper() in OVERSEAS_MARKETS
     order_no = row.order_no or ""
     ticker = row.ticker or ""
     market = row.market or ""
+
+    if account.asset_type == "STOCK_MERITZ":
+        if is_overseas:
+            await meritz_order.cancel_overseas_order(
+                token,
+                ticker=ticker,
+                order_no=order_no,
+                order_type=row.order_type or "MARKET",
+                quantity=row.quantity or 0,
+                ordered_at=executed_at,
+            )
+        else:
+            await meritz_order.cancel_domestic_order(
+                token, ticker=ticker, order_no=order_no, quantity=row.quantity or 0
+            )
+        return
 
     if account.asset_type == "STOCK_KIWOOM":
         kiwoom_no = account.kiwoom_account_no or ""
@@ -141,11 +166,11 @@ async def cancel_execution_order(
         raise BadRequestError(detail=reason)
 
     try:
-        await _request_broker_cancel(row, account, token)
+        await _request_broker_cancel(row, account, token, execution.executed_at)
     except AppError:
         raise
-    except (BrokerOrderRejectedError, KisApiError, KiwoomApiError) as e:
-        # 증권사 논리 오류는 클라이언트가 Kis/KiwoomApiError로 먼저 올린다("취소가능수량 없음" = 이미 체결 등)
+    except (BrokerOrderRejectedError, KisApiError, KiwoomApiError, MeritzApiError) as e:
+        # 증권사 논리 오류는 클라이언트가 Kis/Kiwoom/MeritzApiError로 먼저 올린다("취소가능수량 없음" = 이미 체결 등)
         row.cancel_status = CANCEL_FAILED
         row.cancel_message = public_error_message(e)
         logger.warning("rebalancing_order_cancel_rejected", result_id=str(result_id), message=row.cancel_message)

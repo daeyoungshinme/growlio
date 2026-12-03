@@ -18,7 +18,7 @@ POSITION_STOCK_ASSET_TYPES: frozenset[str] = frozenset(
 """종목(Position) 단위로 평가금·매입원가를 추적하는 증권 계좌 asset_type. 브로커를 추가하면 여기에만
 추가한다 — 서비스마다 로컬 집합을 두던 시절 토스 연동(STOCK_TOSS)이 대시보드 주식평가액·자산구성·
 세금·자산추이·추천드리프트 집계에서 전부 누락됐던 사고가 있었다(2026-09-25).
-주문 실행 가능 집합은 별개 — ORDER_EXECUTABLE_ASSET_TYPES(토스·메리츠 제외)."""
+주문 실행 가능 집합은 별개 — ORDER_EXECUTABLE_ASSET_TYPES(토스 제외)."""
 
 BROKER_API_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIS", "STOCK_KIWOOM", "STOCK_TOSS", "STOCK_MERITZ"})
 """증권사 API로 잔고를 읽는 계좌 asset_type(실시간 잔고 조회·진단). 수기 STOCK_OTHER 제외."""
@@ -26,9 +26,13 @@ BROKER_API_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIS", "STOCK_KIWOOM",
 BROKER_API_DATA_SOURCES: frozenset[str] = frozenset({"KIS_API", "KIWOOM_API", "TOSS_API", "MERITZ_API"})
 """BROKER_API_ASSET_TYPES에 대응하는 data_source — 잔고 동기화 잡이 고른다."""
 
-ORDER_EXECUTABLE_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIS", "STOCK_KIWOOM"})
-"""주문 실행·취소 게이트 — 토스·메리츠는 주문 클라이언트 미구현이라 제외(메리츠는 plans/166 배치 B).
+ORDER_EXECUTABLE_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIS", "STOCK_KIWOOM", "STOCK_MERITZ"})
+"""주문 실행·취소 게이트 — 토스는 주문 클라이언트 미구현이라 제외.
 읽기 경로(BROKER_API_ASSET_TYPES)와 의도적으로 다르다."""
+
+AUTO_EXECUTABLE_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIS", "STOCK_KIWOOM"})
+"""사용자 확인 없이 주문을 내는 경로(AUTO 리밸런싱·정액 적립)가 쓸 수 있는 계좌. 메리츠는 모의투자가 없어 실계좌
+검증을 마칠 때까지 수동 실행만 연다(plans/166 배치 C에서 추가). 프론트 같은 이름 상수와 함께 바꾼다."""
 
 KRW_OVERSEAS_ORDER_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIWOOM"})
 """해외 매수를 원화 예수금으로 결제(자동 환전)하는 서비스를 표시할 수 있는 계좌 — 키움 "원화주문"."""

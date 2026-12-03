@@ -86,10 +86,13 @@ async def fetch_usd_buying_power(account_id: uuid.UUID, user_id: uuid.UUID, db: 
     from app.kis.balance import get_overseas_deposit_usd as kis_overseas_deposit_usd
     from app.kiwoom.auth import get_access_token as kiwoom_get_access_token
     from app.kiwoom.balance import get_overseas_deposit_usd as kiwoom_overseas_deposit_usd
+    from app.meritz.auth import get_access_token as meritz_get_access_token
+    from app.meritz.balance import get_overseas_orderable_usd
     from app.services.rebalancing.execution_service import (
         load_executable_account,
         load_kis_credentials,
         load_kiwoom_credentials,
+        load_meritz_credentials,
     )
 
     token_args = {"cache": cache, "db": db, "user_id": str(user_id), "account_id": str(account_id)}
@@ -107,6 +110,10 @@ async def fetch_usd_buying_power(account_id: uuid.UUID, user_id: uuid.UUID, db: 
                 if krw_usd is None:
                     return None
                 raw = float(raw) + krw_usd
+        elif account.asset_type == "STOCK_MERITZ":
+            app_key, app_secret = load_meritz_credentials(account)
+            token = await meritz_get_access_token(app_key, app_secret, **token_args)
+            raw = await get_overseas_orderable_usd(token)
         else:
             app_key, app_secret = load_kis_credentials(account)
             token = await get_access_token(app_key, app_secret, is_mock=is_mock, **token_args)

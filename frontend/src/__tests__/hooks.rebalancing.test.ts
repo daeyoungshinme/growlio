@@ -1204,13 +1204,13 @@ describe("useRebalancingExecution — 키움 통화별 현금 분석", () => {
     } as unknown as AssetAccount;
   }
 
-  async function setup(krwOrder: boolean, depositUsd: number | null) {
+  async function setup(krwOrder: boolean, depositUsd: number | null, assetType = "STOCK_KIWOOM") {
     const { result } = renderHook(
       () =>
         useRebalancingExecution({
           portfolioId: "p1",
           analysis: usAnalysis,
-          accounts: [kiwoomAccount(krwOrder)],
+          accounts: [{ ...kiwoomAccount(krwOrder), asset_type: assetType } as AssetAccount],
         }),
       { wrapper: createWrapper() },
     );
@@ -1253,6 +1253,15 @@ describe("useRebalancingExecution — 키움 통화별 현금 분석", () => {
     const cash = result.current.getCashAnalysis("kw1");
     expect(cash.usd?.shortfall).toBeCloseTo(200.6 - 50);
     expect(cash.usd?.krwForUsdShortfall).toBe(0);
+    expect(cash.buyCost).toBe(0);
+  });
+
+  it("메리츠는 달러로만 판정한다 — 원화주문 표시가 있어도 원화로 메우지 않는다", async () => {
+    const result = await setup(true, 50, "STOCK_MERITZ");
+    const cash = result.current.getCashAnalysis("kw1");
+    expect(cash.usd?.shortfall).toBeCloseTo(200.6 - 50);
+    expect(cash.usd?.krwOrderSupported).toBe(false);
+    expect(cash.krwOverseasOrder).toBe(false);
     expect(cash.buyCost).toBe(0);
   });
 

@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, get_db, get_owned_or_404
 from app.api.v1._account_deps import get_owned_account
-from app.constants import ORDER_EXECUTABLE_ASSET_TYPES
+from app.constants import AUTO_EXECUTABLE_ASSET_TYPES
 from app.core.cache_store import get_cache_store
 from app.limiter import limiter
 from app.models.alert import RebalancingAlert
@@ -63,7 +63,7 @@ async def _validate_auto_execution_account(db: AsyncSession, account_id: uuid.UU
     실행 경로(execution_service)는 활성 계좌만 주문하므로, 비활성 계좌를 받아두면 매번 조용히 실패한다.
     """
     exec_account = await db.scalar(active_accounts_stmt(user_id).where(AssetAccount.id == account_id))
-    if not exec_account or exec_account.asset_type not in ORDER_EXECUTABLE_ASSET_TYPES:
+    if not exec_account or exec_account.asset_type not in AUTO_EXECUTABLE_ASSET_TYPES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="자동 실행 계좌는 KIS/키움 연동 계좌만 사용할 수 있습니다",

@@ -95,6 +95,7 @@ def _kiwoom_ops(
         overseas_order_key=lambda o: o.ticker,
         log_prefix="kiwoom_",
         overseas_buy_funding=_overseas_funding,
+        usd_short_hint="환전하거나, 키움 원화주문을 신청했다면 계좌관리에서 '원화주문'을 켜세요.",
     )
 
 

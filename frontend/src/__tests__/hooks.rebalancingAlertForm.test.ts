@@ -149,6 +149,7 @@ describe("useRebalancingAlertQueries", () => {
       { id: "a2", asset_type: "STOCK_KIWOOM", is_active: true, name: "키움" } as never,
       { id: "a3", asset_type: "BANK_ACCOUNT", is_active: true, name: "은행" } as never,
       { id: "a4", asset_type: "STOCK_KIS", is_active: false, name: "비활성" } as never,
+      { id: "a5", asset_type: "STOCK_MERITZ", is_active: true, name: "메리츠" } as never,
     ]);
 
     const { result } = renderHook(() => useRebalancingAlertQueries({ portfolioId: "port-1" }), {
