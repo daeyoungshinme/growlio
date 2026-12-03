@@ -50,6 +50,9 @@ describe("AutomationHealthNote", () => {
     expect(status).toHaveTextContent("최근:");
     expect(status).toHaveTextContent("정액 적립만 같은 날 서버가 다시 켜지면 늦게 실행돼요");
     expect(status).not.toHaveTextContent("로컬 서버 기록");
+    expect(status).toHaveTextContent(
+      "새벽 1시~7시 20분과 주말은 서버가 쉬는 시간이라 세지 않았어요",
+    );
   });
 
   it("비운영 서버 기록이면 로컬 기록임을 표시한다", async () => {
@@ -69,6 +72,7 @@ describe("AutomationHealthNote", () => {
     });
     renderWithProviders(<AutomationHealthNote />);
     expect(await screen.findByRole("status")).toHaveTextContent("로컬 서버 기록이에요");
+    expect(screen.queryByText(/쉬는 시간/)).toBeNull();
   });
 
   it("중단이 없어도 비운영 서버면 로컬 기록임을 표시한다", async () => {

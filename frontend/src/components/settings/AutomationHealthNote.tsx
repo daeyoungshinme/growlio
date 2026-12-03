@@ -3,6 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import { fetchAutomationHealth, type SchedulerOutage } from "@/api/settings";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { STALE_TIME } from "@/constants/queryConfig";
+import { SERVER_REST_LABEL } from "@/constants/serverSchedule";
 import { fmtDurationMinutes, relativeTime } from "@/utils/format";
 
 const SHORT_DT: Intl.DateTimeFormatOptions = {
@@ -49,6 +50,7 @@ export default function AutomationHealthNote() {
         {isLocal && "로컬 서버 기록 · "}최근 {data.window_days}일 동안 서버 자동 점검이 멈춘 적
         없어요
         {data.last_heartbeat_at ? ` · 마지막 점검 ${relativeTime(data.last_heartbeat_at)}` : ""}
+        {!isLocal && ` · ${SERVER_REST_LABEL}은 서버가 쉬는 시간이라 세지 않아요`}
       </p>
     );
   }
@@ -72,6 +74,9 @@ export default function AutomationHealthNote() {
           정한 시각을 놓친 자동 실행은 건너뛰어요. 정액 적립만 같은 날 서버가 다시 켜지면 늦게
           실행돼요.
         </p>
+        {!isLocal && (
+          <p>{SERVER_REST_LABEL}은 서버가 쉬는 시간이라 세지 않았어요. 그때는 알림도 쉬어요.</p>
+        )}
         {latest && (
           <p className="text-amber-700/80 dark:text-amber-400/80">최근: {fmtOutageRange(latest)}</p>
         )}

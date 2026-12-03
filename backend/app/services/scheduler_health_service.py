@@ -140,6 +140,37 @@ async def get_scheduler_health(
     return SchedulerHealth(last_heartbeat_at=last, window_days=window_days, outages=clipped)
 
 
+# 운영 서버가 깨어 있는 시간(plans/168) — 평일 07:20부터 다음 날 01:00까지(KST). 나머지는 Render 무료 시간을 아끼려
+# 일부러 재운다. `scripts/supabase_keepalive_cron.sql`의 조건, 프론트 `constants/serverSchedule.ts`와 함께 바꿀 것
+AWAKE_FROM = time(7, 20)
+AWAKE_UNTIL_NEXT_DAY = time(1, 0)
+
+
+def outside_planned_rest(outages: list[Outage]) -> list[Outage]:
+    """중단 구간에서 예정된 휴식을 뺀 나머지 — 화면 표시용.
+
+    `missed_auto_run_days`에는 쓰지 않는다 — 쉬는 시간에 걸린 자동 실행도 실제로는 빠진 것이라 알려야 한다.
+    남은 조각이 `OUTAGE_THRESHOLD`보다 짧으면(기상 호출 뒤 콜드 스타트 등) 버린다.
+    """
+    from app.utils.kst import KST
+
+    kept: list[Outage] = []
+    for outage in outages:
+        # 전날 밤 구간이 다음 날 01:00까지 이어지므로 하루 전부터 본다
+        day = outage.start.astimezone(KST).date() - timedelta(days=1)
+        last = outage.end.astimezone(KST).date()
+        while day <= last:
+            if day.weekday() < 5:
+                start = max(outage.start, datetime.combine(day, AWAKE_FROM, tzinfo=KST).astimezone(UTC))
+                until = datetime.combine(day + timedelta(days=1), AWAKE_UNTIL_NEXT_DAY, tzinfo=KST).astimezone(UTC)
+                end = min(outage.end, until)
+                if end - start >= OUTAGE_THRESHOLD:
+                    kept.append(Outage(start, end, ongoing=outage.ongoing and end == outage.end))
+            day += timedelta(days=1)
+    kept.sort(key=lambda o: o.end, reverse=True)
+    return kept
+
+
 _TICK = timedelta(minutes=5)  # `rebalancing_auto_execution_intraday`는 KST 매 5분(:00·:05…)
 
 

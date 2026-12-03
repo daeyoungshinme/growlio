@@ -22,11 +22,14 @@ _SCHEDULE_MIN_DAYS: dict[str, int] = {
 
 
 def should_fire_today(alert: RebalancingAlert) -> bool:
-    """오늘이 해당 리밸런싱 알림의 발송일인지 확인 (NOTIFY 경로 — 잡이 주말에도 돌아 지정일 그대로)."""
-    return _is_schedule_day(alert, today_kst(), roll=_same_day)
+    """오늘이 해당 리밸런싱 알림의 발송일인지 확인 (NOTIFY 경로 — 주말 지정일은 월요일로 미룬다)."""
+    return _is_schedule_day(alert, today_kst(), roll=_roll_to_weekday)
 
 
-def _same_day(d: date) -> date:
+def _roll_to_weekday(d: date) -> date:
+    """주말이면 월요일로 미룬다 — 운영 서버가 주말에 쉬어(plans/168) 지정일 그대로면 그 회차가 빠진다."""
+    while d.weekday() >= 5:
+        d += timedelta(days=1)
     return d
 
 
@@ -45,7 +48,7 @@ def _is_schedule_day(alert: RebalancingAlert, today: date, *, roll: Callable[[da
     """NOTIFY·AUTO 공용 스케줄일 판정 — 둘의 차이는 지정일을 옮기는 `roll`뿐이다.
 
     지난주·지난달 지정일도 후보로 보는 이유: `roll`이 지정일을 다음 주·다음 달로 밀 수 있어서다(주말 요일을
-    지정한 주간 설정, 월말 지정일이 주말인 경우). `_same_day`면 이 후보들은 오늘과 같아질 수 없어 무해하다.
+    지정한 주간 설정, 월말 지정일이 주말인 경우).
     """
     schedule = alert.schedule_type or "DAILY"
 
@@ -96,11 +99,11 @@ def next_auto_schedule_date(alert: RebalancingAlert, today: date | None = None, 
 def upcoming_schedule_date(alert: RebalancingAlert, today: date | None = None, horizon_days: int = 400) -> date | None:
     """다음 스케줄 실행·발송일 — 오늘이 스케줄일이고 아직 안 돌았으면 오늘.
 
-    AUTO는 거래일로 미룬 날(`is_auto_schedule_day`), NOTIFY는 지정일 그대로(`should_fire_today`와 같은 규칙).
+    AUTO는 거래일로 미룬 날(`is_auto_schedule_day`), NOTIFY는 주말만 월요일로 미룬 날(`should_fire_today`와 같은 규칙).
     적립 예수금 부족 판정과 진단 탭 "다음 예정일"(plans/136)이 공유한다.
     """
     today = today or today_kst()
-    roll = _roll_to_trading_day if alert.mode == "AUTO" else _same_day
+    roll = _roll_to_trading_day if alert.mode == "AUTO" else _roll_to_weekday
     if _is_schedule_day(alert, today, roll=roll) and not already_fired_today(alert):
         return today
     for offset in range(1, horizon_days + 1):

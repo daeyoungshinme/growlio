@@ -114,6 +114,20 @@ def test_report_job_failure_logs_and_captures_to_sentry():
     mock_capture.assert_called_once_with(exc)
 
 
+def test_daily_jobs_run_while_server_is_awake(registered_jobs):
+    """plans/168 — 하루 1회 잡이 서버 휴식(01:00~07:20 KST)에 놓이면 운영에서 한 번도 돌지 않는다."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.services.scheduler_health_service import AWAKE_FROM
+
+    start = datetime(2026, 12, 3, 1, 0, 1, tzinfo=ZoneInfo("Asia/Seoul"))
+    for job in registered_jobs:
+        if isinstance(job.trigger, CronTrigger) and not str(job.trigger.fields[6]).startswith("*/"):
+            fire = job.trigger.get_next_fire_time(None, start)
+            assert fire.time() > AWAKE_FROM, job.id
+
+
 def test_rebalancing_alert_check_ticks_on_every_notify_time(registered_jobs):
     """plans/62 A3 — notify_time(:00/:30, ±4분 창)마다 tick이 정확히 한 번 떨어져야 한다.
 

@@ -36,7 +36,7 @@ from app.services._settings_queries import get_or_create_settings, get_settings_
 from app.services.accounts.credential_service import encrypt
 from app.services.dart_service import reset_corp_code_failures
 from app.services.goal.goal_age_recommendation_service import age_group_from_birth_year
-from app.services.scheduler_health_service import get_scheduler_health
+from app.services.scheduler_health_service import get_scheduler_health, outside_planned_rest
 from app.utils.cache_invalidation import (
     invalidate_dividend_caches,
     invalidate_goal_recommendation_caches,
@@ -137,16 +137,18 @@ async def get_automation_health(
 ):
     """서버 자동 점검(AUTO 실행·알림 잡)이 최근 며칠 동안 멈춰 있던 구간(plans/158 A)."""
     health = await get_scheduler_health(db)
+    is_production = settings.app_env == "production"
+    # 운영은 밤·주말에 일부러 재운다(plans/168) — 그 시간까지 중단으로 세면 경고가 매일 떠 있게 된다
+    outages = outside_planned_rest(health.outages) if is_production else health.outages
     return AutomationHealthResponse(
         last_heartbeat_at=health.last_heartbeat_at,
         window_days=health.window_days,
-        outage_count=len(health.outages),
-        outage_minutes=health.outage_minutes,
+        outage_count=len(outages),
+        outage_minutes=sum(o.minutes for o in outages),
         outages=[
-            SchedulerOutageOut(start=o.start, end=o.end, minutes=o.minutes, ongoing=o.ongoing)
-            for o in health.outages[:5]
+            SchedulerOutageOut(start=o.start, end=o.end, minutes=o.minutes, ongoing=o.ongoing) for o in outages[:5]
         ],
-        is_production=settings.app_env == "production",
+        is_production=is_production,
     )
 
 

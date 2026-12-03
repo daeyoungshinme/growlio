@@ -147,7 +147,11 @@ def test_automation_health_endpoint(override_settings, monkeypatch, app_env, exp
     health = svc.SchedulerHealth(
         last_heartbeat_at=NOW,
         window_days=7,
-        outages=[svc.Outage(NOW - timedelta(hours=2), NOW - timedelta(hours=1))],
+        # 11/26(목) 10:00~11:00 KST + 11/28(토) 낮 — 운영에서는 주말 구간을 세지 않는다(plans/168)
+        outages=[
+            svc.Outage(datetime(2026, 11, 28, 3, tzinfo=UTC), datetime(2026, 11, 28, 5, tzinfo=UTC)),
+            svc.Outage(datetime(2026, 11, 26, 1, tzinfo=UTC), datetime(2026, 11, 26, 2, tzinfo=UTC)),
+        ],
     )
     app = setup_app(make_user(), make_mock_db())
     monkeypatch.setattr(svc.settings, "app_env", app_env)
@@ -159,14 +163,49 @@ def test_automation_health_endpoint(override_settings, monkeypatch, app_env, exp
             resp = client.get("/api/v1/settings/automation-health", headers={"Authorization": "Bearer fake"})
         assert resp.status_code == 200
         data = resp.json()
-        assert data["outage_count"] == 1
-        assert data["outage_minutes"] == 60
+        assert data["outage_count"] == (1 if expected else 2)
+        assert data["outage_minutes"] == (60 if expected else 180)
         assert data["window_days"] == 7
         assert data["outages"][0]["ongoing"] is False
         assert data["is_production"] is expected
     finally:
         app.dependency_overrides.pop(get_current_user, None)
         app.dependency_overrides.pop(get_db, None)
+
+
+# ── 예정된 휴식 제외 (plans/168) ────────────────────────────────────────────────
+
+
+def _kst(month, day, hour, minute=0):
+    from app.utils.kst import KST
+
+    return datetime(2026, month, day, hour, minute, tzinfo=KST).astimezone(UTC)
+
+
+def _spans(*outages):
+    return [(o.start, o.end, o.ongoing) for o in svc.outside_planned_rest(list(outages))]
+
+
+def test_planned_night_and_weekend_rest_not_counted():
+    # 12/2(수) 밤, 12/4(금) 밤~12/7(월) 아침 — 기상 뒤 콜드 스타트 몇 분은 버린다
+    assert _spans(svc.Outage(_kst(12, 3, 1, 8), _kst(12, 3, 7, 24))) == []
+    assert _spans(svc.Outage(_kst(12, 5, 1, 8), _kst(12, 7, 7, 24))) == []
+
+
+def test_real_outage_keeps_only_awake_part():
+    # 금 22:00에 죽어 월 09:00에 복구 → 금 22:00~토 01:00, 월 07:20~09:00
+    assert _spans(svc.Outage(_kst(12, 4, 22), _kst(12, 7, 9))) == [
+        (_kst(12, 7, 7, 20), _kst(12, 7, 9), False),
+        (_kst(12, 4, 22), _kst(12, 5, 1), False),
+    ]
+
+
+def test_ongoing_flag_only_when_awake_now():
+    assert _spans(svc.Outage(_kst(12, 3, 10), _kst(12, 3, 11), ongoing=True))[0][2] is True
+    # 토요일 낮에 앱을 열어 보는 경우 — 금요일 낮부터 죽어 있었어도 "지금까지"가 아니라 휴식 시작까지로 자른다
+    assert _spans(svc.Outage(_kst(12, 4, 15), _kst(12, 5, 12), ongoing=True)) == [
+        (_kst(12, 4, 15), _kst(12, 5, 1), False)
+    ]
 
 
 # ── 놓친 AUTO 실행 (plans/159 C5) ───────────────────────────────────────────────
