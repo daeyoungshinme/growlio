@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.constants import (
+    AUTO_EXECUTABLE_ASSET_TYPES,
     BROKER_API_ASSET_TYPES,
     ORDER_EXECUTABLE_ASSET_TYPES,
     POSITION_STOCK_ASSET_TYPES,
@@ -18,4 +19,5 @@ def test_every_stock_asset_type_tracks_positions():
 
 
 def test_order_executable_types_are_subset_of_position_types():
+    assert AUTO_EXECUTABLE_ASSET_TYPES <= ORDER_EXECUTABLE_ASSET_TYPES
     assert ORDER_EXECUTABLE_ASSET_TYPES <= BROKER_API_ASSET_TYPES <= POSITION_STOCK_ASSET_TYPES

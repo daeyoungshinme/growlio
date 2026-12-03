@@ -121,7 +121,7 @@ class TestPagination:
             }
         )
         with patch("app.meritz.balance.meritz_request", new=fake):
-            rows = await balance._fetch_all_pages("tok", MERITZ_HOLDINGS_PATH, {"nthn_rmnd_incu_yn": "N"})
+            rows = await balance.fetch_all_pages("tok", MERITZ_HOLDINGS_PATH, {"nthn_rmnd_incu_yn": "N"})
 
         assert len(rows) == 2
         assert calls[1][1] == {"nthn_rmnd_incu_yn": "N", "tr_cont": "1", "tr_cont_key": "KEY 1  "}
@@ -131,20 +131,20 @@ class TestPagination:
         page = {"data": [_DOMESTIC_ROW], "tr_cont": "1", "tr_cont_key": "K"}
         fake, _ = _router({MERITZ_HOLDINGS_PATH: [dict(page), dict(page)]})
         with patch("app.meritz.balance.meritz_request", new=fake), pytest.raises(BalancePaginationError):
-            await balance._fetch_all_pages("tok", MERITZ_HOLDINGS_PATH)
+            await balance.fetch_all_pages("tok", MERITZ_HOLDINGS_PATH)
 
     @pytest.mark.asyncio
     async def test_page_cap_raises(self):
         pages = [{"data": [], "tr_cont": "1", "tr_cont_key": f"K{i}"} for i in range(MERITZ_MAX_PAGES)]
         fake, _ = _router({MERITZ_HOLDINGS_PATH: pages})
         with patch("app.meritz.balance.meritz_request", new=fake), pytest.raises(BalancePaginationError):
-            await balance._fetch_all_pages("tok", MERITZ_HOLDINGS_PATH)
+            await balance.fetch_all_pages("tok", MERITZ_HOLDINGS_PATH)
 
     @pytest.mark.asyncio
     async def test_missing_key_with_more_pages_raises(self):
         fake, _ = _router({MERITZ_HOLDINGS_PATH: [{"data": [], "tr_cont": "1"}]})
         with patch("app.meritz.balance.meritz_request", new=fake), pytest.raises(BalancePaginationError):
-            await balance._fetch_all_pages("tok", MERITZ_HOLDINGS_PATH)
+            await balance.fetch_all_pages("tok", MERITZ_HOLDINGS_PATH)
 
 
 class TestOverseasBalance:

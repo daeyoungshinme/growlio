@@ -15,7 +15,7 @@ from typing import Any, Literal
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.constants import ORDER_EXECUTABLE_ASSET_TYPES, OVERSEAS_MARKETS, TAX_DEFERRED_TAX_TYPES, is_non_tradable
+from app.constants import AUTO_EXECUTABLE_ASSET_TYPES, OVERSEAS_MARKETS, TAX_DEFERRED_TAX_TYPES, is_non_tradable
 from app.services.rebalancing._order_quantity_guard import floor_shares
 from app.services.rebalancing.group_expansion import expand_group_items, is_group_item
 
@@ -41,7 +41,7 @@ def _build_sell_orders(
     holders = [
         a
         for a in ticker_account_map.get(item.ticker, [])
-        if a.asset_type in ORDER_EXECUTABLE_ASSET_TYPES and a.quantity > 0
+        if a.asset_type in AUTO_EXECUTABLE_ASSET_TYPES and a.quantity > 0
     ]
     # 과세이연 계좌(ISA/연금저축/IRP)는 최후순위로 매도해 절세 혜택을 보호한다 — 일반/해외전용 계좌를 먼저 소진.
     holders.sort(key=lambda a: (a.tax_type in TAX_DEFERRED_TAX_TYPES, -a.quantity))

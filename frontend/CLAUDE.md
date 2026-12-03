@@ -251,7 +251,7 @@ _기타_
 | `rebalancingTiming.TIMING_LABEL` | `action_items_service.TIMING_LABEL` |
 | `rebalancingUrl` `REBALANCING_TABS`·`GOAL_MODES` | `email_service`·`insight_service`·`action_items_service` 탭 문자열 |
 | `portfolioGroups` 레버리지 멤버 제외 | 포트폴리오 검증 |
-| `accounts.isOrderExecutableAccount` | `ORDER_EXECUTABLE_ASSET_TYPES` |
+| `accounts.isOrderExecutableAccount`(수동 주문)·`isAutoExecutableAccount`(자동 실행) | `ORDER_EXECUTABLE_ASSET_TYPES`·`AUTO_EXECUTABLE_ASSET_TYPES` |
 
 *함정*
 

@@ -21,7 +21,7 @@ import { invalidateRebalancingAlertData } from "@/utils/queryInvalidation";
 import { extractErrorMessage, getHttpStatus } from "@/utils/error";
 import { toast } from "@/utils/toast";
 import { recommendDriftThresholdPct } from "@/utils/rebalancingThresholdRecommendation";
-import { isOrderExecutableAccount } from "@/utils/accounts";
+import { isAutoExecutableAccount } from "@/utils/accounts";
 import { accountsQuery, marketSignalQuery } from "@/api/queryOptions";
 import { DCA_AMOUNT_MIN_KRW, isDcaAutoBuyPreset } from "@/utils/dcaAutoBuy";
 
@@ -65,7 +65,7 @@ export function useRebalancingAlertQueries({
 
   const autoExecutionAccounts = accounts.filter(
     (a) =>
-      isOrderExecutableAccount(a.asset_type) &&
+      isAutoExecutableAccount(a.asset_type) &&
       a.is_active &&
       (accountIds == null || accountIds.includes(a.id)),
   );
@@ -74,7 +74,7 @@ export function useRebalancingAlertQueries({
     ? accounts.find((a) => a.id === targetAccountId)
     : undefined;
   const targetAccountIsAutoEligible = targetAccountId
-    ? !!targetAccount && isOrderExecutableAccount(targetAccount.asset_type)
+    ? !!targetAccount && isAutoExecutableAccount(targetAccount.asset_type)
     : true;
 
   return {

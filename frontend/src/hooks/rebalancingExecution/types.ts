@@ -18,7 +18,7 @@ export interface CashAnalysis {
   /** 키움 원화주문 계좌 — 달러가 모자란 해외 매수를 증권사가 원화로 결제한다 */
   krwOverseasOrder: boolean;
   /**
-   * 키움 계좌의 통화별 판정(plans/140). null이면 판정하지 않음(키움 외·달러/환율/시세 모름) — 그때
+   * 키움·메리츠 계좌의 통화별 판정(plans/140·166). null이면 판정하지 않음(KIS·달러/환율/시세 모름) — 그때
    * deposit·buyCost는 예전처럼 원화 환산 합계다. 값이 있으면 deposit·sellProceeds·buyCost는 국내(원화) 몫이고
    * 원화주문 계좌는 buyCost에 달러 부족분의 원화 환산(`krwForUsdShortfall`)이 더해진다.
    */
@@ -31,6 +31,8 @@ export interface CashAnalysis {
     shortfall: number;
     /** 원화주문 계좌가 부족분을 원화로 낼 때 드는 원화(일반 계좌는 0 — 그 주문은 건너뛴다) */
     krwForUsdShortfall: number;
+    /** 원화주문을 켤 수 있는 증권사(키움) — 부족 안내 문구용 */
+    krwOrderSupported: boolean;
   } | null;
 }
 

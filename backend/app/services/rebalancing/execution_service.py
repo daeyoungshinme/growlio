@@ -1,4 +1,4 @@
-"""리밸런싱 실행 서비스 — KIS/키움 API를 통해 매수/매도 주문을 일괄 실행한다."""
+"""리밸런싱 실행 서비스 — KIS/키움/메리츠 API를 통해 매수/매도 주문을 일괄 실행한다."""
 
 import uuid
 from collections import defaultdict
@@ -21,11 +21,24 @@ from app.kis.auth import get_access_token
 from app.kis.exchange_master import resolve_kis_overseas_market
 from app.kis.order import is_overseas_market
 from app.kiwoom.auth import get_access_token as kiwoom_get_access_token
+from app.meritz.auth import get_access_token as meritz_get_access_token
+from app.meritz.balance import get_overseas_orderable_usd as meritz_get_overseas_orderable_usd
+from app.meritz.client import MeritzTokenExpiredError
 from app.models.asset import AssetAccount, RebalancingExecution, RebalancingExecutionResult
+from app.providers._retry import with_token_refresh
 from app.schemas.rebalancing import ExecutionOrderItem, ExecutionResult, OrderResult
 from app.services.accounts._account_queries import active_accounts_stmt
-from app.services.accounts.credential_service import decrypt_kis_credentials, decrypt_kiwoom_credentials
-from app.services.rebalancing._broker_order_flow import execute_sell_then_buy, overseas_sell_proceeds_usd
+from app.services.accounts.credential_service import (
+    decrypt_kis_credentials,
+    decrypt_kiwoom_credentials,
+    decrypt_meritz_credentials,
+)
+from app.services.rebalancing._broker_order_flow import (
+    execute_buys_with_cash_check,
+    execute_sell_then_buy,
+    execute_sells_with_clamp,
+    overseas_sell_proceeds_usd,
+)
 from app.services.rebalancing._kis_order_executor import (
     _execute_buys_with_cash_check,
     _execute_sells_with_clamp,
@@ -35,6 +48,7 @@ from app.services.rebalancing._kiwoom_order_executor import (
     _execute_kiwoom_buys_with_cash_check,
     _execute_kiwoom_sells_with_clamp,
 )
+from app.services.rebalancing._meritz_order_executor import load_exchange_vendors, meritz_ops
 from app.services.rebalancing.order_cancel_rules import active_account_asset_types, cancel_block_reason
 from app.utils.cache_invalidation import invalidate_rebalancing_analysis_cache
 from app.utils.market_hours import last_us_session_close_datetime
@@ -52,7 +66,7 @@ async def load_executable_account(
     if not account:
         raise NotFoundError(detail=f"계좌를 찾을 수 없습니다. (id={account_id})")
     if account.asset_type not in ORDER_EXECUTABLE_ASSET_TYPES:
-        raise BadRequestError(detail="KIS 또는 키움 계좌만 실행 주문이 가능합니다.")
+        raise BadRequestError(detail="KIS·키움·메리츠 계좌만 실행 주문이 가능합니다.")
     if account.asset_type == "STOCK_KIS" and not account.kis_account_no:
         raise BadRequestError(detail="KIS 계좌번호가 설정되지 않았습니다.")
     if account.asset_type == "STOCK_KIWOOM" and not account.kiwoom_account_no:
@@ -75,6 +89,14 @@ def load_kiwoom_credentials(account: AssetAccount) -> tuple[str, str]:
     creds = decrypt_kiwoom_credentials(account)
     if creds is None:
         raise BadRequestError(detail="키움 자격증명이 설정되지 않았습니다.")
+    return creds
+
+
+def load_meritz_credentials(account: AssetAccount) -> tuple[str, str]:
+    """메리츠 계좌 자격증명 로드 (전역 폴백 없음)."""
+    creds = decrypt_meritz_credentials(account)
+    if creds is None:
+        raise BadRequestError(detail="메리츠 자격증명이 설정되지 않았습니다.")
     return creds
 
 
@@ -335,6 +357,22 @@ async def _prior_overseas_sell_proceeds_usd(db: AsyncSession, user_id: uuid.UUID
     return total
 
 
+async def _prior_sell_usd_for_buys(
+    group_orders: list[ExecutionOrderItem], user_id: uuid.UUID, acc_uuid: uuid.UUID, db: AsyncSession, broker: str
+) -> float:
+    """이전 실행(AUTO 매도 leg·분리 실행)의 결제 전 해외 매도 대금 — 해외 매수가 있을 때만 조회, 실패면 0.
+
+    이번 실행 결과는 아직 저장 전이라 겹치지 않는다(plans/142 A1).
+    """
+    if not any(o.side == "BUY" and is_overseas_market(o.market) for o in group_orders):
+        return 0.0
+    try:
+        return await _prior_overseas_sell_proceeds_usd(db, user_id, acc_uuid)
+    except Exception as exc:
+        report_handled_failure(f"{broker}_prior_overseas_sell_lookup_failed", exc, account_id=str(acc_uuid))
+        return 0.0
+
+
 async def _execute_kiwoom_account_orders(
     account: AssetAccount,
     group_orders: list[ExecutionOrderItem],
@@ -363,14 +401,7 @@ async def _execute_kiwoom_account_orders(
     # 매도 결과를 매수 판정에 넘긴다 — 결제 전 해외 매도 대금이 달러 예수금에 없어
     # 매수가 거짓 SKIPPED되지 않게(plans/141 A1)
     sell_results: list[OrderResult] = []
-    # 이전 실행(AUTO 매도 leg·분리 실행)의 결제 전 해외 매도 대금 —
-    # 이번 실행 결과는 아직 저장 전이라 겹치지 않는다(plans/142 A1)
-    prior_sell_usd = 0.0
-    if any(o.side == "BUY" and is_overseas_market(o.market) for o in group_orders):
-        try:
-            prior_sell_usd = await _prior_overseas_sell_proceeds_usd(db, user_id, acc_uuid)
-        except Exception as exc:
-            report_handled_failure("kiwoom_prior_overseas_sell_lookup_failed", exc, account_id=str(acc_uuid))
+    prior_sell_usd = await _prior_sell_usd_for_buys(group_orders, user_id, acc_uuid, db, "kiwoom")
 
     async def _sells(sells: list[ExecutionOrderItem]) -> list[OrderResult]:
         sell_results.extend(await _execute_kiwoom_sells_with_clamp(sells, access_token, account_no, is_mock))
@@ -389,6 +420,57 @@ async def _execute_kiwoom_account_orders(
             pending_sell_usd=prior_sell_usd + overseas_sell_proceeds_usd(sell_results),
         ),
     )
+
+
+async def get_checked_meritz_token(account: AssetAccount, user_id: uuid.UUID, db: AsyncSession, cache) -> str:
+    """조회로 유효함을 확인한 메리츠 토큰 — 주문·취소 전에 쓴다.
+
+    유효기간 안에 재발급하면 같은 토큰이 와서 저장한 만료 시각이 실제보다 늦을 수 있다. 확인하지 않으면 만료된
+    토큰이 저장된 동안 주문·취소가 계속 실패한다.
+    """
+    app_key, app_secret = load_meritz_credentials(account)
+
+    async def _get_token(force_refresh: bool) -> str:
+        return await meritz_get_access_token(
+            app_key,
+            app_secret,
+            cache=cache,
+            db=db,
+            user_id=str(user_id),
+            account_id=str(account.id),
+            force_refresh=force_refresh,
+        )
+
+    async def _check(token: str) -> str:
+        await meritz_get_overseas_orderable_usd(token)
+        return token
+
+    return await with_token_refresh(_check, _get_token, MeritzTokenExpiredError)
+
+
+async def _execute_meritz_account_orders(
+    account: AssetAccount,
+    group_orders: list[ExecutionOrderItem],
+    user_id: uuid.UUID,
+    acc_uuid: uuid.UUID,
+    db: AsyncSession,
+    cache,
+) -> list[OrderResult]:
+    """메리츠 계좌: 매도(보유수량 clamp) → 매수 순. 모의투자가 없어 항상 실주문이다(plans/166 배치 B)."""
+    access_token = await get_checked_meritz_token(account, user_id, db, cache)
+    vendors = await load_exchange_vendors(group_orders, access_token, cache)
+    prior_sell_usd = await _prior_sell_usd_for_buys(group_orders, user_id, acc_uuid, db, "meritz")
+    sell_results: list[OrderResult] = []
+
+    async def _sells(sells: list[ExecutionOrderItem]) -> list[OrderResult]:
+        sell_results.extend(await execute_sells_with_clamp(meritz_ops(access_token, vendors), sells))
+        return sell_results
+
+    async def _buys(buys: list[ExecutionOrderItem]) -> list[OrderResult]:
+        pending = prior_sell_usd + overseas_sell_proceeds_usd(sell_results)
+        return await execute_buys_with_cash_check(meritz_ops(access_token, vendors, pending_sell_usd=pending), buys)
+
+    return await execute_sell_then_buy(group_orders, _sells, _buys)
 
 
 async def _normalize_kis_overseas_markets(orders: list[ExecutionOrderItem], cache) -> list[ExecutionOrderItem]:
@@ -476,10 +558,18 @@ async def _execute_account_group(
         account_results = await _execute_kiwoom_account_orders(
             account, group_orders, user_id, acc_uuid, db, cache, is_mock
         )
-    else:
+    elif account.asset_type == "STOCK_MERITZ":
+        # 키움과 같이 TWO_PHASE도 매도→매수로 실행한다
+        if strategy == "TWO_PHASE":
+            logger.info("meritz_two_phase_runs_as_sell_then_buy", account_id=acc_id_str)
+        account_results = await _execute_meritz_account_orders(account, group_orders, user_id, acc_uuid, db, cache)
+    elif account.asset_type == "STOCK_KIS":
         account_results = await _execute_kis_account_orders(
             account, group_orders, user_id, acc_uuid, db, cache, is_mock, strategy
         )
+    else:
+        # 새 증권사를 ORDER_EXECUTABLE_ASSET_TYPES에만 넣었을 때 KIS API로 주문이 나가지 않게 한다
+        raise BadRequestError(detail="이 계좌 유형은 주문 실행을 지원하지 않습니다.")
     account_results = [*account_results, *blocked]
 
     success_count = sum(1 for r in account_results if r.status == "SUCCESS")

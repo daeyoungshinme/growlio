@@ -41,9 +41,12 @@ export const BROKER_BALANCE_ASSET_TYPES: string[] = [
   "STOCK_TOSS",
   "STOCK_MERITZ",
 ];
-/** 리밸런싱 주문을 실제로 실행할 수 있는 브로커 계좌 asset_type — 토스·메리츠 제외(주문 미구현).
- * 백엔드 order_builder.ORDER_EXECUTABLE_ASSET_TYPES와 동일 집합 유지. */
-export const ORDER_EXECUTABLE_ASSET_TYPES: string[] = ["STOCK_KIS", "STOCK_KIWOOM"];
+/** 리밸런싱 주문을 실제로 실행할 수 있는 브로커 계좌 asset_type — 토스 제외(주문 미구현).
+ * 백엔드 constants.ORDER_EXECUTABLE_ASSET_TYPES와 동일 집합 유지. */
+export const ORDER_EXECUTABLE_ASSET_TYPES: string[] = ["STOCK_KIS", "STOCK_KIWOOM", "STOCK_MERITZ"];
+/** 자동 실행(AUTO 리밸런싱·정액 적립)이 쓸 수 있는 계좌 — 메리츠는 실계좌 검증 전이라 수동 주문만.
+ * 백엔드 constants.AUTO_EXECUTABLE_ASSET_TYPES와 동일 집합 유지. */
+export const AUTO_EXECUTABLE_ASSET_TYPES: string[] = ["STOCK_KIS", "STOCK_KIWOOM"];
 export const BANK_TYPES: string[] = ["BANK_ACCOUNT", "DEPOSIT", "CASH_OTHER", "CASH_STOCK"];
 /** 브로커 API 연동으로 데이터 동기화가 가능한 data_source 값 */
 export const SYNCABLE_DATA_SOURCES: string[] = ["KIS_API", "KIWOOM_API", "TOSS_API", "MERITZ_API"];

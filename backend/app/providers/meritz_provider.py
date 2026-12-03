@@ -1,4 +1,4 @@
-"""메리츠증권 Open API 브로커 프로바이더 (조회 전용 — 주문은 plans/166 배치 B).
+"""메리츠증권 Open API 브로커 프로바이더 (잔고 동기화 — 주문은 `services/rebalancing/_meritz_order_executor.py`).
 
 키움 provider와 구조가 같다: 국내 잔고 + 해외 잔고(`fetch_overseas_cached` — 실패는 미확인 처리)를 합친다.
 모의투자가 없어 `is_mock_mode`를 쓰지 않고, 앱키가 계좌에 묶여 계좌번호도 쓰지 않는다(표시용).

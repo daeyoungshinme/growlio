@@ -1,4 +1,5 @@
 import {
+  AUTO_EXECUTABLE_ASSET_TYPES,
   STOCK_TYPES,
   BANK_TYPES,
   SYNCABLE_DATA_SOURCES,
@@ -34,7 +35,7 @@ export function isSyncableAccount(dataSource: string): boolean {
 }
 
 /** 실시간 잔고 조회·리밸런싱 진단 대상 브로커 계좌 유형인지 판별 (account.asset_type 전달).
- *  주문 실행은 별개 — 토스는 주문 API 미구현이라 실행 경로는 KIS/키움만. */
+ *  주문 실행은 별개 — 토스는 주문 API 미구현이라 실행 경로는 KIS/키움/메리츠만. */
 export function isBrokerBalanceAccount(assetType: string): boolean {
   return BROKER_BALANCE_ASSET_TYPES.includes(assetType);
 }
@@ -43,4 +44,9 @@ export function isBrokerBalanceAccount(assetType: string): boolean {
  *  토스 제외 — 주문 API 미구현이라 잔고/진단(`isBrokerBalanceAccount`)까지만 지원. */
 export function isOrderExecutableAccount(assetType: string): boolean {
   return ORDER_EXECUTABLE_ASSET_TYPES.includes(assetType);
+}
+
+/** 사용자 확인 없이 주문하는 자동 실행 계좌로 고를 수 있는지 판별 (account.asset_type 전달). */
+export function isAutoExecutableAccount(assetType: string): boolean {
+  return AUTO_EXECUTABLE_ASSET_TYPES.includes(assetType);
 }
