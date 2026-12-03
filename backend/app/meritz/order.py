@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import structlog
 
@@ -28,9 +29,11 @@ from app.meritz.constants import (
     MERITZ_OVERSEAS_ORDER_PATH,
 )
 from app.providers.http_client import OUTCOME_UNKNOWN_MARKER, BrokerRequestError
-from app.utils.kst import KST
 
 logger = structlog.get_logger()
+
+# 해외 주문일자(`oder_date`)는 미국 현지일이다 — KST 10-02 02:10 주문이 20261001로 온다(실측)
+_US_EASTERN = ZoneInfo("America/New_York")
 
 _LIMIT = "01"
 _MARKET = "05"
@@ -149,8 +152,8 @@ def _same_order_no(a: Any, b: str) -> bool:
 async def _find_overseas_order(
     access_token: str, *, ticker: str, order_no: str, ordered_at: datetime
 ) -> dict[str, Any] | None:
-    """원주문 행. 주문일자가 KST인지 현지일인지 확인되지 않아 앞뒤 하루를 함께 본다."""
-    day = ordered_at.astimezone(KST).date()
+    """원주문 행. 주간거래 등의 날짜 경계를 몰라 현지일 앞뒤 하루를 함께 본다."""
+    day = ordered_at.astimezone(_US_EASTERN).date()
     rows = await fetch_all_pages(
         access_token,
         MERITZ_OVERSEAS_HISTORY_PATH,
@@ -184,10 +187,10 @@ async def cancel_overseas_order(
     """미국주식 미체결 잔량 취소 — 전량 플래그가 없어 주문내역에서 주문일자·잔량을 얻어 보낸다.
 
     잔량은 주문수량-체결수량이다(`ncnt_odqt`는 실제와 다를 수 있다고 명세에 적혀 있다). 주문내역에 없으면
-    실행일·원수량으로 보내 증권사 판정에 맡긴다.
+    실행일(미국 현지일)·원수량으로 보내 증권사 판정에 맡긴다.
     """
     row = await _find_overseas_order(access_token, ticker=ticker, order_no=order_no, ordered_at=ordered_at)
-    order_date = f"{ordered_at.astimezone(KST):%Y%m%d}"
+    order_date = f"{ordered_at.astimezone(_US_EASTERN):%Y%m%d}"
     if row is None:
         logger.warning("meritz_overseas_cancel_order_not_in_history", ticker=ticker)
     else:

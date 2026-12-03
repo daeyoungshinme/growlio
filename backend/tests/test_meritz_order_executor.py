@@ -194,15 +194,14 @@ async def test_usd_buying_power_uses_meritz_estimate(make_account, mock_db, mock
     account = make_account(asset_type="STOCK_MERITZ")
     with (
         patch.object(execution_service, "load_executable_account", AsyncMock(return_value=account)),
-        patch.object(execution_service, "load_meritz_credentials", return_value=("k", "s")),
-        patch("app.meritz.auth.get_access_token", AsyncMock(return_value="tok")),
+        patch.object(execution_service, "get_checked_meritz_token", AsyncMock(return_value="tok")),
         patch("app.meritz.balance.get_overseas_orderable_usd", AsyncMock(return_value=12.5)),
     ):
         assert await fetch_usd_buying_power(account.id, account.user_id, mock_db, mock_cache) == 12.5
 
 
-def test_auto_sell_orders_skip_meritz_holdings():
-    """자동 실행은 실계좌 검증 전이라 메리츠 보유분을 팔지 않는다 — 수동 실행만 연다."""
+def test_auto_sell_orders_include_meritz_but_not_toss():
+    """자동 매도는 주문 가능한 증권사 보유분만 나눠 판다(메리츠 포함, 토스 제외)."""
     from types import SimpleNamespace
 
     from app.services.rebalancing.order_builder import _build_sell_orders
@@ -211,8 +210,8 @@ def test_auto_sell_orders_skip_meritz_holdings():
         return SimpleNamespace(account_id=account_id, asset_type=asset_type, quantity=5, tax_type="GENERAL")
 
     item = SimpleNamespace(ticker="SCHD", name="SCHD", market="NYSE")
-    holders = {"SCHD": [holder("m", "STOCK_MERITZ"), holder("k", "STOCK_KIWOOM")]}
+    holders = {"SCHD": [holder("m", "STOCK_MERITZ"), holder("t", "STOCK_TOSS")]}
 
     orders = _build_sell_orders(item, 10, holders, "MARKET", None)
 
-    assert [(o.account_id, o.quantity) for o in orders] == [("k", 5)]
+    assert [(o.account_id, o.quantity) for o in orders] == [("m", 5)]

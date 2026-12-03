@@ -30,9 +30,10 @@ ORDER_EXECUTABLE_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIS", "STOCK_KI
 """주문 실행·취소 게이트 — 토스는 주문 클라이언트 미구현이라 제외.
 읽기 경로(BROKER_API_ASSET_TYPES)와 의도적으로 다르다."""
 
-AUTO_EXECUTABLE_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIS", "STOCK_KIWOOM"})
-"""사용자 확인 없이 주문을 내는 경로(AUTO 리밸런싱·정액 적립)가 쓸 수 있는 계좌. 메리츠는 모의투자가 없어 실계좌
-검증을 마칠 때까지 수동 실행만 연다(plans/166 배치 C에서 추가). 프론트 같은 이름 상수와 함께 바꾼다."""
+AUTO_EXECUTABLE_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIS", "STOCK_KIWOOM", "STOCK_MERITZ"})
+"""사용자 확인 없이 주문을 내는 경로(AUTO 리밸런싱·정액 적립)가 쓸 수 있는 계좌. 새 증권사는
+실계좌 검증을 마칠 때까지 ORDER_EXECUTABLE에만 넣는다 — 여기 넣는 순간 이미 켜 둔 AUTO가 그 계좌 보유분도
+매도 대상으로 잡는다(plans/166). 프론트 같은 이름 상수와 함께 바꾼다."""
 
 KRW_OVERSEAS_ORDER_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIWOOM"})
 """해외 매수를 원화 예수금으로 결제(자동 환전)하는 서비스를 표시할 수 있는 계좌 — 키움 "원화주문"."""

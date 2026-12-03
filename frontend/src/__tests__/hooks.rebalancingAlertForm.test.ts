@@ -136,7 +136,7 @@ describe("useRebalancingAlertQueries", () => {
     expect(result.current.alert).toBeNull();
   });
 
-  it("autoExecutionAccounts는 KIS/키움 활성 계좌만 필터한다", async () => {
+  it("autoExecutionAccounts는 KIS/키움/메리츠 활성 계좌만 필터한다", async () => {
     vi.mocked(fetchRebalancingAlert).mockResolvedValue(null as never);
     vi.mocked(fetchAccounts).mockResolvedValue([
       {
@@ -157,7 +157,7 @@ describe("useRebalancingAlertQueries", () => {
     });
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.autoExecutionAccounts.map((a) => a.id)).toEqual(["a1", "a2"]);
+    expect(result.current.autoExecutionAccounts.map((a) => a.id)).toEqual(["a1", "a2", "a5"]);
   });
 
   it("autoExecutionAccounts는 accountIds 필터를 적용한다", async () => {

@@ -60,8 +60,8 @@ export function AlertModeSection({
                   {isAutoDisabled && (
                     <div className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
                       {targetAccountId
-                        ? "KIS/키움 연동 계좌만 자동 실행 가능 (메리츠는 수동 주문만)"
-                        : "연동된 KIS/키움 계좌가 없어 자동 실행을 사용할 수 없습니다"}
+                        ? "KIS/키움/메리츠 연동 계좌만 자동 실행 가능"
+                        : "연동된 KIS/키움/메리츠 계좌가 없어 자동 실행을 사용할 수 없습니다"}
                     </div>
                   )}
                 </div>
