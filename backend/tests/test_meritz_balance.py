@@ -141,8 +141,23 @@ class TestPagination:
             await balance.fetch_all_pages("tok", MERITZ_HOLDINGS_PATH)
 
     @pytest.mark.asyncio
-    async def test_missing_key_with_more_pages_raises(self):
-        fake, _ = _router({MERITZ_HOLDINGS_PATH: [{"data": [], "tr_cont": "1"}]})
+    async def test_rsp_cd_5762_alone_continues(self):
+        """공식 클라이언트는 계좌 조회의 다음 페이지를 rsp_cd 5762로 본다 — tr_cont가 빠져도 이어 받는다."""
+        fake, _ = _router(
+            {
+                MERITZ_HOLDINGS_PATH: [
+                    {"data": [_DOMESTIC_ROW], "rsp_cd": "5762", "tr_cont_key": "K"},
+                    {"data": [_DOMESTIC_ROW], "rsp_cd": "5766", "tr_cont": "0"},
+                ]
+            }
+        )
+        with patch("app.meritz.balance.meritz_request", new=fake):
+            assert len(await balance.fetch_all_pages("tok", MERITZ_HOLDINGS_PATH)) == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("more", [{"tr_cont": "1"}, {"rsp_cd": "5762"}])
+    async def test_missing_key_with_more_pages_raises(self, more):
+        fake, _ = _router({MERITZ_HOLDINGS_PATH: [{"data": [], **more}]})
         with patch("app.meritz.balance.meritz_request", new=fake), pytest.raises(BalancePaginationError):
             await balance.fetch_all_pages("tok", MERITZ_HOLDINGS_PATH)
 

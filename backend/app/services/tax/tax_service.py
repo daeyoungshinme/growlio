@@ -15,6 +15,7 @@ from app.constants import (
     OVERSEAS_MARKETS,
     POSITION_STOCK_ASSET_TYPES,
     TAX_DEFERRED_TAX_TYPES,
+    uses_mock_trading,
 )
 from app.models.asset import AssetAccount, Transaction
 from app.services.accounts._snapshot_queries import latest_snapshot_rows
@@ -32,7 +33,6 @@ _HEALTH_INSURANCE_RATES: dict[int, tuple[float, float]] = {
     2025: (0.0709, 0.1295),
     2026: (0.0719, 0.1314),
 }
-_MOCK_CAPABLE_ASSET_TYPES = frozenset({"STOCK_KIS", "STOCK_KIWOOM"})
 
 
 class _TaxRates(TypedDict):
@@ -82,11 +82,7 @@ OVERSEAS_FX_BASIS_NOTE = "매수 시점 환율을 반영하지 않은 추정이�
 
 def is_paper_account(acc: Any) -> bool:
     """KIS·키움 모의투자 계좌인지. 수기·토스 계좌도 컬럼 기본값이 True라 브로커 연동 계좌로 한정한다."""
-    return (
-        getattr(acc, "is_mock_mode", False) is True
-        and acc.asset_type in _MOCK_CAPABLE_ASSET_TYPES
-        and acc.data_source in BROKER_API_DATA_SOURCES
-    )
+    return uses_mock_trading(acc) and acc.data_source in BROKER_API_DATA_SOURCES
 
 
 class OverseasTransferTaxEstimate(TypedDict):

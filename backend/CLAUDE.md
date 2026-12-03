@@ -181,7 +181,7 @@ _alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토�
 - `tactical_backtest.py` — 실시간과 같은 판정 함수 사용. 매크로는 VIX로만 근사(`macro_note` 고지). **계산 방식 변경 시 `tactical_backtest_key` 버전을 올려 캐시 무효화**
 
 **세금 (`tax/`)**
-- **세금 집계 함정**: 삭제 계좌도 포함한다(실제 소득·납입). 모의 계좌 판정은 `is_paper_account` — `is_mock_mode` 컬럼 기본값이 True라 토스·수기 계좌를 그 값만으로 빼면 안 된다. 취득가는 현재 환율 환산이라 환차익이 빠진 추정이다(`OVERSEAS_FX_BASIS_NOTE`).
+- **세금 집계 함정**: 삭제 계좌도 포함한다(실제 소득·납입). 모의 계좌 판정은 `is_paper_account`(`uses_mock_trading` + 브로커 연동). 취득가는 현재 환율 환산이라 환차익이 빠진 추정이다(`OVERSEAS_FX_BASIS_NOTE`).
 - `tax_service.py` — 연도별 세금 추정·종합과세·건보 피부양자. 해외 실현손익은 직접 조회하지 않고 `overseas_realized_krw` 인자로 받음
 - `overseas_realized_service.py` — 해외 실현손익. KIS 실전은 브로커, 그 외는 해외 SELL `TradeRecord`(KIS 실전 계좌 기록은 이중 집계 방지로 무시). sync 무효화는 종목 **또는 수량** 변화(`holdings_changed`). KIS 계좌는 **계좌별 짧은 세션**(토큰 발급이 commit — 요청 세션 공유 금지)
 - `tax_action_service.py` — 절세 액션 플랜(조회·조합). 세법 수치 `_DEDUCTION_RULES` 연도별 테이블과 액션 빌더(순수)는 `tax_action_builders.py`, 해외 이익실현·손실수확·연말 귀속 마감일(12월 마지막 NYSE 거래일 − 2거래일)은 `tax_action_overseas.py`
@@ -239,7 +239,7 @@ toss/           **IP 관리에 서버 IP 등록 필수**(미등록 403 edge-bloc
 meritz/         **오류가 전부 HTTP 500 + 본문 `rsp_cd`**(입력 오류·rate limit `EGW00200`·토큰 만료까지) — `broker_request(raise_error_body=)`로 본문 코드 판정.
                 성공 코드는 API마다 다름(0000/5766/0001) — 200이면 성공. `mac_address` 헤더 필수(값 검증 없음, 고정 더미). 샌드박스 없음.
                 통합 보유종목은 해외 행(J)이 섞여 버리고 해외는 전용 API. AMEX(0066)에 Arca ETF가 섞여 `"US"`로 두고 Yahoo 보강
-                주문(`order.py`): **`warn_cls_code`≠0이면 `rsp_cd=0001`이어도 미접수**(자동 재전송 금지), `EGW00002`는 접수 여부 불명. 해외 취소는 주문내역에서 일자(**미국 현지일**)·잔량 조회
+                주문(`order.py`): **`warn_cls_code`≠0이면 `rsp_cd=0001`이어도 미접수**(자동 재전송 금지), 접수 여부 불명은 기본값 — 확정 거부로 아는 코드(`MERITZ_ORDER_REJECTED_CODE`)만 거부로 본다. 해외 취소는 주문내역에서 일자(**미국 현지일**)·잔량 조회
 providers/
   http_client.py broker_request(retry_on_request_error=False)는 주문·취소 접수 전용 — 응답 유실 시 중복 주문 방지(5xx도 재시도 안 함).
                 잔고 연속조회 **상한 도달·연속키 반복 시 부분 목록 대신 raise**(부분 결과는 나머지 보유를 "매도됨"으로 만듦)
@@ -258,7 +258,7 @@ utils/
 limiter.py      키는 rate_limit_key(JWT sub / X-Forwarded-For 첫 hop — Vercel 프록시라 client.host는 공용).
                 **인증 없이 상태를 바꾸거나 토큰을 받는 라우트는 ip_rate_limit_key + peer_rate_limit_key 두 데코레이터를 겹친다**(테스트가 검사)
 enums.py        도메인 StrEnum — 매직 스트링 대신
-constants.py    시장·자산유형 집합, ORDER_EXECUTABLE_ASSET_TYPES(토스 제외, 수동 주문·취소), AUTO_EXECUTABLE_ASSET_TYPES(자동 실행 — 새 브로커는 실계좌 검증 뒤), is_non_tradable(). **새 브로커는 여기에만 추가**(서비스별 로컬 집합 금지)
+constants.py    시장·자산유형 집합, ORDER_EXECUTABLE_ASSET_TYPES(토스 제외, 수동 주문·취소), AUTO_EXECUTABLE_ASSET_TYPES(자동 실행 — 새 브로커는 실계좌 검증 뒤), is_non_tradable(), uses_mock_trading()(모의 계좌 판정 — `is_mock_mode` 컬럼 기본값이 True라 컬럼만 보지 말 것). **새 브로커는 여기에만 추가**(서비스별 로컬 집합 금지)
 exceptions.py   AppError 계열(전역 핸들러가 변환) + SyncError 계열
 scheduler.py    init_scheduler()의 jobs 스펙 리스트
 ```

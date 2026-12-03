@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_db, get_owned_or_404
 from app.api.v1 import positions as _positions_module
 from app.api.v1._account_deps import get_owned_account as _get_owned_account
+from app.constants import MOCK_CAPABLE_ASSET_TYPES, uses_mock_trading
 from app.core.cache_store import get_cache_store
 from app.exceptions import BadRequestError
 from app.kis.auth import promote_user_token_to_account
@@ -84,6 +85,7 @@ def _account_response(account: AssetAccount) -> AssetAccountResponse:
     data = AssetAccountResponse.model_validate(account)
     for spec in BROKER_CREDENTIAL_SPECS.values():
         setattr(data, spec.has_own_attr, bool(getattr(account, spec.key_attr)))
+    data.is_mock_mode = uses_mock_trading(account)
     return data
 
 
@@ -241,6 +243,8 @@ async def create_account(
         req_data[spec.secret_attr] = encrypt(secret)
         if spec.forced_asset_type is not None:
             req_data["asset_type"] = spec.forced_asset_type
+    if req_data["asset_type"] not in MOCK_CAPABLE_ASSET_TYPES:
+        req_data["is_mock_mode"] = False
     account = AssetAccount(user_id=current_user.id, **req_data)
     db.add(account)
     await db.commit()

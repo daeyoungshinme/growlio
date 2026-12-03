@@ -4,7 +4,7 @@
 
 - **`warn_cls_code`가 "0"이 아니면 접수되지 않은 것**이다 — `rsp_cd=0001`("주문이 완료되었습니다")이어도 마찬가지라
   성공 코드보다 먼저 본다. 경고 확인(`warn_cnfr_yn=Y`) 재전송은 사용자 동의가 필요해 자동으로 하지 않는다.
-- 오류는 전부 HTTP 500이고 대부분 확정 거부지만, `EGW00002`(서버측 오류)는 접수 여부를 알 수 없다.
+- 오류는 전부 HTTP 500이다. 확정 거부로 아는 코드(`MERITZ_ORDER_REJECTED_CODE`)만 거부로, 나머지는 접수 여부 불명.
 - 국내 주문은 KRX(`exch_kind_code=01`)로만 낸다 — 취소 때 같은 값이 필요한데 주문내역이 돌려주지 않는다.
 - 해외 주문에는 결제통화 필드가 없다(계좌 설정을 따른다).
 """
@@ -24,7 +24,7 @@ from app.meritz.constants import (
     MERITZ_DOMESTIC_EXCHANGE_KRX,
     MERITZ_DOMESTIC_ORDER_PATH,
     MERITZ_ORDER_ACCEPTED_CODE,
-    MERITZ_ORDER_UNKNOWN_CODES,
+    MERITZ_ORDER_REJECTED_CODE,
     MERITZ_OVERSEAS_HISTORY_PATH,
     MERITZ_OVERSEAS_ORDER_PATH,
 )
@@ -46,9 +46,9 @@ async def _submit(access_token: str, path: str, body: dict[str, Any], label: str
     except MeritzTokenExpiredError as e:
         raise BrokerOrderRejectedError("메리츠 토큰이 만료되어 접수되지 않았습니다. 다시 시도하세요.") from e
     except MeritzApiError as e:
-        if e.code in MERITZ_ORDER_UNKNOWN_CODES:
+        if not MERITZ_ORDER_REJECTED_CODE.fullmatch(e.code):
             raise BrokerRequestError(
-                f"메리츠 {label} 중 서버 오류 [{e.code}] — 실제 접수 {OUTCOME_UNKNOWN_MARKER}"
+                f"메리츠 {label} 중 서버 오류 [{e.code!r}] — 실제 접수 {OUTCOME_UNKNOWN_MARKER}"
             ) from e
         raise
 

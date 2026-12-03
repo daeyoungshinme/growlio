@@ -22,6 +22,7 @@ from app.meritz.constants import (
     MERITZ_DEPOSIT_PATH,
     MERITZ_HOLDINGS_PATH,
     MERITZ_MAX_PAGES,
+    MERITZ_MORE_PAGES_CODE,
     MERITZ_OVERSEAS_CURRENCIES_PATH,
     MERITZ_OVERSEAS_ESTIMATE_PATH,
     MERITZ_OVERSEAS_HOLDINGS_PATH,
@@ -62,7 +63,8 @@ async def fetch_all_pages(access_token: str, path: str, params: dict[str, str] |
     for _ in range(MERITZ_MAX_PAGES):
         resp = await meritz_request("GET", path, access_token=access_token, params=query)
         rows.extend(_rows(resp))
-        if str(resp.get("tr_cont") or "0") != "1":
+        # 명세상 두 신호가 함께 온다 — 하나라도 있으면 이어 받는다(놓치면 나머지 보유가 "매도됨"이 된다)
+        if str(resp.get("tr_cont") or "0") != "1" and resp.get("rsp_cd") != MERITZ_MORE_PAGES_CODE:
             return rows
         key = resp.get("tr_cont_key")
         if not key:
@@ -180,6 +182,14 @@ async def get_overseas_balance(access_token: str) -> dict[str, Any]:
         "total_value_usd": sum(p["value_usd"] for p in positions),
         "deposit_usd": _parse_usd_deposit(currencies),
     }
+
+
+async def check_token(access_token: str) -> None:
+    """토큰이 유효한지 조회 1회로 확인한다 — 무효·만료면 MeritzTokenExpiredError.
+
+    해외 API로 확인하면 해외 권한이 없는 계좌(`0760`)나 해외 조회 장애 때 국내 주문·취소까지 막힌다(plans/167 A1).
+    """
+    await meritz_request("GET", MERITZ_DEPOSIT_PATH, access_token=access_token)
 
 
 async def get_overseas_orderable_usd(access_token: str) -> float:

@@ -22,7 +22,7 @@ async def run_daily_asset_sync() -> None:
 
 
 async def run_intraday_asset_sync() -> None:
-    """매일 15:30 KST — 장 마감 직후 증권사 API(KIS/키움/토스) 주식 계좌만 스냅샷 저장."""
+    """매일 15:30 KST — 장 마감 직후 증권사 API(KIS/키움/토스/메리츠) 주식 계좌만 스냅샷 저장."""
     async with AsyncSessionLocal() as db:
         result = await db.execute(
             select(AssetAccount).where(

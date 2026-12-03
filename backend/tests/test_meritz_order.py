@@ -111,12 +111,27 @@ class TestOutcome:
         assert len(httpx_mock.get_requests()) == 1
 
     @pytest.mark.asyncio
-    async def test_server_side_error_is_outcome_unknown(self, httpx_mock: HTTPXMock):
-        """EGW00002는 접수 뒤에 났을 수 있다 — 확정 거부로 적으면 재주문으로 이중 발주된다."""
-        httpx_mock.add_response(status_code=500, json={"rsp_cd": "EGW00002", "rsp_msg": "서버 오류"})
+    @pytest.mark.parametrize("code", ["0760", "IGW50002", "EGW00103", "EGW00202"])
+    async def test_documented_rejections(self, httpx_mock: HTTPXMock, code):
+        httpx_mock.add_response(status_code=500, json={"rsp_cd": code, "rsp_msg": "거부"})
 
-        with pytest.raises(BrokerRequestError) as exc:
+        with pytest.raises(MeritzApiError):
             await _overseas_buy()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("code", ["EGW00002", "EGW00301", "\x00\x00"])
+    @pytest.mark.parametrize("cancel", [False, True])
+    async def test_server_side_error_is_outcome_unknown(self, httpx_mock: HTTPXMock, code, cancel):
+        """서버측·미지·손상 코드는 접수 뒤에 났을 수 있다 — 확정 거부로 적으면 재주문으로 이중 발주된다."""
+        httpx_mock.add_response(status_code=500, json={"rsp_cd": code, "rsp_msg": "서버 오류"})
+
+        call = (
+            order.cancel_domestic_order("tok", ticker="005930", order_no="140", quantity=3)
+            if cancel
+            else _overseas_buy()
+        )
+        with pytest.raises(BrokerRequestError) as exc:
+            await call
         assert is_outcome_unknown_message(str(exc.value))
         assert len(httpx_mock.get_requests()) == 1
 

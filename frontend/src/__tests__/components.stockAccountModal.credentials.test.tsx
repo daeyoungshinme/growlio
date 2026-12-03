@@ -308,6 +308,7 @@ describe("StockAccountModal — 메리츠", () => {
     fireEvent.change(byId("stock-data-source"), { target: { value: "MERITZ_API" } });
 
     expect(screen.getByText(/메리츠증권 계좌번호 \*/)).toBeInTheDocument();
+    expect(screen.getByText(/모든 주문이 실제 주문입니다/)).toBeInTheDocument();
     expect(document.getElementById("mock-mode")).toBeNull();
 
     fireEvent.change(byId("stock-meritz-app-key"), { target: { value: "key" } });

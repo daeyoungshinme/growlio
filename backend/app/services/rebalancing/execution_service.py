@@ -13,6 +13,7 @@ from app.constants import (
     OVERSEAS_MARKETS,
     TAX_DEFERRED_TAX_TYPES,
     uses_krw_overseas_order,
+    uses_mock_trading,
 )
 from app.core.job_runner import report_handled_failure
 from app.core.logging import public_error_message, redact_secrets
@@ -22,7 +23,7 @@ from app.kis.exchange_master import resolve_kis_overseas_market
 from app.kis.order import is_overseas_market
 from app.kiwoom.auth import get_access_token as kiwoom_get_access_token
 from app.meritz.auth import get_access_token as meritz_get_access_token
-from app.meritz.balance import get_overseas_orderable_usd as meritz_get_overseas_orderable_usd
+from app.meritz.balance import check_token as meritz_check_token
 from app.meritz.client import MeritzTokenExpiredError
 from app.models.asset import AssetAccount, RebalancingExecution, RebalancingExecutionResult
 from app.providers._retry import with_token_refresh
@@ -442,7 +443,7 @@ async def get_checked_meritz_token(account: AssetAccount, user_id: uuid.UUID, db
         )
 
     async def _check(token: str) -> str:
-        await meritz_get_overseas_orderable_usd(token)
+        await meritz_check_token(token)
         return token
 
     return await with_token_refresh(_check, _get_token, MeritzTokenExpiredError)
@@ -545,7 +546,7 @@ async def _execute_account_group(
     """단일 계좌 그룹의 주문을 실행하고 ExecutionResult를 반환한다."""
     acc_uuid = uuid.UUID(acc_id_str)
     account = await load_executable_account(acc_uuid, user_id, db)
-    is_mock = account.is_mock_mode
+    is_mock = uses_mock_trading(account)
     group_orders, blocked = _split_tax_deferred_overseas_buys(account, group_orders)
 
     if not group_orders:

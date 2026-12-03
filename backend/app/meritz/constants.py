@@ -6,6 +6,8 @@
 #   (시세 0000, 계좌조회 5766, 연속 있음 5762, 주문 접수 0001) — HTTP 200이면 성공으로 본다.
 # - 모든 요청에 `mac_address` 헤더가 필수(누락 시 IGW50024). 값은 검증하지 않는다(plans/166 배치 0 실측).
 
+import re
+
 MERITZ_BASE_URL = "https://openapi.imeritz.com:9443"
 
 MERITZ_TOKEN_PATH = "/oauth2/token"  # nosec B105 — API 경로, 비밀번호 아님
@@ -20,8 +22,9 @@ MERITZ_OVERSEAS_ORDER_PATH = "/trading/v1/overseas/orders"
 MERITZ_OVERSEAS_HISTORY_PATH = "/trading/v1/overseas/orders/history"
 MERITZ_OVERSEAS_ESTIMATE_PATH = "/trading/v1/overseas/orders/estimate"
 MERITZ_ORDER_ACCEPTED_CODE = "0001"
-# 서버측 오류 — 주문이 접수됐는지 알 수 없다(그 밖의 rsp_cd 오류는 확정 거부)
-MERITZ_ORDER_UNKNOWN_CODES = frozenset({"EGW00002"})
+# 주문이 접수되지 않은 것이 확실한 오류 코드 — 숫자 4자리 업무 코드, IGW* 입력 검증, 권한·앱키 오류.
+# 그 밖(EGW00002 서버측 오류, 문서에 없는 EGW*, 손상된 코드)은 접수 여부를 모르는 것으로 본다(plans/167 A2)
+MERITZ_ORDER_REJECTED_CODE = re.compile(r"\d{4}|IGW\d{5}|EGW00103|EGW00202")
 MERITZ_DOMESTIC_EXCHANGE_KRX = "01"
 
 MERITZ_TOKEN_CACHE_KEY = "meritz_token:account:{account_id}"  # nosec B105 — 캐시 키 템플릿
@@ -29,7 +32,9 @@ MERITZ_TOKEN_CACHE_KEY = "meritz_token:account:{account_id}"  # nosec B105 — �
 # 토큰 만료(EGW00123)·무효(EGW00121) — 재발급 후 1회 재시도
 MERITZ_TOKEN_ERROR_CODES = frozenset({"EGW00121", "EGW00123"})
 
-# 연속조회: 응답 tr_cont "1"이면 다음 페이지(요청에 tr_cont=1 + tr_cont_key). 보유종목 30건/페이지
+# 연속조회: 응답 tr_cont "1"과 rsp_cd 5762가 함께 다음 페이지를 알린다(요청에 tr_cont=1 + tr_cont_key).
+# 보유종목 30건/페이지
+MERITZ_MORE_PAGES_CODE = "5762"
 MERITZ_MAX_PAGES = 20
 
 # 통합 보유종목 응답에서 해외 행 표식 — 해외는 전용 API(통화·거래소 정보 포함)로 따로 읽는다
