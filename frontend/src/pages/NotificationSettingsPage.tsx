@@ -36,7 +36,7 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
   REBALANCING: "리밸런싱 알림",
   STOCK_PRICE: "주가 알림",
   MARKET_SIGNAL: "시장 신호 알림",
-  MARKET_SIGNAL_DIGEST: "시장신호 매일 요약",
+  MARKET_SIGNAL_DIGEST: "시장신호 평일 요약",
   GOAL_ASSET: "자산 목표 달성 알림",
   GOAL_DEPOSIT: "입금 목표 달성 알림",
   GOAL_DIVIDEND: "배당 목표 달성 알림",

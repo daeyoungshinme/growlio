@@ -362,3 +362,14 @@ def test_dca_on_us_holiday_evening_is_judged():
     assert svc.missed_auto_run_days(alert, {"US"}, earlier, now, window) == []
     general = _alert("23:35", trigger="SCHEDULE_ONLY", schedule="MONTHLY", day_of_month=26)
     assert svc.missed_auto_run_days(general, {"US"}, asleep, now, window) == []
+
+
+@pytest.mark.parametrize(
+    ("kst", "expected"),
+    [("00:59", False), ("01:00", False), ("01:30", True), ("07:19", True), ("07:20", False), ("23:40", False)],
+)
+def test_in_nightly_rest(kst, expected):
+    from app.utils.kst import KST
+
+    hour, minute = map(int, kst.split(":"))
+    assert svc.in_nightly_rest(datetime(2026, 12, 4, hour, minute, tzinfo=KST).astimezone(UTC)) is expected

@@ -96,7 +96,7 @@ describe("PerAccountRebalancingAlertList", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/비중이 ±5\.0% 이상 이탈 시 매일 08:30에 알림을 받습니다\./),
+        screen.getByText(/비중이 ±5\.0% 이상 이탈 시 평일 08:30에 알림을 받습니다\./),
       ).toBeDefined(),
     );
     expect(screen.queryByText(/매수만/)).toBeNull();

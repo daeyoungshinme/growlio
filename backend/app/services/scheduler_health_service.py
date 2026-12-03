@@ -148,6 +148,13 @@ AWAKE_UNTIL_NEXT_DAY = time(1, 0)
 EARLIEST_NOTIFY_TIME = "07:30"
 
 
+def in_nightly_rest(t: datetime) -> bool:
+    """예정된 새벽 휴식(01:00~07:20 KST) 안의 시각인지 — 그 시각에 걸린 주문은 나가지 않는다."""
+    from app.utils.kst import KST
+
+    return AWAKE_UNTIL_NEXT_DAY < t.astimezone(KST).time() < AWAKE_FROM
+
+
 def outside_planned_rest(outages: list[Outage]) -> list[Outage]:
     """중단 구간에서 예정된 휴식을 뺀 나머지 — 화면 표시용.
 

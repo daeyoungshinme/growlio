@@ -42,6 +42,7 @@ from app.services.rebalancing.plan_gates import (
     _check_tax_gate,
 )
 from app.services.rebalancing.service import filter_drifting_items
+from app.services.scheduler_health_service import in_nightly_rest
 from app.utils.currency import get_live_or_cached_usd_krw
 from app.utils.kst import kst_day_start, today_kst
 
@@ -50,6 +51,9 @@ logger = structlog.get_logger()
 OPEN_LEG_STATUSES: tuple[str, ...] = ("PENDING", "WAITING_FX")
 """아직 끝나지 않은 leg 상태 — 환전 대기(WAITING_FX, plans/120)도 곧 매수될 수 있어 대기 중으로 센다
 (중복 플랜 생성 방지·하루 합산 한도)."""
+
+_DCA_OPEN_WAIT_MAX = timedelta(minutes=60)
+"""다음 개장으로 미룬 정액 leg가 개장 뒤 더 기다리는 상한 — 겨울 미국장(23:30)에 120분을 더하면 서버 휴식에 걸린다."""
 
 
 def _generate_token() -> tuple[str, str]:
@@ -268,11 +272,12 @@ async def generate_pending_plan_for_alert(
             continue
         leg_deadline = buy_deadline
         # 정액 적립(plans/120)은 그 시장이 닫혀 있거나 대기 중 마감되면 다음 개장까지 기다린다 — 그대로 두면 실행
-        # 시점에 장이 닫혀 곧바로 만료되고 그날 재실행도 막혀 그 달 적립이 빠진다(US plans/120, KR plans/165)
+        # 시점에 장이 닫혀 곧바로 만료되고 그날 재실행도 막혀 그 달 적립이 빠진다(US plans/120, KR plans/165).
+        # 기한이 서버 휴식(01:00~)에 걸려도 같다 — 깨어났을 땐 미국장이 닫혀 있다(plans/170 A)
         if dca:
             is_open, close_at, next_open = market_clock[mkt]
-            if not is_open() or buy_deadline > close_at().astimezone(UTC):
-                leg_deadline = next_open().astimezone(UTC) + buy_wait
+            if not is_open() or buy_deadline > close_at().astimezone(UTC) or in_nightly_rest(buy_deadline):
+                leg_deadline = next_open().astimezone(UTC) + min(buy_wait, _DCA_OPEN_WAIT_MAX)
         leg, token = _build_plan_leg(plan, "BUY", mkt, group, leg_deadline)
         db.add(leg)
         db.add_all(leg.items)

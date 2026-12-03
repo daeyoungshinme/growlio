@@ -19,9 +19,10 @@ export function buildAlertDescription(
     : `±${threshold.toFixed(1)}%`;
   const timeLabel =
     mode === "AUTO" ? (autoExecutionTime ?? "09:00") : effectiveNotifyTime(notifyTime ?? "08:30");
+  // 알림은 주말에 쉬고 자동 실행은 거래일에만 돈다
   const when =
     scheduleType === "DAILY"
-      ? `매일 ${timeLabel}에`
+      ? `${mode === "AUTO" ? "거래일마다" : "평일"} ${timeLabel}에`
       : scheduleType === "WEEKLY"
         ? `매주 ${DAYS_KO[dayOfWeek]}요일 ${timeLabel}에`
         : scheduleType === "MONTHLY"

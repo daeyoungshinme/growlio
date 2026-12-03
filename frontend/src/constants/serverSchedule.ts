@@ -50,7 +50,7 @@ export function autoExecutionTimeWarning(
     if (!resting) return null;
     return start >= AWAKE_UNTIL_MINUTES && start < AWAKE_FROM_MINUTES
       ? "이 시각은 서버가 쉬는 시간이라, 같은 날 아침 7시 20분 이후에 매수 계획이 만들어져요."
-      : "매수 대기시간이 새벽 1시를 넘기면 서버가 쉬어 해외 몫이 체결되지 않을 수 있어요. 시각을 앞당겨 주세요.";
+      : "매수 대기시간이 서버가 쉬는 새벽 1시를 넘겨, 해외 몫은 다음 미국장이 열린 뒤 체결돼요.";
   }
   if (resting) {
     return `${SERVER_REST_LABEL}은 서버가 쉬는 시간이에요. 매수 대기시간까지 새벽 1시를 넘기면 주문이 실행되지 않을 수 있으니, 해외 종목은 23:30~24:00 사이로 정해 주세요.`;
