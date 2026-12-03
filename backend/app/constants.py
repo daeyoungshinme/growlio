@@ -39,6 +39,19 @@ KRW_OVERSEAS_ORDER_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIWOOM"})
 """해외 매수를 원화 예수금으로 결제(자동 환전)하는 서비스를 표시할 수 있는 계좌 — 키움 "원화주문"."""
 
 
+MOCK_CAPABLE_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIS", "STOCK_KIWOOM"})
+"""모의투자 환경이 있는 증권사 계좌 asset_type."""
+
+
+def uses_mock_trading(account: object) -> bool:
+    """모의투자로 동작하는 계좌인지. `is_mock_mode` 컬럼 기본값이 True라 수기·토스 계좌도 True로 저장돼 있다 —
+    컬럼만 보면 실계좌가 "모의"로 표시·기록된다(plans/167 B)."""
+    return (
+        getattr(account, "is_mock_mode", False) is True
+        and getattr(account, "asset_type", None) in MOCK_CAPABLE_ASSET_TYPES
+    )
+
+
 KRW_ORDER_FX_MARGIN = 1.03
 """원화주문 계좌의 원화를 달러 매수여력으로 볼 때 환율에 얹는 여유(3%) — 증권사 가환율·결제일 환율 변동 대비.
 실행 직전 판정(`usd_buying_power`)과 사전 부족 알림(`dca_cash_shortfall_service`)이 같은 값을 쓴다."""

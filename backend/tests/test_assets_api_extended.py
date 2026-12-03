@@ -130,6 +130,37 @@ class TestUpdateAccount:
         assert resp.status_code == 404
 
 
+class TestMockModeFlag:
+    """is_mock_mode 컬럼 기본값이 True라 모의투자가 없는 계좌도 True로 저장돼 있다(plans/167 B)."""
+
+    @pytest.mark.parametrize(
+        ("asset_type", "expected"),
+        [
+            ("STOCK_OTHER", False),
+            ("STOCK_TOSS", False),
+            ("STOCK_MERITZ", False),
+            ("STOCK_KIS", True),
+            ("STOCK_KIWOOM", True),
+        ],
+    )
+    def test_response_hides_default_flag(self, asset_type, expected):
+        from app.api.v1.assets import _account_response
+
+        account = _make_account(uuid.uuid4())
+        account.asset_type = asset_type
+        account.is_mock_mode = True
+        assert _account_response(account).is_mock_mode is expected
+
+    def test_create_meritz_never_saves_mock(self, override_settings):
+        db = make_mock_db()
+        app = setup_app(make_user(), db)
+        body = {"name": "메리츠", "asset_type": "STOCK_MERITZ", "data_source": "MERITZ_API", "is_mock_mode": True}
+        body |= {"meritz_account_no": "1", "meritz_app_key": "k", "meritz_app_secret": "s"}
+        with TestClient(app, raise_server_exceptions=False) as client:
+            client.post("/api/v1/assets", json=body)
+        assert db.add.call_args.args[0].is_mock_mode is False
+
+
 class TestUpdateAccountCashTransaction:
     """현금성 계좌(BANK_ACCOUNT/DEPOSIT/CASH_OTHER) 잔액 수정 시 입출금 거래 자동 생성 검증.
 

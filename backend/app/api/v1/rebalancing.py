@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, get_db, get_owned_or_404
-from app.constants import BROKER_API_ASSET_TYPES, is_non_tradable
+from app.constants import BROKER_API_ASSET_TYPES, is_non_tradable, uses_mock_trading
 from app.core.cache_store import get_cache_store
 from app.core.logging import public_error_message
 from app.limiter import limiter
@@ -278,7 +278,7 @@ async def get_broker_account_balance(
     db: AsyncSession = Depends(get_db),
     cache=Depends(get_cache_store),
 ):
-    """KIS/키움/토스 계좌의 실시간 보유 종목 잔고를 조회한다 (비활성 계좌 포함)."""
+    """KIS/키움/토스/메리츠 계좌의 실시간 보유 종목 잔고를 조회한다 (비활성 계좌 포함)."""
     account = await get_account_including_inactive(db, account_id, current_user.id)
     if not account:
         logger.warning(
@@ -290,7 +290,7 @@ async def get_broker_account_balance(
     if account.asset_type not in BROKER_API_ASSET_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="KIS/키움/토스 계좌만 잔고 조회가 가능합니다",
+            detail="KIS/키움/토스/메리츠 계좌만 잔고 조회가 가능합니다",
         )
 
     await db.commit()  # 브로커 조회(느린 외부 HTTP 호출) 전 요청 DB 커넥션 풀 슬롯을 미리 반환
@@ -308,7 +308,7 @@ async def get_all_broker_balances(
     db: AsyncSession = Depends(get_db),
     cache=Depends(get_cache_store),
 ):
-    """연동된 모든 활성 KIS/키움/토스 계좌의 실시간 잔고를 병렬로 조회한다."""
+    """연동된 모든 활성 KIS/키움/토스/메리츠 계좌의 실시간 잔고를 병렬로 조회한다."""
     acc_result = await db.execute(active_broker_accounts_stmt(current_user.id))
     accounts = acc_result.scalars().all()
 
@@ -325,7 +325,7 @@ async def get_all_broker_balances(
         else KisBalanceResponse(
             account_id=str(acc.id),
             account_name=acc.name,
-            is_mock=acc.is_mock_mode,
+            is_mock=uses_mock_trading(acc),
             positions=[],
             deposit_krw=0.0,
             error=public_error_message(r),

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.exceptions import BadRequestError
-from app.meritz.client import MeritzTokenExpiredError
+from app.meritz.client import MeritzApiError, MeritzTokenExpiredError
 from app.schemas.rebalancing import ExecutionOrderItem
 from app.services.rebalancing import _meritz_order_executor as executor
 from app.services.rebalancing import execution_service
@@ -134,15 +134,34 @@ class TestCheckedToken:
             patch.object(execution_service, "load_meritz_credentials", return_value=("k", "s")),
             patch.object(execution_service, "meritz_get_access_token", get_token),
             patch.object(
-                execution_service,
-                "meritz_get_overseas_orderable_usd",
-                AsyncMock(side_effect=[MeritzTokenExpiredError(), 0.0]),
+                execution_service, "meritz_check_token", AsyncMock(side_effect=[MeritzTokenExpiredError(), None])
             ),
         ):
             token = await execution_service.get_checked_meritz_token(account, account.user_id, mock_db, mock_cache)
 
         assert token == "new"
         assert [c.kwargs["force_refresh"] for c in get_token.await_args_list] == [False, True]
+
+    @pytest.mark.asyncio
+    async def test_check_does_not_need_overseas_permission(self, make_account, mock_db, mock_cache):
+        """해외 권한이 없는 계좌(0760)도 국내 주문·취소는 할 수 있어야 한다 — 확인은 원화 예수금 조회로."""
+        paths = []
+
+        async def _request(method, path, **kwargs):
+            paths.append(path)
+            if "overseas" in path:
+                raise MeritzApiError("0760", "권한이 없습니다.")
+            return {"data": {}}
+
+        account = make_account(asset_type="STOCK_MERITZ")
+        with (
+            patch.object(execution_service, "load_meritz_credentials", return_value=("k", "s")),
+            patch.object(execution_service, "meritz_get_access_token", AsyncMock(return_value="tok")),
+            patch("app.meritz.balance.meritz_request", new=_request),
+        ):
+            token = await execution_service.get_checked_meritz_token(account, account.user_id, mock_db, mock_cache)
+
+        assert (token, paths) == ("tok", ["/accounts/v1/me/deposit"])
 
     def test_missing_credentials(self, make_account):
         with pytest.raises(BadRequestError, match="메리츠"):
@@ -158,7 +177,7 @@ class TestAccountGroupRouting:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("strategy", ["FULL", "TWO_PHASE"])
     async def test_meritz_routes_to_meritz(self, make_account, mock_db, mock_cache, strategy):
-        account = make_account(asset_type="STOCK_MERITZ", is_mock_mode=False)
+        account = make_account(asset_type="STOCK_MERITZ", is_mock_mode=True)  # 컬럼 기본값
         meritz = AsyncMock(return_value=[])
         kis = AsyncMock()
         with (
@@ -166,9 +185,10 @@ class TestAccountGroupRouting:
             patch.object(execution_service, "_execute_meritz_account_orders", meritz),
             patch.object(execution_service, "_execute_kis_account_orders", kis),
         ):
-            await execution_service._execute_account_group(
+            result = await execution_service._execute_account_group(
                 str(account.id), [_order()], account.user_id, mock_db, mock_cache, strategy
             )
+        assert result.is_mock is False  # 실주문이 이력에 "모의"로 남지 않게
         meritz.assert_awaited_once()
         kis.assert_not_awaited()
 
@@ -198,6 +218,19 @@ async def test_usd_buying_power_uses_meritz_estimate(make_account, mock_db, mock
         patch("app.meritz.balance.get_overseas_orderable_usd", AsyncMock(return_value=12.5)),
     ):
         assert await fetch_usd_buying_power(account.id, account.user_id, mock_db, mock_cache) == 12.5
+
+
+@pytest.mark.asyncio
+async def test_usd_buying_power_unknown_type_is_none_without_kis(make_account, mock_db, mock_cache):
+    from app.services.rebalancing.usd_buying_power import fetch_usd_buying_power
+
+    account = make_account(asset_type="STOCK_NEW", kis_app_key="k", kis_app_secret="s")
+    with (
+        patch.object(execution_service, "load_executable_account", AsyncMock(return_value=account)),
+        patch.object(execution_service, "load_kis_credentials") as kis,
+    ):
+        assert await fetch_usd_buying_power(account.id, account.user_id, mock_db, mock_cache) is None
+    kis.assert_not_called()
 
 
 def test_auto_sell_orders_include_meritz_but_not_toss():

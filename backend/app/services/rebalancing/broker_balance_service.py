@@ -1,6 +1,6 @@
 """브로커 계좌(KIS/키움/토스/메리츠) 실시간 잔고 조회 — api/v1/rebalancing.py의 broker-balance 엔드포인트 전용 헬퍼.
 
-세 브로커 모두 이 헬퍼에 도달한다(엔드포인트 게이트·`active_broker_accounts_stmt()`·프론트
+네 브로커 모두 이 헬퍼에 도달한다(엔드포인트 게이트·`active_broker_accounts_stmt()`·프론트
 필터가 STOCK_TOSS 포함). 단 **주문 실행**은 별개다 — 토스 Open API에 주문 클라이언트가
 없어 `execution_service.py`/`order_builder.py`는 KIS/키움/메리츠만 통과시킨다(토스는 진단·잔고까지만).
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import structlog
 
+from app.constants import uses_mock_trading
 from app.core.database import AsyncSessionLocal
 from app.kis.auth import get_access_token
 from app.kis.balance import get_orderable_cash
@@ -28,9 +29,9 @@ async def fetch_broker_balance(
     account: AssetAccount,
     cache,
 ) -> KisBalanceResponse:
-    """브로커 계좌(KIS/키움/토스) 실시간 잔고를 조회해 KisBalanceResponse로 반환한다.
+    """브로커 계좌(KIS/키움/토스/메리츠) 실시간 잔고를 조회해 KisBalanceResponse로 반환한다.
 
-    실제 조회는 BrokerProvider(KISProvider/KiwoomProvider/TossProvider)에 위임한다 — 자격증명 검증,
+    실제 조회는 BrokerProvider(KISProvider 등)에 위임한다 — 자격증명 검증,
     토큰 갱신-재시도, 원화 포지션 변환은 sync_account()가 쓰는 것과 동일한 provider
     경로를 공유한다. 실패 시 SyncError 계층 예외(ProviderCredentialError 등)가 그대로
     전파되며 main.py 전역 핸들러가 HTTP 응답으로 변환한다.
@@ -101,7 +102,7 @@ async def fetch_broker_balance(
     return KisBalanceResponse(
         account_id=str(account.id),
         account_name=account.name,
-        is_mock=account.is_mock_mode,
+        is_mock=uses_mock_trading(account),
         positions=positions,
         deposit_krw=result.deposit_krw,
         orderable_krw=orderable_krw,

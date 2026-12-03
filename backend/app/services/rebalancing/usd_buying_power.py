@@ -112,12 +112,15 @@ async def fetch_usd_buying_power(account_id: uuid.UUID, user_id: uuid.UUID, db: 
         elif account.asset_type == "STOCK_MERITZ":
             token = await get_checked_meritz_token(account, user_id, db, cache)
             raw = await get_overseas_orderable_usd(token)
-        else:
+        elif account.asset_type == "STOCK_KIS":
             app_key, app_secret = load_kis_credentials(account)
             token = await get_access_token(app_key, app_secret, is_mock=is_mock, **token_args)
             raw = await kis_overseas_deposit_usd(
                 app_key, app_secret, token, account.kis_account_no or "", is_mock=is_mock
             )
+        else:
+            # 새 증권사를 주문 가능 목록에만 넣었을 때 KIS API로 조회하지 않게 한다
+            return None
     except Exception as exc:
         report_handled_failure("dca_usd_buying_power_fetch_failed", exc, account_id=str(account_id))
         return None
