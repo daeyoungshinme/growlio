@@ -564,7 +564,12 @@ class TestDerivativeDomesticEtfTaxable:
 
     @pytest.mark.parametrize(
         ("ticker", "name"),
-        [("122630", "KODEX 레버리지"), ("114800", "KODEX 인버스"), ("252670", "KODEX 200선물인버스2X")],
+        [
+            ("122630", "KODEX 레버리지"),
+            ("114800", "KODEX 인버스"),
+            ("252670", "KODEX 200선물인버스2X"),
+            ("999999", "KODEX 200 X2"),
+        ],
     )
     def test_leveraged_and_inverse_taxable(self, ticker, name):
         from app.services.tax.isa_service import is_taxable_domestic_listed_etf
