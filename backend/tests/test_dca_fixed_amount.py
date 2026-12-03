@@ -17,6 +17,7 @@ from app.services.rebalancing import plan_execution as svc_exec
 from app.services.rebalancing import plan_fx_wait
 from app.services.rebalancing import plan_generation as gen
 from app.services.rebalancing.dca_allocation import allocate_dca_amount, dca_buy_rows
+from app.utils.kst import KST
 
 _ET = ZoneInfo("America/New_York")
 
@@ -247,19 +248,21 @@ class TestDcaPlanGeneration:
         "current_price_krw": 300000.0,
     }
 
-    async def _legs(self, mock_db, alert, *, kr_open=True, us_open=True, kr_close_in=None, us_close_in=None):
+    async def _legs(self, mock_db, alert, *, kr_open=True, us_open=True, kr_close_in=None, us_close_in=None, now=None):
         """시장 시계를 고정하고 KR·US 매수 leg를 만든다.
 
         `*_close_in`: 오늘 마감까지 남은 시간(기본 하루 — 마감 걱정 없음).
 
-        다음 개장은 항상 미래(이틀 뒤)로 둔다 — 고정 날짜면 그날이 지나는 순간 `지금 + 대기`가 더 늦어져 깨진다.
+        생성 시각은 기본 12:00 KST로 고정한다 — 실제 시각이면 01시 무렵 실행한 테스트가 서버 휴식 규칙에 걸린다.
         반환: ({market: deadline_at}, next_kr_open, next_us_open, before)
         """
-        now = datetime.now(tz=UTC)
+        now = now or datetime(2026, 12, 3, 12, 0, tzinfo=KST).astimezone(UTC)
         next_kr = now + timedelta(days=2)
-        next_us = now + timedelta(days=2, hours=14)
+        # 겨울 미국 개장 23:30 KST
+        next_us = datetime(2026, 12, 4, 23, 30, tzinfo=KST).astimezone(UTC)
         drifting = [SimpleNamespace(shares_to_trade=1.0, **row) for row in (self._KR_ROW, self._US_ROW)]
         with (
+            patch.object(gen, "datetime", wraps=datetime) as fake_datetime,
             patch("app.utils.market_hours.is_korean_market_open", return_value=kr_open),
             patch("app.utils.market_hours.is_us_market_open", return_value=us_open),
             patch(
@@ -272,6 +275,7 @@ class TestDcaPlanGeneration:
             patch("app.utils.market_hours.next_korean_market_open", return_value=next_kr),
             patch("app.utils.market_hours.next_us_market_open", return_value=next_us),
         ):
+            fake_datetime.now.return_value = now
             plan, buy_tokens, _ = await gen.generate_pending_plan_for_alert(
                 alert, SimpleNamespace(id=uuid.uuid4(), name="적립"), drifting, mock_db, {}, "GREEN"
             )
@@ -306,6 +310,32 @@ class TestDcaPlanGeneration:
         legs, _, _, now = await self._legs(mock_db, _dca_alert(dca_amount_krw=None), kr_open=False, us_open=False)
         assert legs["KR"] < now + timedelta(minutes=11)
         assert legs["US"] < now + timedelta(minutes=11)
+
+    @pytest.mark.asyncio
+    async def test_us_leg_waits_for_next_open_when_deadline_hits_server_rest(self, mock_db):
+        """plans/170 A — 00:30 + 60분 = 01:30은 미국장은 열려 있지만 서버가 쉬어, 아침에 만료돼 그달 몫이 빠졌다."""
+        now = datetime(2026, 12, 4, 0, 30, tzinfo=KST).astimezone(UTC)
+        legs, _, next_us, _ = await self._legs(mock_db, _dca_alert(buy_wait_minutes=60), kr_open=False, now=now)
+        assert legs["US"] == next_us + timedelta(minutes=60)
+
+    @pytest.mark.asyncio
+    async def test_us_leg_keeps_deadline_before_server_rest(self, mock_db):
+        now = datetime(2026, 12, 3, 23, 40, tzinfo=KST).astimezone(UTC)
+        legs, _, _, _ = await self._legs(mock_db, _dca_alert(), kr_open=False, now=now)
+        assert legs["US"] == now + timedelta(minutes=10)
+
+    @pytest.mark.asyncio
+    async def test_wait_after_next_open_is_capped(self, mock_db):
+        """겨울 개장 23:30 + 120분 = 01:30이면 다음 개장으로 미뤄도 다시 서버 휴식에 걸린다."""
+        legs, _, next_us, _ = await self._legs(mock_db, _dca_alert(buy_wait_minutes=120), us_open=False)
+        assert legs["US"] == next_us + timedelta(minutes=60)
+
+    @pytest.mark.asyncio
+    async def test_non_dca_leg_ignores_server_rest(self, mock_db):
+        now = datetime(2026, 12, 4, 0, 30, tzinfo=KST).astimezone(UTC)
+        alert = _dca_alert(dca_amount_krw=None, buy_wait_minutes=60)
+        legs, _, _, _ = await self._legs(mock_db, alert, kr_open=False, now=now)
+        assert legs["US"] == now + timedelta(minutes=60)
 
     @pytest.mark.asyncio
     async def test_dca_items_for_alert_allocates_after_live_prices(self, mock_db):

@@ -13,7 +13,14 @@ describe("buildAlertDescription", () => {
       undefined,
       "08:30",
     );
-    expect(text).toBe("비중이 ±5.0% 이상 이탈 시 매일 08:30에 알림을 받습니다.");
+    expect(text).toBe("비중이 ±5.0% 이상 이탈 시 평일 08:30에 알림을 받습니다.");
+  });
+
+  it("DAILY + AUTO: 거래일에만 실행됨을 알린다", () => {
+    const text = buildAlertDescription("DAILY", 0, 1, "DRIFT_ONLY", 5, "AUTO", "09:05");
+    expect(text).toBe(
+      "비중이 ±5.0% 이상 이탈 시 거래일마다 09:05에 자동으로 리밸런싱을 실행합니다.",
+    );
   });
 
   it("DRIFT_ONLY + AUTO: 자동 실행 시각과 문구를 포함한다", () => {
