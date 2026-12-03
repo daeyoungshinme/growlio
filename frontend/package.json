@@ -46,6 +46,9 @@
     "zustand": "^5.1.0"
   },
   "overrides": {
+    "@capacitor/cli": {
+      "tar": "^8.1.0"
+    },
     "capacitor-native-biometric": {
       "@capacitor/core": "$@capacitor/core"
     },
