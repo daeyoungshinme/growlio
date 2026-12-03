@@ -123,17 +123,21 @@ def _rows_loader(all_rows):
 
 class TestRunRebalancingAutoExecution:
     @pytest.mark.asyncio
-    async def test_market_closed_skips_cache_and_execution(self):
+    @pytest.mark.parametrize(("kr", "us", "dca_only"), [(False, False, True), (False, True, False)])
+    async def test_both_markets_closed_evaluates_dca_only(self, kr, us, dca_only):
+        """plans/169 A — 두 시장이 닫힌 tick은 정액 적립만 본다(미국 휴장일 저녁 적립이 그달 통째로 빠지던 버그)."""
         with (
-            patch("app.jobs.rebalancing_auto_execution.is_korean_market_open", return_value=False),
-            patch("app.jobs.rebalancing_auto_execution.is_us_market_open", return_value=False),
-            patch("app.jobs.rebalancing_auto_execution.get_cache_store") as mock_get_cache,
+            patch("app.jobs.rebalancing_auto_execution.is_korean_market_open", return_value=kr),
+            patch("app.jobs.rebalancing_auto_execution.is_us_market_open", return_value=us),
+            patch("app.jobs.rebalancing_auto_execution.get_cache_store", new=AsyncMock(return_value=MagicMock())),
+            patch("app.jobs.rebalancing_auto_execution.inproc_lock", return_value=_make_lock_cm(True)),
+            patch("app.jobs.rebalancing_auto_execution._run_auto_execution", new=AsyncMock()) as mock_run,
         ):
             from app.jobs.rebalancing_auto_execution import run_rebalancing_auto_execution
 
             await run_rebalancing_auto_execution()
 
-        mock_get_cache.assert_not_called()
+        mock_run.assert_awaited_once_with(dca_only=dca_only)
 
     @pytest.mark.asyncio
     async def test_lock_not_acquired_skips_auto_execution(self):
@@ -1472,6 +1476,49 @@ class TestDcaLateExecution:
 
             await _run_auto_execution()
         build.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_dca_generates_plan_when_both_markets_closed(self):
+        with self._run(self._dca_alert(), in_window=True, due=True, market_open=False) as (build, _release):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
+
+            await _run_auto_execution(dca_only=True)
+        build.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("overrides", "due"),
+        [({"dca_amount_krw": None}, True), ({"auto_execution_time": None}, True), ({}, False)],
+    )
+    async def test_closed_tick_skips_others_before_market_signal(self, overrides, due):
+        """일반 AUTO·시각 미지정·아직 때가 아닌 적립은 장 밖에서 평가하지 않고 시장 신호도 조회하지 않는다."""
+        with (
+            self._run(self._dca_alert(**overrides), in_window=True, due=due) as (build, _release),
+            patch(
+                "app.services.market_signal.market_signal_service.get_confirmed_composite_level", new=AsyncMock()
+            ) as signal,
+        ):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
+
+            await _run_auto_execution(dca_only=True)
+        build.assert_not_awaited()
+        signal.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_closed_tick_keeps_filter_after_failure_reload(self):
+        """한 건이 실패해 남은 행을 다시 읽을 때도 정액 적립만 남는다."""
+        failing, general, ok = self._dca_alert(), self._dca_alert(dca_amount_krw=None), self._dca_alert()
+        rows = [(a, _make_portfolio(), "u@test.com", None, None) for a in (failing, general, ok)]
+        process = AsyncMock(side_effect=[RuntimeError("boom"), True])
+        with (
+            self._run(failing, in_window=True, due=True),
+            patch("app.jobs.rebalancing_auto_execution._load_auto_alert_rows", new=_rows_loader(rows)),
+            patch("app.jobs.rebalancing_auto_execution._process_one_alert", new=process),
+        ):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
+
+            await _run_auto_execution(dca_only=True)
+        assert [c.args[0][0] for c in process.await_args_list] == [failing, ok]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("in_window", [True, False])

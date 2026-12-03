@@ -1,4 +1,4 @@
-"""리밸런싱 AUTO 플랜 생성 전용 Job — 장 중 5분 간격, 사용자 지정 시각에 계획을 생성한다.
+"""리밸런싱 AUTO 플랜 생성 전용 Job — 5분 간격, 사용자 지정 시각에 계획을 생성한다.
 
 실제 주문 실행은 여기서 하지 않는다 — 매수는 rebalancing_plan_buy_execution.py(1분 간격)가
 대기시간 경과 후 실행하고, 매도는 사용자가 이메일 링크로 승인해야 실행된다.
@@ -61,20 +61,19 @@ logger = structlog.get_logger()
 async def run_rebalancing_auto_execution() -> None:
     """5분 간격 실행 — AUTO 모드 알림의 지정 시각에 리밸런싱 대기 플랜을 생성한다.
 
-    국내(KRX)/해외(NYSE) 중 최소 한 시장이 열려 있는 거래일에만 진행하는 저비용 조기 종료 —
-    실제 알림별 시각 매칭은 `is_alert_execution_time()`이, leg 단위 시장 개장 여부는 매수
-    실행(execute_due_buy_legs)·매도 만료(expire_due_sell_legs) 시점에 각각 판단한다. 두 시장이
-    모두 닫힌 주말 등에만 여기서 걸러진다 — 해외 전용 알림이 KRX 휴장일에 막히는 일은 없다.
+    국내(KRX)/해외(NYSE) 중 한 시장이라도 열려 있으면 모든 AUTO 알림을, 둘 다 닫혀 있으면 정액 적립만 본다.
+    정액 적립은 닫힌 시장 몫의 leg가 다음 개장까지 기다리므로 장 밖에 만들어도 된다. 예전에는 둘 다 닫히면 끝내서,
+    실행일(KRX 거래일)이 미국 휴장일이고 시각이 국내 마감 뒤면 그달 적립이 알림도 없이 빠졌다(plans/169 A).
+    알림별 시각 매칭은 `is_alert_execution_time()`이, leg 단위 시장 개장 여부는 매수
+    실행(execute_due_buy_legs)·매도 만료(expire_due_sell_legs) 시점에 각각 판단한다.
     """
-    if not (is_korean_market_open() or is_us_market_open()):
-        return
-
+    dca_only = not (is_korean_market_open() or is_us_market_open())
     cache = await get_cache_store()
     async with inproc_lock(cache, "rebalancing_auto_execution_lock", ttl=TTL_JOB_LOCK_REBALANCING_AUTO) as acquired:
         if not acquired:
             logger.info("rebalancing_auto_execution_skipped_lock_held")
             return
-        await _run_auto_execution()
+        await _run_auto_execution(dca_only=dca_only)
 
 
 async def _load_auto_alert_rows(db: AsyncSession, alert_ids: list[uuid.UUID] | None = None) -> list:
@@ -87,16 +86,34 @@ async def _load_auto_alert_rows(db: AsyncSession, alert_ids: list[uuid.UUID] | N
     return list((await db.execute(stmt)).all())
 
 
-async def _run_auto_execution() -> None:
+def _is_due_dca(alert: RebalancingAlert) -> bool:
+    """오늘이 실행일이고 지정 시각이 된, 아직 안 돈 정액 적립 알림인지 — 장 밖 tick의 사전 필터."""
+    return (
+        alert.auto_execution_time is not None
+        and is_dca_amount_mode(alert)
+        and is_auto_execution_due(alert.auto_execution_time)
+        and is_auto_schedule_day(alert)
+        and not already_fired_today(alert)
+    )
+
+
+async def _load_rows(db: AsyncSession, dca_only: bool, alert_ids: list[uuid.UUID] | None = None) -> list:
+    rows = await _load_auto_alert_rows(db, alert_ids)
+    return [row for row in rows if _is_due_dca(row[0])] if dca_only else rows
+
+
+async def _run_auto_execution(*, dca_only: bool = False) -> None:
     from app.services.market_signal.market_signal_service import get_confirmed_composite_level
 
     cache = await get_cache_store()
 
     async with AsyncSessionLocal() as db:
+        rows = await _load_rows(db, dca_only)
+        if dca_only and not rows:
+            return  # 장 밖 tick은 대부분 여기서 끝난다 — 시장 신호를 조회하지 않는다
         # confirmed level(hysteresis 적용)은 durable_state 조회가 필요해 db 세션 안에서 구한다.
         composite_level, data_freshness = await get_confirmed_composite_level(cache, db)
 
-        rows = await _load_auto_alert_rows(db)
         pending_alert_ids = await get_alert_ids_with_pending_plan([alert.id for alert, *_ in rows], db)
         alert_ids = [row[0].id for row in rows]
 
@@ -114,7 +131,7 @@ async def _run_auto_execution() -> None:
                 report_handled_failure("rebalancing_auto_item_failed", e, alert_id=str(alert_id))
                 await db.rollback()
                 remaining_ids = alert_ids[index + 1 :]
-                rows = await _load_auto_alert_rows(db, remaining_ids) if remaining_ids else []
+                rows = await _load_rows(db, dca_only, remaining_ids) if remaining_ids else []
                 alert_ids = [row[0].id for row in rows]
                 index = 0
 
