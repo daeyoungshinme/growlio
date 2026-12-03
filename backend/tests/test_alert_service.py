@@ -32,10 +32,10 @@ class TestShouldFireToday:
 
         from app.services.alerts.calculator import should_fire_today
 
-        # today의 요일을 구해 schedule_day_of_week로 설정
+        # today의 요일을 구해 schedule_day_of_week로 설정 — 주말 지정은 월요일로 밀리므로 평일에만 True(plans/168)
         today = datetime.now(tz=timezone(timedelta(hours=9))).date()
         alert = self._make_alert("WEEKLY", schedule_day_of_week=today.weekday())
-        assert should_fire_today(alert) is True
+        assert should_fire_today(alert) is (today.weekday() < 5)
 
     def test_weekly_does_not_fire_on_wrong_day(self):
         from datetime import timezone
@@ -65,7 +65,7 @@ class TestShouldFireToday:
             schedule_day_of_month=target_day,
             last_triggered_at=None,  # 최초 발송
         )
-        assert should_fire_today(alert) is True
+        assert should_fire_today(alert) is (today.weekday() < 5)
 
     def test_quarterly_does_not_fire_before_cooldown(self):
         import calendar

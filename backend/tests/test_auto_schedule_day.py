@@ -93,7 +93,16 @@ def _days(start: date, n: int):
 
 
 def _oracle_notify(alert, d: date) -> bool:
-    """단일화 이전 should_fire_today의 규칙 — 지정일 그대로(주말 이월 없음)."""
+    """NOTIFY 규칙 — 지정일이 평일이면 그날, 주말이면 월요일(운영 서버가 주말에 쉰다, plans/168)."""
+    from datetime import timedelta
+
+    if d.weekday() >= 5:
+        return False
+    candidates = [d, d - timedelta(days=1), d - timedelta(days=2)] if d.weekday() == 0 else [d]
+    return any(_designated(alert, c, d) for c in candidates)
+
+
+def _designated(alert, d: date, fire_day: date) -> bool:
     import calendar
 
     s = alert.schedule_type
@@ -102,7 +111,7 @@ def _oracle_notify(alert, d: date) -> bool:
     due = d.day == min(alert.schedule_day_of_month or 1, calendar.monthrange(d.year, d.month)[1])
     if s == "MONTHLY" or not due or alert.last_triggered_at is None:
         return due
-    return (d - alert.last_triggered_at.date()).days >= {"QUARTERLY": 80, "SEMIANNUAL": 170, "ANNUAL": 350}[s]
+    return (fire_day - alert.last_triggered_at.date()).days >= {"QUARTERLY": 80, "SEMIANNUAL": 170, "ANNUAL": 350}[s]
 
 
 _CONSISTENCY_ALERTS = [
@@ -118,7 +127,7 @@ _CONSISTENCY_ALERTS = [
 
 @pytest.mark.parametrize("alert", _CONSISTENCY_ALERTS)
 def test_notify_and_auto_share_rules(alert):
-    """NOTIFY는 이전 규칙과 동일하고, 거래일 NOTIFY 발송일은 AUTO에서도 실행일이다(차이는 주말·휴장 이월뿐)."""
+    """NOTIFY는 주말만 월요일로 밀리고, 거래일 NOTIFY 발송일은 AUTO에서도 실행일이다(차이는 주말·휴장 이월뿐)."""
     from datetime import timedelta
     from unittest.mock import patch
 
@@ -153,12 +162,15 @@ def test_upcoming_includes_today_until_fired():
     fired = _mode_alert("NOTIFY", day_of_month=19, last_triggered_at=datetime(2026, 11, 19, 0, 0, tzinfo=UTC))
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("app.services.alerts.calculator.already_fired_today", lambda _a: True)
-        assert upcoming_schedule_date(fired, date(2026, 11, 19)) == date(2026, 12, 19)
+        # 2026-12-19는 토요일 → 월요일(plans/168)
+        assert upcoming_schedule_date(fired, date(2026, 11, 19)) == date(2026, 12, 21)
 
 
-def test_upcoming_auto_rolls_to_trading_day_but_notify_does_not():
+def test_upcoming_auto_rolls_to_trading_day_but_notify_only_past_weekend():
     from app.services.alerts.calculator import upcoming_schedule_date
 
     # 2026-12-25 성탄절(금) — AUTO는 다음 거래일 12-28(월), NOTIFY는 지정일 그대로
     assert upcoming_schedule_date(_mode_alert("AUTO", day_of_month=25), date(2026, 12, 1)) == date(2026, 12, 28)
     assert upcoming_schedule_date(_mode_alert("NOTIFY", day_of_month=25), date(2026, 12, 1)) == date(2026, 12, 25)
+    # 2026-12-05(토) — NOTIFY도 월요일로
+    assert upcoming_schedule_date(_mode_alert("NOTIFY", day_of_month=5), date(2026, 12, 1)) == date(2026, 12, 7)

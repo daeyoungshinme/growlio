@@ -81,7 +81,8 @@ def init_scheduler() -> None:
         return CronTrigger(timezone="Asia/Seoul", **kwargs)
 
     jobs = [
-        (refresh_all_user_tokens, kst(hour=6, minute=0), "kis_token_refresh_daily"),
+        # 운영 서버는 평일 07:20~다음 날 01:00에만 깨어 있다(plans/168) — 하루 1회 잡은 그 안에 둔다
+        (refresh_all_user_tokens, kst(hour=7, minute=30), "kis_token_refresh_daily"),
         (run_intraday_asset_sync, kst(hour=15, minute=30), "asset_sync_intraday"),
         (run_daily_asset_sync, kst(hour=18, minute=0), "asset_sync_daily"),
         (run_exchange_rate_alert_check, IntervalTrigger(minutes=5), "exchange_rate_alert_check"),
@@ -115,15 +116,15 @@ def init_scheduler() -> None:
         (run_dip_buy_day_notice, kst(hour="8-21", minute="10,40"), "dca_dip_buy_day_notice"),
         (run_dca_missed_notice, kst(hour="8-21", minute="20,50"), "dca_missed_notice"),
         (run_cache_sweep, IntervalTrigger(minutes=15), "cache_sweep"),
-        (run_app_state_sweep, kst(hour=4, minute=10), "app_state_sweep"),
-        (refresh_kosdaq_tickers, kst(hour=7, minute=0), "kosdaq_tickers_refresh"),
+        (run_app_state_sweep, kst(hour=12, minute=10), "app_state_sweep"),
+        (refresh_kosdaq_tickers, kst(hour=7, minute=35), "kosdaq_tickers_refresh"),
         (run_periodic_catchup, kst(hour="10-21", minute=25), "periodic_catchup"),
         # 중단 구간 기록(plans/158 A) — 무료 플랜 슬립 동안 AUTO 실행·알림이 멈춘 사실을 화면에 보이기 위함
         (run_scheduler_heartbeat, IntervalTrigger(minutes=HEARTBEAT_INTERVAL_MINUTES), "scheduler_heartbeat"),
     ]
     for func, trigger, job_id in jobs:
         scheduler.add_job(func, trigger, id=job_id, replace_existing=True)
-    # 기동 직후 1회도 실행 — 07:00까지 비어 있으면 그동안 KOSDAQ 보유종목이 `.KS`로 조회돼 Yahoo 404가 난다
+    # 기동 직후 1회도 실행 — 07:35까지 비어 있으면 그동안 KOSDAQ 보유종목이 `.KS`로 조회돼 Yahoo 404가 난다
     scheduler.modify_job("kosdaq_tickers_refresh", next_run_time=now_kst())
     # 기동 직후 1회 — 환율·시장 신호·기술적 신호·JWKS 예열(콜드 스타트 첫 요청의 외부 API 대기 제거)
     scheduler.add_job(run_startup_warmup, id="startup_warmup", next_run_time=now_kst(), replace_existing=True)

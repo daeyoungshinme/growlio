@@ -15,9 +15,9 @@ from app.services.accounts.credential_service import decrypt_kis_credentials
 logger = structlog.get_logger()
 
 _TOKEN_REFRESH_CONCURRENCY = 3
-# 06:00에 이보다 적게 남은 토큰만 새로 발급한다 — 강제 갱신이 없으면 get_access_token은 남은 토큰을 그대로
-# 돌려줘, 전날 15:30 발급 토큰이 오늘 장중(15:30)에 만료됐다(plans/115 A7). 18시간이면 06:00 발급분이
-# 다음 날 06:00까지 가서 장중 만료가 없다. 하루 1회라 KIS 잦은 발급 경고 기준에 걸리지 않는다.
+# 07:30에 이보다 적게 남은 토큰만 새로 발급한다 — 강제 갱신이 없으면 get_access_token은 남은 토큰을 그대로
+# 돌려줘, 전날 15:30 발급 토큰이 오늘 장중(15:30)에 만료됐다(plans/115 A7). 18시간이면 07:30 발급분이
+# 다음 날 07:30까지 가서 장중 만료가 없다. 하루 1회라 KIS 잦은 발급 경고 기준에 걸리지 않는다.
 _REFRESH_IF_EXPIRES_WITHIN = timedelta(hours=18)
 
 
@@ -34,7 +34,7 @@ def _report_refresh_failure(account_id: str, exc: BaseException) -> None:
 
 
 async def refresh_all_user_tokens() -> None:
-    """매일 06:00 KST — 계좌별 KIS 자격증명 보유 계좌 토큰을 갱신."""
+    """매일 07:30 KST — 계좌별 KIS 자격증명 보유 계좌 토큰을 갱신."""
     cache = await get_cache_store()
 
     async with AsyncSessionLocal() as db:

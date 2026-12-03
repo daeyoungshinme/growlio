@@ -14,6 +14,7 @@ import {
   MARKET_CONDITION_OPTIONS,
   TAX_IMPACT_GATE_OPTIONS,
 } from "@/constants/rebalancingConfig";
+import { overlapsServerRest, SERVER_REST_LABEL } from "@/constants/serverSchedule";
 import { fmtKrw, fmtKrwPreview } from "@/utils/format";
 import MarketSignalLevelBadge from "@/components/rebalancing/MarketSignalLevelBadge";
 import { AutoDailyCapEditor } from "./AutoDailyCapEditor";
@@ -178,12 +179,21 @@ export function AlertAutoModeSection({
         />
         <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
           지정 시각에 자동 실행됩니다 — 종목별 소속 시장(국내 KRX 09:00~15:30 KST / 해외 NYSE
-          09:30~16:00 ET)에 맞춰 실행 여부가 자동 판단되므로, 해외 종목 위주라면 저녁~새벽 시간도
-          지정할 수 있습니다.{" "}
+          09:30~16:00 ET)에 맞춰 실행 여부가 자동 판단되므로, 해외 종목 위주라면 밤 시간도 지정할 수
+          있습니다.{" "}
           {form.isDcaPreset && form.dcaAmountKrw
             ? "이 시각에 닫혀 있는 시장의 몫은 다음 개장 때 체결돼요(예: 저녁 시각이면 국내 몫은 다음 날 아침)."
             : "국내·해외가 섞인 포트폴리오는 이 시각에 열려 있는 시장의 종목만 체결되고, 닫힌 시장의 매수는 만료되어 알림으로 안내합니다."}
         </p>
+        {overlapsServerRest(form.autoExecutionTime, form.buyWaitMinutes) && (
+          <p
+            role="status"
+            className="mt-1 text-xs text-amber-600 dark:text-amber-400 leading-relaxed"
+          >
+            {SERVER_REST_LABEL}은 서버가 쉬는 시간이에요. 매수 대기시간까지 새벽 1시를 넘기면 주문이
+            실행되지 않을 수 있으니, 해외 종목은 23:30~24:00 사이로 정해 주세요.
+          </p>
+        )}
       </div>
 
       <div>

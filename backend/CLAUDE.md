@@ -284,12 +284,12 @@ scheduler.py    init_scheduler()의 jobs 스펙 리스트
 | `challenge_deposit_reminder.py` | 매월 25일 09:00 | 옵트인 |
 | `year_end_tax_reminder.py` | 11~12월 매주 월 09:00 | 옵트인 |
 | `recommendation_drift_alert.py` | 매주 월 09:15 | 옵트인 |
-| `token_refresh.py` | 06:00 | 만료 18h 미만 토큰만 `force_refresh` — 없으면 남은 토큰을 돌려받아 장중 만료. 실패는 스택 없는 capture_message(자격증명 지역변수 전송 방지) |
+| `token_refresh.py` | 07:30 | 만료 18h 미만 토큰만 `force_refresh` — 없으면 남은 토큰을 돌려받아 장중 만료. 실패는 스택 없는 capture_message(자격증명 지역변수 전송 방지) |
 | `startup_warmup.py` | 기동 직후 1회 | 환율·JWKS·시장신호·차트 지표·환율 1년 일봉·전술 틸트 입력 예열 |
 | `periodic_catchup.py` | 기동 2분 뒤 + 10~21시 매시 25분 | 놓친 월간 잡 보충(1~3일: 리포트·챌린지 결산, 25~28일: 독려). 월 단위 dedup이 있는 잡만 넣을 것 |
-| `cache_sweep.py` / `app_state_sweep.py` | 15분 / 04:10 | 만료 캐시 / durable row 청소 |
+| `cache_sweep.py` / `app_state_sweep.py` | 15분 / 12:10 | 만료 캐시 / durable row 청소 |
 | `scheduler_heartbeat.py` | 5분 + 기동 직후 | 마지막 실행 시각·중단 구간 기록(`scheduler_health_service`) — 슬립 동안 AUTO 실행이 빠진 걸 화면에 보이기 위함 |
-| `kosdaq_tickers_refresh` (`market_data/yahoo_price.py`, jobs 파일 없음) | 기동 직후 + 07:00 | KOSDAQ 종목 목록(`.KQ` 교정용) |
+| `kosdaq_tickers_refresh` (`market_data/yahoo_price.py`, jobs 파일 없음) | 기동 직후 + 07:35 | KOSDAQ 종목 목록(`.KQ` 교정용) |
 | `cli.py` | — | 알림 잡 단독 실행(`python -m app.jobs.cli <잡>`) — GitHub Actions 백업 전용(`alerts-fallback.yml`). **주문·브로커 조회 잡은 넣지 않는다**, 하트비트도 안 쓴다 |
 | `_job_helpers.py` | — | job 공통 헬퍼(`run_alert_job`·`within_kst_hours`·`peak_rss_mb`·`challenge_reminder_recipients`). 유저별 루프 `run_per_user`·`report_job_failure`는 `core/job_runner.py`(알림 서비스도 쓰므로 core) |
 
@@ -297,7 +297,7 @@ scheduler.py    init_scheduler()의 jobs 스펙 리스트
 
 ### 스케줄러 실행 제약 (운영)
 
-- 잡은 전부 웹 프로세스 안 APScheduler(메모리 jobstore). **Render 무료 플랜은 15분 무요청 시 잠들고, 그동안 AUTO 실행 포함 모든 잡이 멈춘다.** 깨우기는 `scripts/supabase_keepalive_cron.sql`(pg_cron 5분, 운영 적용됨). GitHub Actions 스케줄은 스로틀로 2~9시간 간격이라 깨우기로 못 쓴다.
+- 잡은 전부 웹 프로세스 안 APScheduler(메모리 jobstore). **Render 무료 플랜은 15분 무요청 시 잠들고, 그동안 AUTO 실행 포함 모든 잡이 멈춘다.** 깨우기는 `scripts/supabase_keepalive_cron.sql`(pg_cron). **평일 07:20~다음 날 01:00 KST만 깨운다**(무료 750시간을 다른 서비스와 나눠 쓴다, plans/168) — 하루 1회 잡은 이 안에 둘 것. 시간대는 SQL·`scheduler_health_service.AWAKE_*`·프론트 `constants/serverSchedule.ts` 세 곳을 함께 바꾼다. 쉬는 시간은 화면 표시에서만 빼고(`outside_planned_rest`) `missed_auto_run_days`에는 그대로 넣는다. NOTIFY 알림의 주말 지정일은 월요일로 미룬다. GitHub Actions 스케줄은 스로틀로 2~9시간 간격이라 깨우기로 못 쓴다.
 - 재시작 사이 놓친 실행은 스케줄러가 복구하지 않는다. 대신 잡이 스스로 보충한다: **정기 적립(정액)만** 지정 시각 뒤 그날 늦게 실행(`is_auto_execution_due` — 시장 조건 없음: 정액 적립 매수 leg는 그 시장이 닫혀 있거나 대기 중 마감되면 다음 개장까지 기한을 미룬다. 일반 AUTO는 ±4분 창 그대로, 닫힌 시장 leg는 만료), 적립·추매 알림은 시간대 안에서 반복 + 기동 3분 뒤 1회. 중단 구간은 `scheduler_heartbeat`가 기록한다. **`missed_auto_run_days`는 잡과 같은 tick 조건(`_tick_eligible`)** — 실행 창을 바꾸면 함께 고칠 것. `misfire_grace_time`(900초)은 살아 있는 동안의 지연만 커버.
 - **실행 주체가 둘일 수 있다**: Render 스케줄러 + Actions 백업(`jobs/cli.py`, 알림만). 백업 대상 잡의 dedup은 **발송 전 `claim_durable` 선점**(실패 시 `delete_durable`) — get→send→set으로 되돌리면 중복 발송된다. 백업 대상 잡은 밤 발송을 막도록 `within_kst_hours`로 스스로 거른다. `JOB_RUNNER=actions`는 자격증명 키 없이 뜨고 KIS 시세 폴백을 건너뛴다.
 - 단일 인스턴스 전제 — 2개↑(무중단 재배포 겹침 포함)면 선점 키가 없는 잡은 중복 실행된다.

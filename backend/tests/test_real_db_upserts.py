@@ -374,3 +374,33 @@ class TestUsageDaily:
         summary = await summarize_usage(pg, user.id, days=7)
         assert summary[0] == ("rebalancing:진단", 5, 1, today)
         assert summary[1] == ("home", 2, 2, today)
+
+
+class TestKeepaliveCronWindow:
+    async def test_sql_window_matches_backend_constants(self, pg: AsyncSession):
+        """깨우기 SQL의 시간 조건이 `scheduler_health_service.AWAKE_*`와 같은지 — 한 주를 5분 간격으로 비교."""
+        import re
+        from pathlib import Path
+
+        from sqlalchemy import text
+
+        from app.services.scheduler_health_service import AWAKE_FROM, AWAKE_UNTIL_NEXT_DAY
+
+        sql = (Path(__file__).parents[1] / "scripts" / "supabase_keepalive_cron.sql").read_text(encoding="utf-8")
+        where = re.search(r"as kst\) t\s+where (.+?)\$\$", sql, re.S)
+        assert where is not None
+        rows = await pg.execute(
+            text(
+                f"select kst, ({where.group(1)}) as awake from "
+                "generate_series(timestamp '2026-12-07', timestamp '2026-12-13 23:55', interval '5 minutes') kst"
+            )
+        )
+        checked = 0
+        for kst, awake in rows:
+            night_of = kst.date() - timedelta(days=1)
+            expected = (kst.weekday() < 5 and kst.time() >= AWAKE_FROM) or (
+                night_of.weekday() < 5 and kst.time() < AWAKE_UNTIL_NEXT_DAY
+            )
+            assert awake is expected, kst
+            checked += 1
+        assert checked == 7 * 24 * 12
