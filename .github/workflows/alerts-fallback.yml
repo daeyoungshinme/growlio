@@ -5,16 +5,17 @@ name: Alerts fallback
 # 여기서는 아무것도 보내지 않는다.
 #
 # - 주문·브로커 조회는 하지 않는다. 자격증명 키(KIS_CRED_ENCRYPTION_KEY)는 여기에 두지 않는다(JOB_RUNNER=actions).
-# - 잡이 시간대(당일·빠짐 08~21시, 사전·예수금 부족 18~21시)를 스스로 거른다 — 아침 실행에서 저녁 잡은 바로 끝난다.
-# - 한계: GitHub schedule은 수십 분 늦을 수 있고, 저장소 활동이 60일간 없으면 자동으로 꺼진다.
+# - 잡이 시간대(당일·빠짐 08~21시, 사전·예수금 부족 18~21시)를 스스로 거른다 — 낮 실행에서 저녁 잡은 바로 끝난다.
+# - 한계: GitHub schedule은 몇 시간씩 늦거나 빠질 수 있고, 저장소 활동이 60일간 없으면 자동으로 꺼진다.
 # - 필요한 Secrets: DATABASE_URL(Supabase Transaction Pooler, asyncpg URL), RESEND_API_KEY, EMAIL_FROM,
 #   FIREBASE_CREDENTIALS_JSON, (선택) SENTRY_DSN. Variables: FRONTEND_URL(메일 링크용 https URL).
 #   schedule·workflow_dispatch로만 돌아 fork PR에는 Secrets가 넘어가지 않는다.
 
 on:
   schedule:
-    - cron: "45 23 * * *" # 08:45 KST — 추매 당일 안내·적립 빠짐
-    - cron: "15 10 * * *" # 19:15 KST — 추매 사전 안내·예수금 부족 + 아침 것 재확인
+    # 3시간마다 — 실측 지연이 약 8시간이라(plans/169 B, 2026-12-02~03) 시각을 맞춰 두면 저녁 창(18~21시)을 놓친다.
+    # 지연이 일정하면 어느 실행이든 하나는 4시간 창 안에 들어간다. 시간대 밖 실행은 잡이 바로 끝낸다.
+    - cron: "17 */3 * * *"
   workflow_dispatch:
 
 permissions:
