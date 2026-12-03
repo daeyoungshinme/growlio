@@ -22,7 +22,8 @@ function fmtOutageRange(o: SchedulerOutage): string {
 
 /**
  * 서버 자동 점검(스케줄러)이 멈춘 시간 — 무료 서버가 잠든 동안 AUTO 실행·알림이 돌지 않는다(plans/158 A).
- * 자동 실행은 정한 시각(±4분)을 놓치면 늦게 실행하지 않고 건너뛰므로, 멈춘 사실 자체를 보여 준다.
+ * 자동 실행은 정한 시각(±4분)을 놓치면 건너뛰므로(정액 적립만 같은 날 늦게 실행, plans/163) 멈춘 사실 자체를 보여 준다.
+ * 로컬 서버는 기록이 따로라 PC를 꺼 둔 시간이 잡힌다 — 운영 경고로 오해하지 않게 표시한다.
  */
 export default function AutomationHealthNote() {
   const { data, isError } = useQuery({
@@ -40,10 +41,13 @@ export default function AutomationHealthNote() {
   }
   if (!data) return null;
 
+  const isLocal = data.is_production === false;
+
   if (!data.outage_count) {
     return (
       <p className="text-xs text-gray-400 dark:text-gray-500">
-        최근 {data.window_days}일 동안 서버 자동 점검이 멈춘 적 없어요
+        {isLocal && "로컬 서버 기록 · "}최근 {data.window_days}일 동안 서버 자동 점검이 멈춘 적
+        없어요
         {data.last_heartbeat_at ? ` · 마지막 점검 ${relativeTime(data.last_heartbeat_at)}` : ""}
       </p>
     );
@@ -57,10 +61,16 @@ export default function AutomationHealthNote() {
     >
       <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
       <div className="space-y-1 leading-relaxed">
+        {isLocal && (
+          <p className="font-medium">
+            로컬 서버 기록이에요. PC나 개발 서버를 꺼 둔 시간이 포함되며, 운영 서버 상태와는 달라요.
+          </p>
+        )}
         <p>
           최근 {data.window_days}일 동안 서버가 {data.outage_count}번, 모두{" "}
           {fmtDurationMinutes(data.outage_minutes)} 멈췄어요. 그사이 자동 실행·알림이 돌지 않았고,
-          정한 시각을 놓친 자동 실행은 나중에 실행되지 않아요.
+          정한 시각을 놓친 자동 실행은 건너뛰어요. 정액 적립만 같은 날 서버가 다시 켜지면 늦게
+          실행돼요.
         </p>
         {latest && (
           <p className="text-amber-700/80 dark:text-amber-400/80">최근: {fmtOutageRange(latest)}</p>

@@ -206,3 +206,4 @@ class AutomationHealthResponse(BaseModel):
     outage_count: int
     outage_minutes: int
     outages: list[SchedulerOutageOut]  # 최근 것부터 최대 5건
+    is_production: bool  # False면 로컬 등 비운영 서버의 기록(키가 따로다 — scheduler_health_service.state_keys)

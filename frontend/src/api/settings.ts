@@ -81,6 +81,8 @@ export interface AutomationHealth {
   outage_minutes: number;
   /** 최근 것부터 최대 5건 */
   outages: SchedulerOutage[];
+  /** false면 로컬 등 비운영 서버의 기록. 배포 전 서버·저장된 옛 응답에는 없다(운영으로 본다) */
+  is_production?: boolean;
 }
 
 export const fetchAutomationHealth = (): Promise<AutomationHealth> =>
