@@ -1,4 +1,5 @@
 import { DAYS_KO } from "@/constants/rebalancingConfig";
+import { effectiveNotifyTime } from "@/constants/serverSchedule";
 import type { ScheduleType, TriggerCondition } from "@/api/alerts";
 
 export function buildAlertDescription(
@@ -16,7 +17,8 @@ export function buildAlertDescription(
   const rule = relativeThreshold
     ? `±${threshold.toFixed(1)}%(또는 목표 대비 ${relativeThreshold}%)`
     : `±${threshold.toFixed(1)}%`;
-  const timeLabel = mode === "AUTO" ? (autoExecutionTime ?? "09:00") : (notifyTime ?? "08:30");
+  const timeLabel =
+    mode === "AUTO" ? (autoExecutionTime ?? "09:00") : effectiveNotifyTime(notifyTime ?? "08:30");
   const when =
     scheduleType === "DAILY"
       ? `매일 ${timeLabel}에`

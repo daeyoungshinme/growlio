@@ -3,6 +3,7 @@ import type { AssetAccount } from "@/api/assets";
 import type { RebalancingAlertFormState } from "@/hooks/useRebalancingAlertForm";
 import { INPUT_SM } from "@/constants/inputStyles";
 import AutoExecutionAccountPicker from "./AutoExecutionAccountPicker";
+import { AutoExecutionTimeNotice } from "./AutoExecutionTimeNotice";
 import { DcaAmountField } from "./DcaAmountField";
 
 const inputClass = `w-full ${INPUT_SM}`;
@@ -97,6 +98,7 @@ export function AlertQuickDcaSection({
             지정 시각에 매수 계획이 생성되고, 대기 후 자동 실행됩니다. 그 시각에 닫혀 있는 시장의
             몫은 다음 개장 때 체결돼요(예: 저녁 시각이면 국내 몫은 다음 날 아침).
           </p>
+          <AutoExecutionTimeNotice form={form} />
         </div>
       </details>
 

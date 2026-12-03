@@ -34,18 +34,16 @@ describe("AlertModeSection — 리포트 시각 노출 (plans/63 P4-1)", () => {
     expect(screen.getByText("알림 시각 (KST)")).toBeDefined();
   });
 
-  it.each([
-    ["07:00", true],
-    ["07:30", false],
-    ["22:00", false],
-  ])("서버가 쉬는 시각(%s)이면 경고한다 — %s", (time, warned) => {
+  it("서버가 쉬는 07:30 이전 시각은 고를 수 없다 (plans/169 C2)", () => {
     render(
       <AlertModeSection
-        form={form("NOTIFY", time)}
+        form={form("NOTIFY")}
         targetAccountIsAutoEligible
         autoExecutionAccounts={[]}
       />,
     );
-    expect(screen.queryByRole("status") !== null).toBe(warned);
+    const times = screen.getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
+    expect(times[0]).toBe("07:30");
+    expect(times[times.length - 1]).toBe("22:00");
   });
 });

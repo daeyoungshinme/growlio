@@ -1898,3 +1898,23 @@ async def test_process_rebalancing_alert_push_type_by_trigger(mock_db, drifting,
     data = push.call_args.kwargs["data"]
     assert data["type"] == expected_type
     assert ("portfolio_id" in data) is (expected_type == "REBALANCING")
+
+
+@pytest.mark.parametrize(
+    ("notify_time", "now_hm", "skipped"),
+    [("06:30", (6, 30), True), ("06:30", (7, 30), False), ("07:30", (7, 30), False), ("08:30", (7, 30), True)],
+)
+def test_early_notify_time_is_sent_at_wake(notify_time, now_hm, skipped):
+    """plans/169 C2 — 서버가 쉬는 07:30 이전으로 저장된 리포트 알림은 07:30에 보낸다."""
+    from datetime import datetime
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from app.services.rebalancing.alert_check import _should_skip_by_schedule
+    from app.utils import market_hours
+    from app.utils.kst import KST
+
+    alert = SimpleNamespace(id="a", notify_time=notify_time, schedule_type="DAILY", last_triggered_at=None)
+    with patch.object(market_hours, "datetime") as clock:
+        clock.now.return_value = datetime(2026, 12, 4, *now_hm, tzinfo=KST)
+        assert _should_skip_by_schedule(alert, "DRIFT_ONLY", True) is skipped

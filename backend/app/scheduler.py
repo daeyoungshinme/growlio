@@ -49,7 +49,7 @@ def init_scheduler() -> None:
     from apscheduler.triggers.interval import IntervalTrigger
 
     from app.jobs.app_state_sweep import run_app_state_sweep
-    from app.jobs.asset_sync import run_daily_asset_sync, run_intraday_asset_sync
+    from app.jobs.asset_sync import run_daily_asset_sync, run_intraday_asset_sync, run_post_execution_sync
     from app.jobs.cache_sweep import run_cache_sweep
     from app.jobs.challenge_deposit_reminder import run_challenge_deposit_reminder
     from app.jobs.challenge_monthly_wrap import run_challenge_monthly_wrap
@@ -83,6 +83,8 @@ def init_scheduler() -> None:
     jobs = [
         # 운영 서버는 평일 07:20~다음 날 01:00에만 깨어 있다(plans/168) — 하루 1회 잡은 그 안에 둔다
         (refresh_all_user_tokens, kst(hour=7, minute=30), "kis_token_refresh_daily"),
+        # 밤 미국장 체결분을 오전 자동 실행 전에 반영 — 07:30 토큰 갱신 뒤
+        (run_post_execution_sync, kst(day_of_week="mon-fri", hour=7, minute=50), "asset_sync_post_execution"),
         (run_intraday_asset_sync, kst(hour=15, minute=30), "asset_sync_intraday"),
         (run_daily_asset_sync, kst(hour=18, minute=0), "asset_sync_daily"),
         (run_exchange_rate_alert_check, IntervalTrigger(minutes=5), "exchange_rate_alert_check"),

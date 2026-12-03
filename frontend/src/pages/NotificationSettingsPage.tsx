@@ -324,7 +324,7 @@ export default function NotificationSettingsPage() {
         title="시장 모니터링"
         isOpen={isMarketAlertsOpen}
         onToggle={toggleMarketAlertsOpen}
-        collapsedHint="시장 위험 신호 등급 전환 알림 + 매일 아침 요약 · 전술 국면 알림"
+        collapsedHint="시장 위험 신호 등급 전환 알림 + 평일 아침 요약 · 전술 국면 알림"
       >
         <MarketSignalAlertSection embedded />
         {/* 전술 국면 알림은 포트폴리오별 설정이라 여기선 위치만 알린다 — 시장 관련 알림을 한 목록에서 찾게(plans/64 S4) */}

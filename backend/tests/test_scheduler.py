@@ -10,6 +10,7 @@ from app import scheduler as scheduler_module
 EXPECTED_JOB_IDS = {
     "kis_token_refresh_daily",
     "asset_sync_intraday",
+    "asset_sync_post_execution",
     "asset_sync_daily",
     "exchange_rate_alert_check",
     "rebalancing_alert_check_interval",

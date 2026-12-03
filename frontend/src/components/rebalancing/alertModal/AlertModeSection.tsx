@@ -2,7 +2,6 @@ import { useId } from "react";
 import type { AssetAccount } from "@/api/assets";
 import type { RebalancingAlertFormState } from "@/hooks/useRebalancingAlertForm";
 import { FORM_LABEL, INPUT_SM } from "@/constants/inputStyles";
-import { overlapsServerRest, SERVER_REST_LABEL } from "@/constants/serverSchedule";
 import { MODE_OPTIONS, NOTIFY_TIME_OPTIONS } from "@/constants/rebalancingConfig";
 
 const inputClass = `w-full ${INPUT_SM}`;
@@ -95,12 +94,6 @@ export function AlertModeSection({
             ? "자동 실행과 별도로 이 시각에 이탈 현황 리포트를 보내요. 주문 시각은 “자동 실행 시각”에서 정해요."
             : "지정 시각에 알림을 확인합니다. 주말에는 쉬고, 지정일이 주말이면 월요일에 확인해요. 기본값: 08:30"}
         </p>
-        {overlapsServerRest(form.notifyTime) && (
-          <p role="status" className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-            {SERVER_REST_LABEL}은 서버가 쉬는 시간이라 이 시각에는 알림이 오지 않아요. 07:30 이후로
-            정해 주세요.
-          </p>
-        )}
       </div>
     </>
   );

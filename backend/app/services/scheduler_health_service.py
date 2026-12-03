@@ -144,6 +144,8 @@ async def get_scheduler_health(
 # 일부러 재운다. `scripts/supabase_keepalive_cron.sql`의 조건, 프론트 `constants/serverSchedule.ts`와 함께 바꿀 것
 AWAKE_FROM = time(7, 20)
 AWAKE_UNTIL_NEXT_DAY = time(1, 0)
+# 리포트 알림을 보낼 수 있는 가장 이른 시각(:00/:30 단위) — 프론트 `EARLIEST_NOTIFY_TIME`과 같게
+EARLIEST_NOTIFY_TIME = "07:30"
 
 
 def outside_planned_rest(outages: list[Outage]) -> list[Outage]:

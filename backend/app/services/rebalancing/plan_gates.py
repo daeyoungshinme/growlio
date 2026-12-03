@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -112,8 +113,35 @@ def _check_tax_gate(
     return TaxGateBlocked(estimated_tax_krw=estimated_tax_krw, max_tax_impact_krw=float(max_tax_impact_krw))
 
 
-# 연휴에도 일일 동기화는 돈다. 이만큼 끊겼다면 장애로 보고 무인 실행을 멈춘다
+# 일일 동기화는 평일마다 돈다(주말은 서버가 쉰다, plans/168). 이만큼 끊겼다면 장애로 보고 무인 실행을 멈춘다
 _AUTO_SNAPSHOT_MAX_AGE = timedelta(days=5)
+
+
+async def last_accepted_order_at(
+    db: AsyncSession, account_ids: Iterable[uuid.UUID], user_id: uuid.UUID | None = None
+) -> dict[str, datetime]:
+    """계좌 id(문자열) → 마지막으로 접수된(취소되지 않은) 리밸런싱 주문의 실행 시각. 주문이 없는 계좌는 빠진다."""
+    stmt = (
+        select(RebalancingExecutionResult.account_id, func.max(RebalancingExecution.executed_at))
+        .join(RebalancingExecution, RebalancingExecution.id == RebalancingExecutionResult.execution_id)
+        .where(
+            RebalancingExecutionResult.account_id.in_([str(account_id) for account_id in account_ids]),
+            RebalancingExecutionResult.status == "SUCCESS",
+            or_(
+                RebalancingExecutionResult.cancel_status.is_(None),
+                RebalancingExecutionResult.cancel_status != "CANCELED",
+            ),
+        )
+        .group_by(RebalancingExecutionResult.account_id)
+    )
+    if user_id is not None:
+        stmt = stmt.where(RebalancingExecution.user_id == user_id)
+    return {account_id: at for account_id, at in (await db.execute(stmt)).tuples().all() if account_id is not None}
+
+
+def needs_sync_after_order(executed_at: datetime | None, last_synced_at: datetime | None) -> bool:
+    """접수된 주문이 아직 스냅샷에 반영되지 않았는지."""
+    return executed_at is not None and (last_synced_at is None or executed_at > last_synced_at)
 
 
 async def _check_snapshot_freshness(
@@ -153,28 +181,9 @@ async def _check_snapshot_freshness(
             if last_synced_at is not None and now - last_synced_at > _AUTO_SNAPSHOT_MAX_AGE:
                 return SnapshotTooStale(account_name=name, days_since_sync=(now - last_synced_at).days)
 
-    last_executed_at = dict(
-        (
-            await db.execute(
-                select(RebalancingExecutionResult.account_id, func.max(RebalancingExecution.executed_at))
-                .join(RebalancingExecution, RebalancingExecution.id == RebalancingExecutionResult.execution_id)
-                .where(
-                    RebalancingExecution.user_id == alert.user_id,
-                    RebalancingExecutionResult.account_id.in_([str(row[0]) for row in accounts]),
-                    RebalancingExecutionResult.status == "SUCCESS",
-                    or_(
-                        RebalancingExecutionResult.cancel_status.is_(None),
-                        RebalancingExecutionResult.cancel_status != "CANCELED",
-                    ),
-                )
-                .group_by(RebalancingExecutionResult.account_id)
-            )
-        )
-        .tuples()
-        .all()
-    )
+    last_executed_at = await last_accepted_order_at(db, [row[0] for row in accounts], alert.user_id)
     for account_id, name, last_synced_at in accounts:
         executed_at = last_executed_at.get(str(account_id))
-        if executed_at is not None and (last_synced_at is None or executed_at > last_synced_at):
+        if needs_sync_after_order(executed_at, last_synced_at):
             return SyncRequiredAfterExecution(account_name=name)
     return None

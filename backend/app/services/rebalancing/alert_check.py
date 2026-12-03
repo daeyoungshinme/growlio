@@ -35,6 +35,7 @@ from app.services.rebalancing.order_builder import (
     is_alert_blocked_by_market_gate,
 )
 from app.services.rebalancing.service import filter_drifting_items
+from app.services.scheduler_health_service import EARLIEST_NOTIFY_TIME
 from app.utils.cache_keys import TTL_COMPOSITE_ALERT_SENT, composite_alert_sent_key
 from app.utils.durable_state import get_durable, set_durable
 from app.utils.kst import today_kst
@@ -209,7 +210,8 @@ async def _get_composite_level(cache, db: AsyncSession) -> tuple[str, str]:
 
 def _should_skip_by_schedule(alert: RebalancingAlert, trigger_condition: str, is_schedule_day: bool) -> bool:
     """notify_time 실행창(±4분)·스케줄 요일·당일 중복발송 여부에 따라 이번 체크를 건너뛸지 판정한다."""
-    notify_time = alert.notify_time
+    # 07:30 이전으로 저장된 옛 알림은 서버가 쉬는 시간이라 07:30에 보낸다(plans/169 C2)
+    notify_time = max(alert.notify_time or EARLIEST_NOTIFY_TIME, EARLIEST_NOTIFY_TIME)
     if not is_alert_execution_time(notify_time):
         return True
 

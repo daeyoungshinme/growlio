@@ -17,6 +17,7 @@ import {
 import { type AccountTaxType, type InvestmentHorizon } from "@/api/assets";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { STALE_TIME } from "@/constants/queryConfig";
+import { effectiveNotifyTime } from "@/constants/serverSchedule";
 import { invalidateRebalancingAlertData } from "@/utils/queryInvalidation";
 import { extractErrorMessage, getHttpStatus } from "@/utils/error";
 import { toast } from "@/utils/toast";
@@ -140,7 +141,9 @@ export function useRebalancingAlertFormState({
   const [autoExecutionTime, setAutoExecutionTime] = useState<string>(
     alert?.auto_execution_time ?? "09:05",
   );
-  const [notifyTime, setNotifyTime] = useState<string>(alert?.notify_time ?? "08:30");
+  const [notifyTime, setNotifyTime] = useState<string>(
+    effectiveNotifyTime(alert?.notify_time ?? "08:30"),
+  );
   const [buyWaitMinutes, setBuyWaitMinutes] = useState<number>(alert?.buy_wait_minutes ?? 10);
   const [taxImpactGateMode, setTaxImpactGateMode] = useState<TaxImpactGateMode>(
     alert?.tax_impact_gate_mode ?? "DISABLED",
