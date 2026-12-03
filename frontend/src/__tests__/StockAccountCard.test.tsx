@@ -172,6 +172,13 @@ describe("StockAccountCard", () => {
     expect(screen.queryByText("동기화 실패")).not.toBeInTheDocument();
   });
 
+  it("이 서버가 동기화하지 않는 계좌는 옛 실패 대신 로컬 PC 안내를 표시한다", () => {
+    const account = { ...mockAccount, sync_paused: true, last_sync_error: "8050" };
+    renderWithProviders(<StockAccountCard {...defaultProps} account={account} />);
+    expect(screen.getByText(/로컬 PC에서만 동기화/)).toBeInTheDocument();
+    expect(screen.queryByText("동기화 실패")).not.toBeInTheDocument();
+  });
+
   it("동기화 이력이 없으면 동기화 상태 줄을 렌더링하지 않는다", () => {
     const account = { ...mockAccount, last_sync_error: null, last_synced_at: null };
     renderWithProviders(<StockAccountCard {...defaultProps} account={account} />);

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import React from "react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
@@ -41,6 +41,7 @@ vi.mock("@/hooks/useRegisterRefresh", () => ({
 
 vi.mock("@/utils/queryInvalidation", () => ({
   invalidateSyncData: vi.fn().mockResolvedValue(undefined),
+  invalidateAccountListData: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@/utils/toast", () => ({
@@ -75,7 +76,7 @@ import PortfolioPage from "@/pages/PortfolioPage";
 import { api } from "@/api/client";
 import { toast } from "@/utils/toast";
 import { fetchAccounts, syncAccount, syncAllAccounts } from "@/api/assets";
-import { invalidateSyncData } from "@/utils/queryInvalidation";
+import { invalidateAccountListData, invalidateSyncData } from "@/utils/queryInvalidation";
 import { useSyncStore } from "@/stores/syncStore";
 
 const mockPortfolioData = {
@@ -578,6 +579,76 @@ describe("PortfolioPage", () => {
       expect(screen.queryByText("1개 계좌 동기화 실패")).not.toBeInTheDocument();
     });
     expect(useSyncStore.getState().failedAccounts).toEqual([]);
+  });
+
+  describe("서버에 기록된 동기화 실패", () => {
+    const failedKiwoom = {
+      id: "acc-2",
+      asset_type: "STOCK_KIWOOM",
+      name: "해외 키움",
+      data_source: "KIWOOM_API",
+      last_sync_error: "IP가 등록되지 않았습니다",
+    };
+
+    beforeEach(() => {
+      useSyncStore.getState().reset();
+      vi.mocked(fetchAccounts).mockResolvedValue([failedKiwoom] as never);
+      vi.mocked(api.get).mockImplementation((url: string) => {
+        if (url === "/portfolio/overview") return Promise.resolve({ data: mockPortfolioData });
+        if (url === "/dividends/positions") return Promise.resolve({ data: [] });
+        return Promise.resolve({ data: {} });
+      });
+    });
+
+    afterEach(() => {
+      useSyncStore.getState().reset();
+      vi.mocked(fetchAccounts).mockResolvedValue([]);
+    });
+
+    it("전체 갱신을 누르지 않았어도 배너에 보이고 닫을 수 있다", async () => {
+      renderPortfolio();
+      expect(await screen.findByText("1개 계좌 동기화 실패")).toBeInTheDocument();
+      expect(screen.getByText("IP가 등록되지 않았습니다")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+      expect(screen.queryByText("1개 계좌 동기화 실패")).not.toBeInTheDocument();
+    });
+
+    it("이 서버가 동기화하지 않는 키움 계좌는 실패 대신 안내를 보인다", async () => {
+      vi.mocked(fetchAccounts).mockResolvedValue([
+        { ...failedKiwoom, sync_paused: true, last_synced_at: null },
+      ] as never);
+      renderPortfolio("?account=acc-2");
+      expect(await screen.findByText(/로컬 PC에서만 동기화해요/)).toBeInTheDocument();
+      expect(screen.getByText(/동기화 기록 없음/)).toBeInTheDocument();
+      expect(screen.queryByText("1개 계좌 동기화 실패")).not.toBeInTheDocument();
+      vi.mocked(syncAccount).mockClear();
+      fireEvent.click(screen.getByRole("button", { name: /선택 계좌 갱신/ }));
+      expect(syncAccount).not.toHaveBeenCalled();
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("로컬 PC"), "info");
+    });
+
+    it("다시 시도에 성공해 계좌 목록을 다시 받으면 사라진다", async () => {
+      vi.mocked(syncAccount).mockResolvedValueOnce({ detail: "동기화 완료" } as never);
+      vi.mocked(invalidateSyncData).mockImplementationOnce(async (qc) => {
+        vi.mocked(fetchAccounts).mockResolvedValue([
+          { ...failedKiwoom, last_sync_error: null },
+        ] as never);
+        await qc.invalidateQueries();
+      });
+      renderPortfolio();
+      fireEvent.click(await screen.findByRole("button", { name: "다시 시도" }));
+      await waitFor(() => {
+        expect(screen.queryByText("1개 계좌 동기화 실패")).not.toBeInTheDocument();
+      });
+    });
+
+    it("다시 시도가 실패하면 계좌 목록을 다시 받아 최신 사유를 반영한다", async () => {
+      vi.mocked(syncAccount).mockRejectedValueOnce(new Error("fail"));
+      renderPortfolio();
+      fireEvent.click(await screen.findByRole("button", { name: "다시 시도" }));
+      await waitFor(() => expect(invalidateAccountListData).toHaveBeenCalled());
+      expect(screen.getByText("1개 계좌 동기화 실패")).toBeInTheDocument();
+    });
   });
 
   it("실패 배너의 닫기 버튼을 누르면 배너가 사라진다", async () => {

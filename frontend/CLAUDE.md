@@ -262,6 +262,7 @@ _기타_
 - `tabUrl.ts` — 자산·계획·알림 설정 딥링크 빌더. **`to="/invest-plan?tab=..."` 직접 조립 금지**, 값은 인코딩하지 않는다(백엔드 링크와 같은 모양)
 - `legacyTabRedirect.ts` — 발송된 메일·푸시의 옛 딥링크 호환 — **지우지 말 것**
 - `portfolioTargetSource.ts` — 추천을 적용·생성하는 경로는 `target_source: "RECOMMENDATION"`을 보내야 홈 "추천이 바뀜"이 뜬다
+- `syncFailures.ts` — 투자현황 실패 배너 = 서버 `last_sync_error` + "전체 갱신" 결과(syncStore). **syncStore만 보면 정기 잡·개별 동기화 실패가 빠진다**. `sync_paused`(운영의 키움) 계좌는 실패가 아니라 별도 안내로 보인다
 - `accountReturn.ts` — 배당은 평가액에 이미 있어 더하지 않고, 순입금 0 이하면 null
 - `marketOutlook.ts` — **표시 전용**(판정은 서버). `dividendUtils.weightBarColor` — 비중 막대 색 인라인 금지
 - `usageTracking.ts` — 사용 횟수 집계·전송(`trackUsage`, 화면 키 `USAGE_KEY_PREFIXES`). 훅은 `useUsageTracking`

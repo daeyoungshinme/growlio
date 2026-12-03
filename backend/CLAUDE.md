@@ -52,6 +52,7 @@ cd backend && uv run mypy app/
 키 목록은 `.env.example`, 튜닝값은 `app/core/config.py` `Settings`. 함정만:
 
 - `APP_ENV=development`여야 `/docs`가 열린다.
+- `KIWOOM_SYNC_ENABLED=false`(운영 `render.yaml`) — 키움은 등록 IP만 허용(8050)하는데 Render는 고정 IP가 없어 **키움 동기화는 로컬 PC만** 한다. 판정은 `asset_service.is_sync_paused`, 화면엔 계좌 응답 `sync_paused`. 주문·실시간 잔고는 막지 않는다
 - `DATABASE_URL` — Supabase면 **Transaction Pooler(6543)** 권장. Session Pooler(5432)는 프로젝트 전체 동시 연결 15개를 공유해 좀비 `uvicorn --reload` 하나로도 `EMAXCONNSESSION`
 - `MIGRATION_DATABASE_URL` — Supabase 마이그레이션용 (로컬 Docker는 `DATABASE_URL`과 동일)
 - `KIS_CRED_ENCRYPTION_KEY` — 64자 hex. KIS/키움/토스/메리츠 자격증명 AES-256 키

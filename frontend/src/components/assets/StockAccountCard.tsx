@@ -17,7 +17,7 @@ import { useHaptic } from "@/hooks/useHaptic";
 import { depositTotalKrw, fmtKrw, fmtPct, relativeTime, fmtUsd, fmtSigned } from "@/utils/format";
 import { pnlColor } from "@/utils/colors";
 import { STOCK_TYPE_LABELS } from "@/constants";
-import { isSyncableAccount } from "@/utils/accounts";
+import { isSyncableAccount, SYNC_PAUSED_MESSAGE } from "@/utils/accounts";
 import { toast } from "@/utils/toast";
 import { TOUCH_HEIGHT_MIN, TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
 import EditableNameField from "@/components/common/EditableNameField";
@@ -113,24 +113,34 @@ export default function StockAccountCard({
             </div>
           )}
           {/* 줄2.5: 동기화 상태 (증권사 연동 계좌만) */}
-          {isSyncableAccount(account.data_source) && (syncError || lastSyncedAt) && (
-            <div className="mt-0.5 min-w-0">
-              {syncError ? (
-                <button
-                  type="button"
-                  onClick={() => toast(syncError, "error")}
-                  title={syncError}
-                  className="text-xs text-red-500 dark:text-red-400 truncate block text-left underline decoration-dotted underline-offset-2"
-                >
-                  동기화 실패
-                </button>
-              ) : lastSyncedAt ? (
-                <span className="text-xs text-gray-400 dark:text-gray-500 truncate block">
-                  {relativeTime(lastSyncedAt)} 동기화
-                </span>
-              ) : null}
-            </div>
-          )}
+          {isSyncableAccount(account.data_source) &&
+            (syncError || lastSyncedAt || account.sync_paused) && (
+              <div className="mt-0.5 min-w-0">
+                {account.sync_paused ? (
+                  <button
+                    type="button"
+                    onClick={() => toast(SYNC_PAUSED_MESSAGE, "info")}
+                    className="text-xs text-amber-600 dark:text-amber-400 block text-left underline decoration-dotted underline-offset-2"
+                  >
+                    로컬 PC에서만 동기화
+                    {lastSyncedAt ? ` · ${relativeTime(lastSyncedAt)} 동기화` : ""}
+                  </button>
+                ) : syncError ? (
+                  <button
+                    type="button"
+                    onClick={() => toast(syncError, "error")}
+                    title={syncError}
+                    className="text-xs text-red-500 dark:text-red-400 truncate block text-left underline decoration-dotted underline-offset-2"
+                  >
+                    동기화 실패
+                  </button>
+                ) : lastSyncedAt ? (
+                  <span className="text-xs text-gray-400 dark:text-gray-500 truncate block">
+                    {relativeTime(lastSyncedAt)} 동기화
+                  </span>
+                ) : null}
+              </div>
+            )}
           {/* 줄3: 배지 (넘치면 다음 줄로 — 현재 라벨 조합 기준 사실상 1줄) */}
           <div className="flex flex-wrap items-center gap-1.5 gap-y-1 mt-1 min-w-0">
             <span className="px-1.5 py-px bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-xs rounded-full shrink-0">

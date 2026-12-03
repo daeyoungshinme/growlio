@@ -13,7 +13,7 @@ from tests.api_helpers import make_user, setup_app
 
 
 def _make_account(user_id, asset_type="STOCK_KIS"):
-    return SimpleNamespace(id=uuid.uuid4(), user_id=user_id, asset_type=asset_type, name="계좌")
+    return SimpleNamespace(id=uuid.uuid4(), user_id=user_id, asset_type=asset_type, data_source="KIS_API", name="계좌")
 
 
 def _make_mock_db(accounts):

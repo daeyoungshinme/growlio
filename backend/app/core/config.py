@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = 3600
     usd_krw_fallback_rate: float = 1300.0
     kis_rate_per_second: float = 0.9  # KIS 1s 제한 대비 11% 버퍼
+    # 키움은 등록한 IP에서만 호출된다(8050). 고정 IP가 없는 운영(Render)은 false — 같은 DB를 쓰는 로컬 PC가 동기화한다
+    kiwoom_sync_enabled: bool = True
     kiwoom_semaphore_limit: int = 5
     kiwoom_default_retries: int = 3
     kiwoom_rate_per_second: float = 4.0  # 관측된 유량=5/s(ust21070) 대비 20% 버퍼

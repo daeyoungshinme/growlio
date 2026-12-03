@@ -651,6 +651,34 @@ class TestSyncAccountNow:
         mock_sync.assert_not_awaited()
 
 
+class TestKiwoomSyncPaused:
+    """KIWOOM_SYNC_ENABLED=false 서버(운영)는 키움만 건너뛰고 실패로 기록하지 않는다."""
+
+    async def test_manual_sync_is_rejected_without_recording_failure(self, make_account, monkeypatch):
+        from app.core.config import settings
+        from app.exceptions import ConflictError
+        from app.services.accounts.asset_service import sync_account_now
+
+        monkeypatch.setattr(settings, "kiwoom_sync_enabled", False)
+        with (
+            patch("app.services.accounts.asset_service.AsyncSessionLocal") as session,
+            pytest.raises(ConflictError, match="로컬 PC"),
+        ):
+            await sync_account_now(make_account(data_source="KIWOOM_API"), cache=AsyncMock())
+        session.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("data_source", "enabled", "expected"),
+        [("KIWOOM_API", False, True), ("KIWOOM_API", True, False), ("KIS_API", False, False)],
+    )
+    def test_only_kiwoom_is_paused(self, make_account, monkeypatch, data_source, enabled, expected):
+        from app.core.config import settings
+        from app.services.accounts.asset_service import is_sync_paused
+
+        monkeypatch.setattr(settings, "kiwoom_sync_enabled", enabled)
+        assert is_sync_paused(make_account(data_source=data_source)) is expected
+
+
 class TestSyncSnapshotConsistency:
     """plans/109 B2·B3 — 오늘 스냅샷이 현재 잔고와 어긋나지 않게 한다."""
 

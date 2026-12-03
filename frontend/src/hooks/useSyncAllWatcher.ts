@@ -79,7 +79,12 @@ export function useSyncAllWatcher() {
               "error",
             );
           } else {
-            toast("전체 동기화 완료", "success");
+            toast(
+              status.skipped
+                ? `동기화 완료 — 키움 ${status.skipped}개는 로컬 PC에서만 동기화해요`
+                : "전체 동기화 완료",
+              "success",
+            );
           }
         }
       } catch {

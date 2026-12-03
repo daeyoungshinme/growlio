@@ -10,8 +10,13 @@ import StockHoldingsTable from "@/components/assets/StockHoldingsTable";
 import HorizonSummaryCard from "@/components/portfolio/HorizonSummaryCard";
 import AllocationHistoryCard from "@/components/dashboard/AllocationHistoryCard";
 import DividendTab from "@/components/portfolio/DividendTab";
-import { fmtKrw, fmtPct, fmtSigned } from "@/utils/format";
-import { invalidateSyncData, refetchActiveData } from "@/utils/queryInvalidation";
+import { fmtKrw, fmtPct, fmtSigned, relativeTime } from "@/utils/format";
+import {
+  invalidateAccountListData,
+  invalidateSyncData,
+  refetchActiveData,
+} from "@/utils/queryInvalidation";
+import { mergeSyncFailures, syncFailureKey } from "@/utils/syncFailures";
 import { useRegisterRefresh } from "@/hooks/useRegisterRefresh";
 import { useSwipeTabs } from "@/hooks/useSwipeNavigation";
 import { toast } from "@/utils/toast";
@@ -33,6 +38,7 @@ import {
   isPortfolioAccount,
   isStockAccount,
   isSyncableAccount,
+  SYNC_PAUSED_MESSAGE,
 } from "@/utils/accounts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { accountsQuery, portfolioOverviewQuery } from "@/api/queryOptions";
@@ -92,7 +98,8 @@ export default function PortfolioPage() {
   const syncDone = useSyncStore((s) => s.done);
   const syncTotal = useSyncStore((s) => s.total);
   const startSyncAll = useSyncStore((s) => s.startSyncAll);
-  const failedAccounts = useSyncStore((s) => s.failedAccounts);
+  const storeFailures = useSyncStore((s) => s.failedAccounts);
+  const dismissedFailures = useSyncStore((s) => s.dismissedFailures);
   const removeFailedAccount = useSyncStore((s) => s.removeFailedAccount);
   const dismissFailedAccounts = useSyncStore((s) => s.dismissFailedAccounts);
   const [retryingAccountId, setRetryingAccountId] = useState<string | null>(null);
@@ -106,11 +113,19 @@ export default function PortfolioPage() {
     () => (accountsList ?? []).filter((a) => isStockAccount(a.asset_type)),
     [accountsList],
   );
+  const failedAccounts = useMemo(
+    () => mergeSyncFailures(accountsList ?? [], storeFailures, dismissedFailures),
+    [accountsList, storeFailures, dismissedFailures],
+  );
   const selectedAccount = useMemo(
     () => accountOptions.find((a) => a.id === selectedAccountId) ?? null,
     [accountOptions, selectedAccountId],
   );
-  const canSyncSelected = !!selectedAccount && isSyncableAccount(selectedAccount.data_source);
+  const canSyncSelected =
+    !!selectedAccount &&
+    isSyncableAccount(selectedAccount.data_source) &&
+    !selectedAccount.sync_paused;
+  const pausedAccounts = accountOptions.filter((a) => a.sync_paused);
 
   const { data, isLoading, error, refetch, isPlaceholderData } = useQuery({
     ...portfolioOverviewQuery(selectedAccountId),
@@ -145,6 +160,7 @@ export default function PortfolioPage() {
       removeFailedAccount(accountId);
       toast("동기화 완료", "success");
     } catch (e) {
+      void invalidateAccountListData(qc); // 서버에 새로 기록된 실패 사유를 받는다
       toast(extractErrorMessage(e, "계좌 동기화에 실패했습니다"), "error");
     } finally {
       setRetryingAccountId(null);
@@ -157,8 +173,10 @@ export default function PortfolioPage() {
     try {
       await syncAccount(selectedAccount.id);
       await invalidateSyncData(qc);
+      removeFailedAccount(selectedAccount.id);
       toast("동기화 완료", "success");
     } catch (e) {
+      void invalidateAccountListData(qc);
       toast(extractErrorMessage(e, "계좌 동기화에 실패했습니다"), "error");
     } finally {
       setIsSyncingSelected(false);
@@ -214,7 +232,13 @@ export default function PortfolioPage() {
         // 수동 계좌는 비활성 사유가 title로만 있어 터치에서 안 보였다 — 누르면 사유를 토스트로 (plans/102 B2)
         onClick: canSyncSelected
           ? handleSyncSelected
-          : () => toast("수동 계좌는 갱신할 수 없어요. 계좌관리에서 직접 수정해 주세요", "info"),
+          : () =>
+              toast(
+                selectedAccount.sync_paused
+                  ? SYNC_PAUSED_MESSAGE
+                  : "수동 계좌는 갱신할 수 없어요. 계좌관리에서 직접 수정해 주세요",
+                "info",
+              ),
         disabled: isSyncingSelected,
         unavailable: !canSyncSelected,
         spinning: isSyncingSelected,
@@ -298,6 +322,21 @@ export default function PortfolioPage() {
             <HorizonSummaryCard overview={data} accountSelected={!!selectedAccountId} />
           </div>
         )}
+        {pausedAccounts.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700 text-xs text-amber-700 dark:text-amber-400">
+            <p>키움 계좌는 로컬 PC에서만 동기화해요. 아래 시각의 잔고로 계산했어요.</p>
+            <ul className="mt-1 space-y-0.5">
+              {pausedAccounts.map((a) => (
+                <li key={a.id}>
+                  {a.name} ·{" "}
+                  {a.last_synced_at
+                    ? `${relativeTime(a.last_synced_at)} 동기화`
+                    : "동기화 기록 없음"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {failedAccounts.length > 0 && !isSyncingAll && (
           <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700">
             <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 p-3">
@@ -306,7 +345,7 @@ export default function PortfolioPage() {
                   {failedAccounts.length}개 계좌 동기화 실패
                 </p>
                 <button
-                  onClick={dismissFailedAccounts}
+                  onClick={() => dismissFailedAccounts(failedAccounts.map(syncFailureKey))}
                   aria-label="닫기"
                   className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} -m-1 text-red-400 hover:text-red-600 dark:hover:text-red-300 rounded-lg transition-colors`}
                 >
@@ -323,7 +362,7 @@ export default function PortfolioPage() {
                       <span className="font-medium text-gray-700 dark:text-gray-200">
                         {a.account_name}
                       </span>
-                      <span className="block truncate text-red-600 dark:text-red-400">
+                      <span className="block break-words text-red-600 dark:text-red-400">
                         {a.error}
                       </span>
                     </span>

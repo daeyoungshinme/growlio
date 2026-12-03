@@ -4,6 +4,7 @@ import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { syncAccount } from "@/api/assets";
 import { invalidateSyncData } from "@/utils/queryInvalidation";
+import { QUERY_KEYS } from "@/constants/queryKeys";
 import { useSyncAccounts } from "@/hooks/useSyncAccounts";
 
 vi.mock("@/api/assets", async (importOriginal) => ({
@@ -12,8 +13,9 @@ vi.mock("@/api/assets", async (importOriginal) => ({
 }));
 vi.mock("@/utils/queryInvalidation", () => ({ invalidateSyncData: vi.fn() }));
 
-function render() {
+function render(accounts?: unknown[]) {
   const qc = new QueryClient();
+  if (accounts) qc.setQueryData(QUERY_KEYS.accounts, accounts);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   );
@@ -83,5 +85,17 @@ describe("useSyncAccounts (plans/63 P2-3)", () => {
     expect(syncAccount).toHaveBeenCalledTimes(7);
     expect(peak).toBe(3);
     expect(result.current.state).toBe("error");
+  });
+
+  it("이 서버가 동기화하지 않는 계좌는 빼고 나머지로 성공을 판정한다", async () => {
+    vi.mocked(syncAccount).mockReset();
+    vi.mocked(syncAccount).mockResolvedValue({} as never);
+    const result = render([{ id: "kiwoom", sync_paused: true }, { id: "kis" }]);
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.run(["kiwoom", "kis"]);
+    });
+    expect(ok).toBe(true);
+    expect(vi.mocked(syncAccount).mock.calls).toEqual([["kis"]]);
   });
 });
