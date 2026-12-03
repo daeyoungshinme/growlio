@@ -163,6 +163,7 @@ _기타_
 - `queryKeys.ts` — **모든 queryKey는 `QUERY_KEYS`에서 import**
 - `queryConfig.ts` — `STALE_TIME`/`REFETCH_INTERVAL` + persist(24h localStorage) 설정. **persist 대상 응답 형태를 호환되지 않게 바꾸면 `PERSIST_CACHE_BUSTER`를 날짜로 올린다**
 - `tabs.ts` — URL에 실리는 탭 이름 단일 정의(`ASSETS_TOP_TABS`·`ASSET_MANAGEMENT_TABS`·`ACCOUNT_HISTORY_SEGMENTS`·`PORTFOLIO_TABS`·`INVEST_PLAN_TABS`·`TAX_TABS`·`ALERT_TABS`). **백엔드 링크 문자열(`action_items_service`·`tax_action_service`·이메일)과 같아야 함**
+- `serverSchedule.ts` — 운영 서버 휴식 시간·리포트 알림 최소 시각·자동 실행 시각 경고(백엔드 `scheduler_health_service`와 함께 변경)
 - `rebalancingConfig.ts` — 알림 폼 옵션 상수 + `PLAN_LEG_STATUS_LABEL` + 진단 탭 앵커 `DIAGNOSIS_ANCHORS`. 상대 이탈 선택지는 `relativeThresholdOptions(value)`로 — 목록 밖 저장값(API로 10~100)을 "끔"으로 보이지 않게 보탠다
 - `uiSizes.ts` — 터치 타겟 상수 (아래 모바일 규칙)
 - `markets.ts` · `inputStyles.ts` — 아래 Absolute Rules

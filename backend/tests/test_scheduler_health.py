@@ -348,3 +348,17 @@ def test_us_only_dca_runs_late_during_korean_session():
         svc.Outage(_utc(24, 14), _utc(24, 16)),
     ]
     assert svc.missed_auto_run_days(_dca_alert(), {"US"}, outages, _C5_NOW, _C5_WINDOW) == []
+
+
+def test_dca_on_us_holiday_evening_is_judged():
+    """plans/169 A — 11/26(목)은 추수감사절이라 23:35부터 자정까지 두 시장이 모두 닫혀 있다. 정액 적립은 그래도
+    평가되므로(leg는 다음 개장까지 대기) 자고 있었으면 빠진 날이고, 깨어 있었으면 아니다. 일반 AUTO는 대상이 아니다."""
+    now = _utc(27, 0)
+    window = now - timedelta(days=7)
+    asleep = [svc.Outage(_utc(26, 14), _utc(26, 15, 30))]  # 23:00~00:30 KST
+    alert = _dca_alert("23:35", day_of_month=26)
+    assert [d.isoformat() for d in svc.missed_auto_run_days(alert, {"US"}, asleep, now, window)] == ["2026-11-26"]
+    earlier = [svc.Outage(_utc(26, 10), _utc(26, 11))]
+    assert svc.missed_auto_run_days(alert, {"US"}, earlier, now, window) == []
+    general = _alert("23:35", trigger="SCHEDULE_ONLY", schedule="MONTHLY", day_of_month=26)
+    assert svc.missed_auto_run_days(general, {"US"}, asleep, now, window) == []

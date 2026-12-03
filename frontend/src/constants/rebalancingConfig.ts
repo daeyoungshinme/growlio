@@ -82,9 +82,9 @@ export const STRATEGY_OPTIONS: {
 ];
 
 export const NOTIFY_TIME_OPTIONS: { value: string; label: string }[] = Array.from(
-  { length: 33 },
+  { length: 30 },
   (_, i) => {
-    const totalMinutes = 360 + i * 30; // 06:00 부터 30분 간격
+    const totalMinutes = 450 + i * 30; // 07:30(서버가 깨는 시각, EARLIEST_NOTIFY_TIME)부터 22:00까지 30분 간격
     const h = Math.floor(totalMinutes / 60);
     const m = totalMinutes % 60;
     const value = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;

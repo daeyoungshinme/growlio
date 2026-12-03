@@ -404,3 +404,33 @@ class TestKeepaliveCronWindow:
             assert awake is expected, kst
             checked += 1
         assert checked == 7 * 24 * 12
+
+
+class TestLastAcceptedOrderAt:
+    async def test_ignores_failed_and_canceled_orders(self, pg: AsyncSession):
+        """plans/169 C1 — 실패·취소된 주문은 빼고 계좌별 최신 접수 시각을 준다. user_id를 주면 그 사용자 것만."""
+        from app.services.rebalancing.plan_gates import last_accepted_order_at
+
+        user, account = await _user_and_account(pg)
+        first = datetime(2026, 12, 4, 1, tzinfo=UTC)
+        for hours, status, cancel in ((0, "SUCCESS", None), (1, "SUCCESS", "CANCEL_FAILED"), (2, "FAILED", None)):
+            await _add_order(pg, user.id, account.id, first + timedelta(hours=hours), status, cancel)
+        await _add_order(pg, user.id, account.id, first + timedelta(hours=3), "SUCCESS", "CANCELED")
+
+        expected = {str(account.id): first + timedelta(hours=1)}
+        assert await last_accepted_order_at(pg, [account.id]) == expected
+        assert await last_accepted_order_at(pg, [account.id], user.id) == expected
+        assert await last_accepted_order_at(pg, [account.id], uuid.uuid4()) == {}
+
+
+async def _add_order(
+    pg: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID, at: datetime, status: str, cancel: str | None
+) -> None:
+    from app.models.asset import RebalancingExecution, RebalancingExecutionResult
+
+    execution = RebalancingExecution(user_id=user_id, executed_at=at)
+    execution.result_items = [
+        RebalancingExecutionResult(account_id=str(account_id), action="BUY", status=status, cancel_status=cancel)
+    ]
+    pg.add(execution)
+    await pg.flush()

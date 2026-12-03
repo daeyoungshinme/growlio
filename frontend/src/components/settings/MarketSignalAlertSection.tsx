@@ -53,11 +53,11 @@ export function MarketSignalAlertSection({ embedded = false }: { embedded?: bool
 
       <div className="border-t border-gray-100 dark:border-gray-800 pt-3 mt-1">
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          매일 08:30 현재 시장 위험 신호를 등급 변화와 무관하게 요약해 보내드립니다.
+          평일 08:30에 현재 시장 위험 신호를 등급 변화와 무관하게 요약해 보내드립니다.
         </p>
         <div className="pt-2">
           <ToggleRow
-            title="매일 아침 시장신호 요약"
+            title="평일 아침 시장신호 요약"
             description={digestEnabled ? "받는 중" : "꺼짐"}
             checked={digestEnabled}
             disabled={digestPending}
