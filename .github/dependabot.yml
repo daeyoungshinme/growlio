@@ -121,6 +121,11 @@ updates:
       - dependency-name: "vite"
         update-types:
           - "version-update:semver-major"
+      # Capacitor major는 core·cli·android·플러그인과 네이티브 프로젝트(AGP·minSdk)를 한꺼번에 올려야 한다 —
+      # 패키지별 PR로 열리면 core 8과 섞인다. 실기기 확인과 함께 사람이 올린다(docs/remaining-tasks.md P3-C)
+      - dependency-name: "@capacitor/*"
+        update-types:
+          - "version-update:semver-major"
       # TypeScript 7(네이티브 포트)은 별도 검증 필요 — major 자동 PR 보류
       - dependency-name: "typescript"
         update-types:
