@@ -50,4 +50,4 @@ cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy
 - A: 새 케이스가 수정 전 코드에서 실패하고 수정 뒤 통과하는 것을 확인했다. 소스에 0x08이 남지 않은 것도 바이트로 확인했다.
 - 백엔드: ruff·format·mypy 통과, 4,589 passed(13 skipped), 커버리지 94%. 프론트 변경은 없어 로컬 프론트 검증은 하지 않았다.
 - 로컬 환경: 개발 서버가 떠 있어 `uv sync`가 `uvicorn.exe` 잠금으로 실패하면서 `sentry-sdk`만 지워졌고, 개발 서버가 잠시 멈췄다. `sentry-sdk` 3.0.2만 다시 설치해 복구했고, 검증은 별도 가상환경에서 했다. `npm ci`도 같은 이유로 하지 않았다. **의존성 동기화는 개발 서버를 끈 뒤에 할 것** — 다음 `dev.sh` 기동 때 lock에 맞춰진다.
-- ``를 sed로 넣으면 이스케이프가 깨진다(두 번 잘못 들어갔다). Edit 도구로 고친다.
+- `\b`를 sed로 넣으면 이스케이프가 깨진다(두 번 잘못 들어갔다). Edit 도구로 고친다.
