@@ -242,7 +242,7 @@ class TestBuyLegExpiryIsAnnounced:
         assert processed is True
         assert leg.status == "EXPIRED"
         history.assert_awaited_once()
-        notify.assert_awaited_once_with(plan, "KR", db)
+        notify.assert_awaited_once_with(plan, "KR", db, local_only=False)
 
 
 class TestAnyPortfolioMarketOpen:

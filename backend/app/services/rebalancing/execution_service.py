@@ -17,7 +17,7 @@ from app.constants import (
 )
 from app.core.job_runner import report_handled_failure
 from app.core.logging import public_error_message, redact_secrets
-from app.exceptions import AppError, BadRequestError, NotFoundError, SyncError
+from app.exceptions import AppError, BadRequestError, ConflictError, NotFoundError, SyncError
 from app.kis.auth import get_access_token
 from app.kis.exchange_master import resolve_kis_overseas_market
 from app.kis.order import is_overseas_market
@@ -29,6 +29,7 @@ from app.models.asset import AssetAccount, RebalancingExecution, RebalancingExec
 from app.providers._retry import with_token_refresh
 from app.schemas.rebalancing import ExecutionOrderItem, ExecutionResult, OrderResult
 from app.services.accounts._account_queries import active_accounts_stmt
+from app.services.accounts.broker_api_gate import BROKER_ORDER_PAUSED_MESSAGE, any_broker_api_paused
 from app.services.accounts.credential_service import (
     decrypt_kis_credentials,
     decrypt_kiwoom_credentials,
@@ -261,6 +262,10 @@ async def execute_rebalancing(
     groups = _group_orders_by_account(orders, account_id)
     if not groups:
         raise BadRequestError(detail="실행할 주문이 없습니다.")
+    # 한 계좌라도 이 서버가 부르지 않는 계좌(운영의 키움)면 주문을 하나도 내지 않는다 — 일부만 체결되는 것을 막는다.
+    # AUTO leg는 plan_execution이 이 전에 로컬 서버로 넘긴다
+    if await any_broker_api_paused(db, user_id, groups.keys()):
+        raise ConflictError(detail=BROKER_ORDER_PAUSED_MESSAGE)
 
     results: list[ExecutionResult] = []
     for acc_id_str, group_orders in groups.items():

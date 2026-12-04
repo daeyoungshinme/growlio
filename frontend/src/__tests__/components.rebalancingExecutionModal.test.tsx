@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import type { RebalancingAnalysis } from "@/api/rebalancing";
+import type { AssetAccount } from "@/api/assets";
 
 const execMock = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 
@@ -66,12 +67,12 @@ function setExec(over: {
   return { dispatch, handleExecute };
 }
 
-function renderModal(onClose = vi.fn()) {
+function renderModal(onClose = vi.fn(), accounts: AssetAccount[] = []) {
   renderWithProviders(
     <RebalancingExecutionModal
       portfolioId="p1"
       analysis={{} as RebalancingAnalysis}
-      accounts={[]}
+      accounts={accounts}
       onClose={onClose}
     />,
   );
@@ -110,6 +111,23 @@ describe("RebalancingExecutionModal 주문 중 보호 (plans/109 A3)", () => {
 
 describe("RebalancingExecutionModal 실행 게이트", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("이 서버가 주문하지 않는 계좌(운영의 키움)가 있으면 확인 버튼을 막고 계좌를 알려준다 — plans/173 A8", () => {
+    setExec({});
+    renderModal(vi.fn(), [{ id: "acc", name: "해외 키움", sync_paused: true } as AssetAccount]);
+
+    expect(screen.getByRole("button", { name: /주문 확인/ })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "해외 키움: 이 서버에서는 키움 계좌로 주문할 수",
+    );
+  });
+
+  it("주문 대상이 아닌 키움 계좌는 막지 않는다", () => {
+    setExec({});
+    renderModal(vi.fn(), [{ id: "other", name: "해외 키움", sync_paused: true } as AssetAccount]);
+
+    expect(screen.getByRole("button", { name: /주문 확인/ })).not.toBeDisabled();
+  });
 
   it("지정가가 빈 주문이 있으면 확인 버튼을 막고 종목을 알려준다", () => {
     setExec({ missing: ["AAPL", "AAPL"] });

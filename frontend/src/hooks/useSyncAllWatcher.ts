@@ -32,6 +32,11 @@ function buildFailedAccountsMessage(
  * "전체 갱신" 백그라운드 진행 상태를 폴링한다. App.tsx 최상단에서 한 번만
  * 마운트되어야 탭 이동과 무관하게 계속 폴링된다 (syncStore가 전역 상태를 들고 있음).
  */
+/** 이 서버가 건너뛴 키움 계좌 안내 — 실패가 있어도 빠뜨리지 않는다 */
+function skippedNote(skipped: number | undefined): string {
+  return skipped ? ` — 키움 ${skipped}개는 로컬 PC에서만 동기화해요` : "";
+}
+
 export function useSyncAllWatcher() {
   const qc = useQueryClient();
   const isSyncingAll = useSyncStore((s) => s.isSyncingAll);
@@ -75,14 +80,13 @@ export function useSyncAllWatcher() {
             );
           } else if ((status.failed ?? 0) > 0) {
             toast(
-              buildFailedAccountsMessage(status.failed_accounts ?? [], status.failed ?? 0),
+              buildFailedAccountsMessage(status.failed_accounts ?? [], status.failed ?? 0) +
+                skippedNote(status.skipped),
               "error",
             );
           } else {
             toast(
-              status.skipped
-                ? `동기화 완료 — 키움 ${status.skipped}개는 로컬 PC에서만 동기화해요`
-                : "전체 동기화 완료",
+              status.skipped ? `동기화 완료${skippedNote(status.skipped)}` : "전체 동기화 완료",
               "success",
             );
           }

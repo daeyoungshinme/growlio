@@ -13,7 +13,7 @@ services:
     envVars:
       - key: APP_ENV
         value: production
-      # Render Outbound는 공유 대역이라 키움 IP 등록이 안 된다 — 키움 계좌는 로컬 PC에서만 동기화한다
+      # Render Outbound는 공유 대역이라 키움 IP 등록이 안 된다 — 키움 동기화·주문은 로컬 PC 서버만 한다
       - key: KIWOOM_SYNC_ENABLED
         value: "false"
       - key: KIS_CRED_ENCRYPTION_KEY

@@ -673,10 +673,10 @@ class TestKiwoomSyncPaused:
     )
     def test_only_kiwoom_is_paused(self, make_account, monkeypatch, data_source, enabled, expected):
         from app.core.config import settings
-        from app.services.accounts.asset_service import is_sync_paused
+        from app.services.accounts.broker_api_gate import is_broker_api_paused
 
         monkeypatch.setattr(settings, "kiwoom_sync_enabled", enabled)
-        assert is_sync_paused(make_account(data_source=data_source)) is expected
+        assert is_broker_api_paused(make_account(data_source=data_source)) is expected
 
 
 class TestSyncSnapshotConsistency:

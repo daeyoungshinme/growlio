@@ -254,6 +254,19 @@ async def _fail_leg_without_fills(
     await _notify_leg_execution_failed(plan, locked.side, reason, db, outcome_unknown=outcome_unknown)
 
 
+async def _leg_broker_api_paused(leg: RebalancingPlanLeg, plan: RebalancingPlan | None, db: AsyncSession) -> bool:
+    """leg 주문 계좌 중 이 서버가 부르지 않는 계좌(운영의 키움)가 있는지 — 그런 leg는 로컬 PC 서버가 실행한다.
+
+    운영이 집으면 IP 미등록(8050)으로 FAILED·실패 알림이 나가고, 로컬이 먼저 집으면 성공해 결과가 경쟁에 달린다.
+    """
+    from app.services.accounts.broker_api_gate import any_broker_api_paused, broker_api_pause_active
+
+    if plan is None or not broker_api_pause_active():
+        return False
+    await db.refresh(leg, attribute_names=["items"])
+    return await any_broker_api_paused(db, plan.user_id, [plan.account_id, *(item.account_id for item in leg.items)])
+
+
 async def _execute_leg(
     locked: RebalancingPlanLeg, plan: RebalancingPlan, db: AsyncSession, cache, decided_by: str
 ) -> uuid.UUID | None:
@@ -310,6 +323,11 @@ async def _approve_leg_now(
     leg: RebalancingPlanLeg, db: AsyncSession, cache, decided_by: str, expected_side: Literal["BUY", "SELL"]
 ) -> uuid.UUID | None:
     """PENDING leg를 잠그고 즉시 실행한다 — BUY/SELL 공용 (앱에서 대기시간을 건너뛰고 즉시 체결할 때 사용)."""
+    from app.services.accounts.broker_api_gate import BROKER_ORDER_PAUSED_MESSAGE, broker_api_pause_active
+
+    # 선점 전에 막는다 — 선점하면 leg가 소비돼 로컬 PC에서 다시 승인할 수 없다
+    if broker_api_pause_active() and await _leg_broker_api_paused(leg, await db.get(RebalancingPlan, leg.plan_id), db):
+        raise ConflictError(detail=BROKER_ORDER_PAUSED_MESSAGE)
     locked = await _lock_and_claim(leg.id, db)
     if locked.side != expected_side:
         label = "매도" if expected_side == "SELL" else "매수"
@@ -427,11 +445,16 @@ async def _run_due_buy_leg(
         await db.commit()
         # 조용히 사라지면 "매월 적립"이 빠진 줄도 모른다 — 만료를 알린다(이월은 하지 않는다)
         if expired_plan is not None:
-            await _notify_buy_leg_expired(expired_plan, locked.market, db)
+            local_only = await _leg_broker_api_paused(locked, expired_plan, db)
+            await _notify_buy_leg_expired(expired_plan, locked.market, db, local_only=local_only)
         return True
 
     plan = await db.get(RebalancingPlan, locked.plan_id)
     if plan is None:
+        return False
+    # 만료는 위에서 이 서버도 처리한다(로컬 PC가 꺼진 날 대기로 남지 않게) — 실행만 로컬 서버에 맡긴다
+    if await _leg_broker_api_paused(locked, plan, db):
+        await db.rollback()  # 로컬 서버가 바로 잡을 수 있게 FOR UPDATE 락을 놓는다
         return False
 
     plan_alert_id = getattr(plan, "alert_id", None)

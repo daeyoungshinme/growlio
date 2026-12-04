@@ -44,8 +44,15 @@ export function RebalancingExecutionModal({
   });
   const { state, orders, missingLimitPriceTickers, dispatch, loadAllPrices } = exec;
   const { phase, results, confirmed, orderType, priceState, priceLoadProgress } = state;
+  // 이 서버가 부르지 않는 계좌(운영의 키움)가 하나라도 있으면 서버가 주문 전체를 409로 거절한다 — 미리 막는다
+  const pausedOrderAccounts = accounts.filter(
+    (a) => a.sync_paused && orders.some((o) => o.account_id === a.id),
+  );
   const blocked =
-    orders.length === 0 || missingLimitPriceTickers.length > 0 || state.executionUncertain;
+    orders.length === 0 ||
+    missingLimitPriceTickers.length > 0 ||
+    pausedOrderAccounts.length > 0 ||
+    state.executionUncertain;
   // 주문 중에 닫으면 결과를 잃고 같은 주문을 다시 낼 수 있다 — X·ESC·뒤로가기를 막고, 모바일 하단 네비까지 덮는다
   const executing = phase === "executing";
   const handleClose = executing ? () => {} : onClose;
@@ -126,6 +133,15 @@ export function RebalancingExecutionModal({
           >
             지정가가 비어 있는 주문이 있습니다: {[...new Set(missingLimitPriceTickers)].join(", ")}{" "}
             — 가격을 입력하거나 선택을 해제하세요.
+          </p>
+        )}
+        {phase === "confirm" && pausedOrderAccounts.length > 0 && (
+          <p
+            role="alert"
+            className="shrink-0 px-4 sm:px-6 pt-3 text-xs text-red-600 dark:text-red-400"
+          >
+            {pausedOrderAccounts.map((a) => a.name).join(", ")}: 이 서버에서는 키움 계좌로 주문할 수
+            없어요 — 로컬 PC에서 실행하거나 이 계좌의 주문을 해제하세요.
           </p>
         )}
         <div className="shrink-0 px-4 sm:px-6 py-3 border-t border-gray-200 dark:border-gray-700 flex flex-row gap-2">
