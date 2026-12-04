@@ -48,7 +48,7 @@ from app.utils.kst import kst_day_start, today_kst
 
 logger = structlog.get_logger()
 
-OPEN_LEG_STATUSES: tuple[str, ...] = ("PENDING", "WAITING_FX")
+OPEN_LEG_STATUSES: tuple[str, ...] = ("PENDING", "WAITING_FX", "APPROVED")
 """아직 끝나지 않은 leg 상태 — 환전 대기(WAITING_FX, plans/120)도 곧 매수될 수 있어 대기 중으로 센다
 (중복 플랜 생성 방지·하루 합산 한도)."""
 

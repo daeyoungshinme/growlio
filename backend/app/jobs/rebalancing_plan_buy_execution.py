@@ -1,4 +1,4 @@
-"""리밸런싱 매수 대기 플랜 실행 Job — 1분 간격, 대기시간이 지난 BUY leg를 자동 실행한다."""
+"""리밸런싱 대기 플랜 실행 Job — 1분 간격, 대기시간이 지난 BUY leg와 승인만 기록된(APPROVED) leg를 실행한다."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import structlog
 
 from app.core.cache_store import get_cache_store
 from app.core.database import AsyncSessionLocal
-from app.services.rebalancing.plan_service import execute_due_buy_legs
+from app.services.rebalancing.plan_service import execute_approved_legs, execute_due_buy_legs
 from app.utils.cache_keys import TTL_JOB_LOCK_REBALANCING_PLAN_BUY
 from app.utils.inproc_lock import inproc_lock
 
@@ -30,3 +30,7 @@ async def run_rebalancing_plan_buy_execution() -> None:
             count = await execute_due_buy_legs(db, cache)
             if count:
                 logger.info("rebalancing_plan_buy_execution_done", count=count)
+            # 운영에서 승인만 기록된 키움 leg(plans/174 A) — 키움을 부를 수 있는 서버가 실행한다
+            approved = await execute_approved_legs(db, cache)
+            if approved:
+                logger.info("rebalancing_plan_approved_execution_done", count=approved)

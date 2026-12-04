@@ -477,6 +477,24 @@ async def _notify_buy_leg_expired(
     )
 
 
+async def _notify_approved_leg_expired(plan: RebalancingPlan, side: str, db: AsyncSession) -> None:
+    """운영에서 승인한 키움 leg를 로컬 PC 서버가 장중에 실행하지 못해 만료됐음을 푸시로 알린다."""
+    recipient = await _plan_recipient(plan, db)
+    if recipient is None:
+        return
+    portfolio_name, _email, fcm_token = recipient
+    label = "매도" if side == "SELL" else "매수"
+    await send_push_safely(
+        plan.user_id,
+        title=f"리밸런싱 자동화 {label} 미실행 — {portfolio_name}",
+        body=f"승인한 {label}를 로컬 PC 서버가 장중에 실행하지 못해 만료됐습니다. PC가 켜져 있었는지 확인해 주세요.",
+        fcm_token=fcm_token,
+        data={"type": "REBALANCING_PLAN_EXPIRED", "portfolio_id": str(plan.portfolio_id or "")},
+        failure_event="rebalancing_plan_approved_expired_push_failed",
+        plan_id=str(plan.id),
+    )
+
+
 def _kst_date_label(at) -> str:
     from app.utils.kst import KST
 

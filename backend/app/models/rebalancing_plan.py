@@ -66,7 +66,8 @@ class RebalancingPlanLeg(Base):
     # KR | US — leg에 속한 주문의 시장(leg는 항상 단일 시장으로 균질). 매수 실행/매도 만료 job이
     # item을 로드하지 않고도 어느 시장 개장 시각을 기준으로 게이팅할지 판단하는 데 쓰인다.
     market: Mapped[str] = mapped_column(String(10), nullable=False, server_default="KR")
-    # PENDING | WAITING_FX | EXECUTED | CANCELED | REJECTED | EXPIRED | FAILED
+    # PENDING | WAITING_FX | APPROVED | EXECUTED | CANCELED | REJECTED | EXPIRED | FAILED
+    # APPROVED(plans/174): 키움 API를 부르지 않는 서버(운영)에서 승인만 기록 — 로컬 서버가 장중에 실행한다.
     # WAITING_FX(plans/120): 정액 적립 해외 매수 leg가 달러 예수금 부족으로 환전을 기다리는 중 —
     # 사용자 '다시 매수' 또는 자동 재확인 잡이 달러가 충분해지면 PENDING으로 되돌린다.
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING")

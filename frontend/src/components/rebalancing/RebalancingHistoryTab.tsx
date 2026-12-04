@@ -165,7 +165,7 @@ export default function RebalancingHistoryTab() {
     // 매수 대기로 되돌리므로 느리게 따라간다(plans/122 C4)
     refetchInterval: (query) => {
       const legs = query.state.data as RebalancingPlanLegSummary[] | undefined;
-      if (legs?.some((leg) => leg.status === "PENDING")) return 30_000;
+      if (legs?.some((leg) => leg.status === "PENDING" || leg.status === "APPROVED")) return 30_000;
       return legs?.some((leg) => leg.status === "WAITING_FX") ? 120_000 : false;
     },
   });
@@ -189,7 +189,9 @@ export default function RebalancingHistoryTab() {
   const approveMut = useMutation({
     mutationFn: (leg: RebalancingPlanLegSummary) => approvePlanLeg(leg.plan_id, leg.leg_id),
     onSuccess: (res) => {
-      toast(res.message, res.status === "EXECUTED" ? "success" : "error");
+      // SCHEDULED = 운영에서 승인만 기록(키움은 로컬 PC 서버가 실행, plans/174 A) — 실패가 아니다
+      const ok = res.status === "EXECUTED" || res.status === "SCHEDULED";
+      toast(res.message, ok ? "success" : "error");
       void invalidateRebalancingPlanData(qc, { executed: res.status === "EXECUTED" });
     },
     onError: onLegActionError,
@@ -206,7 +208,7 @@ export default function RebalancingHistoryTab() {
   });
 
   const isOpenLeg = (leg: RebalancingPlanLegSummary) =>
-    leg.status === "PENDING" || leg.status === "WAITING_FX";
+    leg.status === "PENDING" || leg.status === "WAITING_FX" || leg.status === "APPROVED";
   const pendingLegs = planLegs.filter(isOpenLeg);
   const closedLegs = planLegs.filter((leg) => !isOpenLeg(leg));
   const visibleLegs = showAllLegs

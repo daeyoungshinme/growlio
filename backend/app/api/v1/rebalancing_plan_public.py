@@ -20,7 +20,7 @@ from app.schemas.rebalancing import (
     PlanTokenPreview,
     SellDecisionRequest,
 )
-from app.services.rebalancing.plan_execution import leg_executed_message
+from app.services.rebalancing.plan_execution import APPROVED_STATUS, LOCAL_EXECUTION_MESSAGE, leg_executed_message
 from app.services.rebalancing.plan_service import (
     approve_sell_leg,
     build_leg_summary,
@@ -44,6 +44,9 @@ async def _build_preview(leg, db: AsyncSession) -> PlanTokenPreview:
     summary = build_leg_summary(leg, plan, portfolio_name, account_name)
     if summary.actionable:
         reason = None
+    elif leg.status == APPROVED_STATUS:
+        # 운영에서 승인만 기록된 키움 leg — 로컬 PC 서버가 장중에 실행한다(plans/174 A)
+        reason = "APPROVED"
     elif leg.status == "WAITING_FX" and leg.side == "BUY":
         # 달러가 부족해 환전을 기다리는 매수 — 끝난 계획이 아니라 취소할 수 있다(cancel_buy_leg가 받는다, plans/126 A5)
         reason = "WAITING_FX"
@@ -110,6 +113,8 @@ async def decide_sell_by_token(
 
     cache = await get_cache_store()
     execution_id = await approve_sell_leg(leg, db, cache, decided_by="USER_EMAIL")
+    if leg.status == APPROVED_STATUS:
+        return PlanActionResponse(status="SCHEDULED", message=LOCAL_EXECUTION_MESSAGE)
     # 실행 기록 저장만 실패한 경우 execution_id는 없지만 주문은 나갔다 — leg 상태로 판정(plans/62 A7)
     if execution_id is None and leg.status != "EXECUTED":
         return PlanActionResponse(status="FAILED", message="주문 실행에 실패했습니다")

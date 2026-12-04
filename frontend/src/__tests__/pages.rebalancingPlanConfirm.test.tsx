@@ -118,6 +118,17 @@ describe("RebalancingPlanConfirmPage", () => {
     expect(await screen.findByText("만료된 계획입니다.")).toBeInTheDocument();
   });
 
+  it("로컬 실행 대기로 승인된 키움 계획은 승인됨 안내를 보여준다 (plans/174 A)", async () => {
+    vi.mocked(fetchPlanPreview).mockResolvedValue({
+      ...makePreview({ side: "SELL", status: "APPROVED", actionable: false }),
+      actionable: false,
+      reason: "APPROVED",
+    });
+    renderPage();
+    expect(await screen.findByText(/로컬 PC 서버가 장중에 실행/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "승인 (매도 실행)" })).not.toBeInTheDocument();
+  });
+
   it("매도 승인 → 결정 API 호출 + 대기 플랜/이력 캐시 무효화", async () => {
     vi.mocked(fetchPlanPreview).mockResolvedValue(makePreview({ side: "SELL" }));
     vi.mocked(decideSellPlanByToken).mockResolvedValue({ status: "OK", message: "승인되었습니다" });

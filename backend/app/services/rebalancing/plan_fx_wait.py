@@ -19,7 +19,7 @@ from app.models.rebalancing_plan import RebalancingPlan, RebalancingPlanLeg
 from app.services.rebalancing import plan_execution as _pe
 from app.services.rebalancing.usd_buying_power import UsdCheck, UsdLedger, UsdShortfall, UsdUnknown
 
-FxRetryOutcome = Literal["EXECUTED", "FAILED", "SCHEDULED", "STILL_SHORT"]
+FxRetryOutcome = Literal["EXECUTED", "FAILED", "SCHEDULED", "STILL_SHORT", "LOCAL"]
 
 
 async def retry_fx_waiting_leg(
@@ -37,8 +37,11 @@ async def retry_fx_waiting_leg(
     if plan is None:
         raise NotFoundError(detail="계획을 찾을 수 없습니다")
 
+    # 이 서버가 부르지 않는 계좌(운영의 키움)는 달러를 조회하지 않고 매수 대기로 돌린다 — 로컬 서버의 1분 잡이
+    # 달러를 확인해 실행한다(plans/174 A). 조회하면 IP 미등록 실패가 남고 USD_UNKNOWN으로 그대로 진행됐다
+    local_only = await _pe._leg_broker_api_paused(leg, plan, db)
     # 잔고 조회(토큰 발급 commit)는 잠그기 전에 — 잠근 뒤 상태를 다시 확인한다
-    shortfall = await _pe._usd_shortfall_for_leg(leg, plan, db, cache)
+    shortfall = None if local_only else await _pe._usd_shortfall_for_leg(leg, plan, db, cache)
     locked = await _pe._lock_leg(leg.id, db)
     if locked is None:
         raise NotFoundError(detail="계획을 찾을 수 없습니다")
@@ -54,6 +57,13 @@ async def retry_fx_waiting_leg(
         locked.available_usd = shortfall.available_usd
         await db.commit()
         return "STILL_SHORT", None, locked
+
+    if local_only:
+        resume_at = datetime.now(tz=UTC) if is_us_market_open() else next_us_market_open().astimezone(UTC)
+        _pe._resume_fx_waiting_leg(locked, resume_at)
+        await _pe.save_alert_history(db, plan.user_id, "REBALANCING", "적립 해외 매수 재개 — 로컬 PC 서버 실행 대기")
+        await db.commit()
+        return "LOCAL", None, locked
 
     if not is_us_market_open():
         _pe._resume_fx_waiting_leg(locked, next_us_market_open().astimezone(UTC))

@@ -24,6 +24,7 @@ from app.providers.http_client import is_outcome_unknown_message
 from app.services.alerts.alert_service import save_alert_history
 from app.services.rebalancing.order_builder import market_group
 from app.services.rebalancing.plan_notifications import (
+    _notify_approved_leg_expired,
     _notify_buy_leg_expired,
     _notify_leg_execution_failed,
     _send_leg_execution_email,
@@ -33,7 +34,11 @@ from app.utils.numbers import opt_float
 
 logger = structlog.get_logger()
 
-_OPEN_BUY_STATUSES: tuple[str, ...] = ("PENDING", "WAITING_FX")
+APPROVED_STATUS = "APPROVED"
+"""운영(키움 API를 부르지 않는 서버)에서 승인된 leg — 로컬 PC 서버의 1분 잡이 장중에 실행한다(plans/174 A)."""
+LOCAL_EXECUTION_MESSAGE = "승인했어요. 키움 주문은 로컬 PC 서버가 장중에 실행해요(PC가 꺼져 있으면 장 마감에 만료돼요)."
+APPROVED_EXPIRED_MESSAGE = "approved_not_executed_before_close"
+_OPEN_BUY_STATUSES: tuple[str, ...] = ("PENDING", "WAITING_FX", APPROVED_STATUS)
 FX_WAIT_WEEKDAYS = 5
 """환전 대기 leg를 자동 재확인하는 기간(평일 수) — 지나면 이번 회차 해외 매수를 만료로 마감한다."""
 FX_WAIT_EXPIRED_MESSAGE = "fx_wait_expired"
@@ -134,7 +139,15 @@ async def cancel_buy_leg(leg: RebalancingPlanLeg, db: AsyncSession, decided_by: 
 
 
 async def reject_sell_leg(leg: RebalancingPlanLeg, db: AsyncSession, decided_by: str) -> None:
-    await _decline_leg(leg, db, decided_by, "REJECTED", "리밸런싱 자동화 매도 계획 거부")
+    # 로컬 실행을 기다리는 승인 건(APPROVED)도 실행 전이면 거둘 수 있다
+    await _decline_leg(
+        leg,
+        db,
+        decided_by,
+        "REJECTED",
+        "리밸런싱 자동화 매도 계획 거부",
+        allowed_statuses=("PENDING", APPROVED_STATUS),
+    )
 
 
 async def cancel_pending_buy_legs(
@@ -322,16 +335,35 @@ async def _execute_leg(
 async def _approve_leg_now(
     leg: RebalancingPlanLeg, db: AsyncSession, cache, decided_by: str, expected_side: Literal["BUY", "SELL"]
 ) -> uuid.UUID | None:
-    """PENDING leg를 잠그고 즉시 실행한다 — BUY/SELL 공용 (앱에서 대기시간을 건너뛰고 즉시 체결할 때 사용)."""
-    from app.services.accounts.broker_api_gate import BROKER_ORDER_PAUSED_MESSAGE, broker_api_pause_active
+    """PENDING leg를 잠그고 즉시 실행한다 — BUY/SELL 공용 (앱에서 대기시간을 건너뛰고 즉시 체결할 때 사용).
 
-    # 선점 전에 막는다 — 선점하면 leg가 소비돼 로컬 PC에서 다시 승인할 수 없다
+    이 서버가 부르지 않는 계좌(운영의 키움) leg는 실행하지 않고 승인만 기록한다(`APPROVED`, 반환 None) — 메일 링크는
+    운영으로 오고 휴대폰에선 로컬 앱에 닿지 않아, 막기만 하면 키움 매도 승인 건이 늘 만료됐다.
+    호출부는 `leg.status`로 가른다.
+    """
+    from app.services.accounts.broker_api_gate import broker_api_pause_active
+
     if broker_api_pause_active() and await _leg_broker_api_paused(leg, await db.get(RebalancingPlan, leg.plan_id), db):
-        raise ConflictError(detail=BROKER_ORDER_PAUSED_MESSAGE)
+        await _record_local_approval(leg, db, decided_by, expected_side)
+        return None
     locked = await _lock_and_claim(leg.id, db)
+    plan = await _checked_plan_for_approval(locked, db, expected_side)
+    execution_id = await _execute_leg(locked, plan, db, cache, decided_by)
+    if execution_id:
+        await _send_leg_execution_email(plan, execution_id, db)
+    return execution_id
+
+
+def _side_label(side: str) -> str:
+    return "매도" if side == "SELL" else "매수"
+
+
+async def _checked_plan_for_approval(
+    locked: RebalancingPlanLeg, db: AsyncSession, expected_side: Literal["BUY", "SELL"]
+) -> RebalancingPlan:
+    """잠근 leg의 방향·플랜·매도 기한을 확인한다. 기한이 지난 매도는 만료로 마감하고 409."""
     if locked.side != expected_side:
-        label = "매도" if expected_side == "SELL" else "매수"
-        raise BadRequestError(detail=f"{label} 계획이 아닙니다")
+        raise BadRequestError(detail=f"{_side_label(expected_side)} 계획이 아닙니다")
     plan = await db.get(RebalancingPlan, locked.plan_id)
     if plan is None:
         raise NotFoundError(detail="계획을 찾을 수 없습니다")
@@ -343,11 +375,24 @@ async def _approve_leg_now(
         await save_alert_history(db, plan.user_id, "REBALANCING", "리밸런싱 자동화 매도 승인 만료 (장마감 미응답)")
         await db.commit()
         raise ConflictError(detail="승인 기한(장마감)이 지나 만료된 계획입니다")
+    return plan
 
-    execution_id = await _execute_leg(locked, plan, db, cache, decided_by)
-    if execution_id:
-        await _send_leg_execution_email(plan, execution_id, db)
-    return execution_id
+
+async def _record_local_approval(
+    leg: RebalancingPlanLeg, db: AsyncSession, decided_by: str, expected_side: Literal["BUY", "SELL"]
+) -> None:
+    """승인만 기록한다 — 토큰은 소비하지 않는다(실행은 로컬 서버가 `execute_approved_legs`에서 선점)."""
+    locked = await _lock_leg(leg.id, db)
+    if locked is None:
+        raise NotFoundError(detail="계획을 찾을 수 없습니다")
+    if locked.status != "PENDING" or locked.token_consumed_at is not None:
+        raise ConflictError(detail="이미 처리되었거나 만료된 계획입니다")
+    plan = await _checked_plan_for_approval(locked, db, expected_side)
+    _decide_leg(locked, APPROVED_STATUS, decided_by)
+    await save_alert_history(
+        db, plan.user_id, "REBALANCING", f"리밸런싱 자동화 {_side_label(locked.side)} 승인 — 로컬 PC 서버 실행 대기"
+    )
+    await db.commit()
 
 
 async def approve_sell_leg(leg: RebalancingPlanLeg, db: AsyncSession, cache, decided_by: str) -> uuid.UUID | None:
@@ -491,6 +536,68 @@ async def _run_due_buy_leg(
     if usd_ledger is not None and usd_checked and locked.status != "FAILED":
         # 주문이 하나라도 나갔으면 그 달러는 썼다 — 전부 실패(FAILED)면 다음 leg가 같은 달러를 쓸 수 있다
         usd_ledger.confirm(plan.account_id)
+    if execution_id:
+        await _send_leg_execution_email(plan, execution_id, db)
+    return True
+
+
+async def execute_approved_legs(db: AsyncSession, cache) -> int:
+    """승인만 기록된(`APPROVED`) leg를 실행한다 — 운영이 받은 승인을 키움을 부를 수 있는 로컬 서버가 실행(plans/174 A).
+
+    장이 닫혀 있으면 매도는 기한(당일 장마감) 전까지 기다리고, 기한이 지났거나 매수면 만료로 마감하고 알린다.
+    만료는 이 서버가 실행하지 못하는 leg도 처리한다(로컬 PC가 꺼진 날 승인 건이 남지 않게). 처리한 leg 수를 반환한다.
+    """
+    result = await db.execute(
+        select(RebalancingPlanLeg.id).where(
+            RebalancingPlanLeg.status == APPROVED_STATUS,
+            RebalancingPlanLeg.token_consumed_at.is_(None),
+        )
+    )
+    processed = 0
+    for leg_id in [row[0] for row in result.all()]:
+        try:
+            if await _run_approved_leg(leg_id, db, cache):
+                processed += 1
+        except Exception as e:
+            report_handled_failure("rebalancing_plan_approved_leg_failed", e, leg_id=str(leg_id))
+            await db.rollback()
+    return processed
+
+
+async def _run_approved_leg(leg_id: uuid.UUID, db: AsyncSession, cache) -> bool:
+    from app.utils.market_hours import is_korean_market_open, is_us_market_open
+
+    locked = await _lock_leg(leg_id, db)
+    if locked is None or locked.status != APPROVED_STATUS or locked.token_consumed_at is not None:
+        await db.rollback()  # FOR UPDATE 락을 다음 leg까지 붙잡지 않게
+        return False
+    plan = await db.get(RebalancingPlan, locked.plan_id)
+    if plan is None:
+        await db.rollback()
+        return False
+
+    market_open = is_korean_market_open() if locked.market == "KR" else is_us_market_open()
+    if not market_open:
+        if locked.side == "SELL" and not is_leg_past_deadline(locked):
+            await db.rollback()  # 개장 전 승인 — 장이 열리면 실행한다
+            return False
+        side = locked.side
+        _decide_leg(locked, "EXPIRED", "SYSTEM_EXPIRY")
+        locked.error_message = APPROVED_EXPIRED_MESSAGE
+        await save_alert_history(
+            db, plan.user_id, "REBALANCING", f"리밸런싱 자동화 {_side_label(side)} 승인 건 만료 (로컬 실행 안 됨)"
+        )
+        await db.commit()
+        await _notify_approved_leg_expired(plan, side, db)
+        return True
+    if await _leg_broker_api_paused(locked, plan, db):
+        await db.rollback()  # 이 서버(운영)는 키움을 부르지 않는다 — 로컬 서버가 잡는다
+        return False
+
+    decided_by = locked.decided_by or "USER_APP"
+    locked.token_consumed_at = datetime.now(tz=UTC)
+    await db.commit()
+    execution_id = await _execute_leg(locked, plan, db, cache, decided_by)
     if execution_id:
         await _send_leg_execution_email(plan, execution_id, db)
     return True

@@ -24,6 +24,7 @@ const REASON_LABEL: Record<string, string> = {
   ALREADY_DECIDED: "이미 처리된 계획입니다.",
   EXPIRED: "만료된 계획입니다.",
   IN_PROGRESS: "이미 실행 중입니다. 결과는 알림으로 알려드립니다.",
+  APPROVED: "승인했어요. 키움 주문은 로컬 PC 서버가 장중에 실행해요. 결과는 알림으로 알려드립니다.",
 };
 
 function ItemsTable({ items }: { items: RebalancingPlanItemOut[] }) {

@@ -48,12 +48,16 @@ class TestRunRebalancingPlanBuyExecution:
             patch(
                 "app.jobs.rebalancing_plan_buy_execution.execute_due_buy_legs", new=AsyncMock(return_value=2)
             ) as mock_exec,
+            patch(
+                "app.jobs.rebalancing_plan_buy_execution.execute_approved_legs", new=AsyncMock(return_value=1)
+            ) as mock_approved,
         ):
             from app.jobs.rebalancing_plan_buy_execution import run_rebalancing_plan_buy_execution
 
             await run_rebalancing_plan_buy_execution()
 
         mock_exec.assert_called_once()
+        mock_approved.assert_called_once()  # 운영에서 승인만 기록된 키움 leg(plans/174 A)
 
 
 class TestRunRebalancingPlanSellExpiry:
