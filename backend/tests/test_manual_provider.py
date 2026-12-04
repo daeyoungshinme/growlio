@@ -164,6 +164,8 @@ class TestManualProviderSync:
 
         assert pos.current_price == pytest.approx(75000.0)
         assert result.total_value_krw == pytest.approx(750000.0)
+        # 시세 재평가는 사용자가 금액을 고친 시각이 아니다 — 낙폭 추매 여윳돈 기준 시각(plans/177 A1)
+        assert account.manual_updated_at is None
 
     @pytest.mark.asyncio
     async def test_sync_overseas_position_applies_usd_rate(self, override_settings, make_account):

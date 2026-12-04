@@ -135,10 +135,27 @@ def _account(account_id, asset_type, **kw):
         deposit_krw=None,
         deposit_usd=None,
         last_synced_at=T0,
+        deposit_usd_synced_at=T0,
         manual_updated_at=None,
+        created_at=T0 - timedelta(days=30),
     )
     base.update(kw)
     return SimpleNamespace(**base)
+
+
+async def _load(mock_db, accounts, *, snapshots=()):
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = accounts
+    mock_db.execute = AsyncMock(return_value=result)
+    with (
+        patch(
+            "app.services.accounts._snapshot_queries.latest_snapshot_rows",
+            AsyncMock(return_value=list(snapshots)),
+        ),
+        patch("app.services.fx_plan_service.reserved_usd_by_account", AsyncMock(return_value={})),
+        patch.object(reserve_mod, "_usd_rate", AsyncMock(return_value=(1400.0, True))),
+    ):
+        return await reserve_mod.load_reserve_accounts(mock_db, None, USER, [a.id for a in accounts])
 
 
 async def test_load_reserve_accounts_sums_stock_usd_and_bank_snapshot(mock_db):
@@ -174,6 +191,43 @@ async def test_load_reserve_accounts_skips_rate_without_usd(mock_db):
         loaded = await reserve_mod.load_reserve_accounts(mock_db, None, USER, [A1])
     rate.assert_not_awaited()
     assert loaded.gross_krw == 500_000
+
+
+async def test_manual_account_never_edited_uses_created_at_not_daily_snapshot(mock_db):
+    """plans/177 A1 — 수정한 적 없는 수기 계좌의 기준 시각은 매일 새로 생기는 스냅샷 시각이 아니다."""
+    bank = _account(A2, "BANK_ACCOUNT", data_source="MANUAL")
+    snap = SimpleNamespace(amount_krw=4_000_000, created_at=T0 + timedelta(days=1))
+    loaded = await _load(mock_db, [bank], snapshots=[(snap, bank)])
+    assert loaded.accounts[0].as_of == T0 - timedelta(days=30)
+    assert loaded.accounts[0].is_manual is True
+    # 계좌를 만든 뒤 기록한 추매는 스냅샷이 다시 써져도 반영 전으로 남는다
+    assert reserve_mod.pending_spent([[_done(1e6, T0, A2)]], loaded.as_of_by_account) == 1e6
+
+
+async def test_broker_usd_account_as_of_waits_for_usd_confirmation(mock_db):
+    """plans/177 A2 — 해외 조회 실패로 달러가 옛 값이면 달러로 산 추매는 아직 반영 전."""
+    stale_usd = _account(
+        A1,
+        "STOCK_KIS",
+        deposit_krw=100_000,
+        deposit_usd=1000,
+        last_synced_at=T0 + timedelta(hours=2),
+        deposit_usd_synced_at=T0 - timedelta(days=1),
+    )
+    loaded = await _load(mock_db, [stale_usd])
+    assert loaded.accounts[0].as_of == T0 - timedelta(days=1)
+    assert loaded.accounts[0].is_manual is False
+    assert reserve_mod.pending_spent([[_done(7e5, T0, A1)]], loaded.as_of_by_account) == 7e5
+
+
+async def test_broker_usd_never_confirmed_counts_as_unconfirmed(mock_db):
+    acct = _account(A1, "STOCK_KIS", deposit_usd=500, deposit_usd_synced_at=None)
+    assert (await _load(mock_db, [acct])).accounts[0].as_of is None
+
+
+async def test_broker_without_usd_uses_last_synced_at(mock_db):
+    acct = _account(A1, "STOCK_KIS", deposit_krw=100_000, deposit_usd_synced_at=None)
+    assert (await _load(mock_db, [acct])).accounts[0].as_of == T0
 
 
 async def test_load_reserve_accounts_empty_ids_no_query(mock_db):
@@ -405,3 +459,4 @@ def test_get_status_serializes_account_reserve(client):
     assert data["usd_rate_is_live"] is False
     assert [a["cash_krw"] for a in data["reserve_accounts"]] == [6e6, 5e6]
     assert data["reserve_accounts"][1]["as_of"] is None
+    assert data["reserve_accounts"][1]["is_manual"] is False

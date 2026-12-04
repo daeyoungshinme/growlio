@@ -44,6 +44,7 @@ class ReserveAccount:
     deposit_usd: float  # 여행 달러를 뺀 달러 예수금(은행 계좌는 0)
     cash_krw: float  # 원화 + 달러 환산
     as_of: datetime | None  # 잔액 기준 시각 — 브로커는 마지막 동기화, 수기는 마지막 수정
+    is_manual: bool = False  # 수기 계좌 — 동기화가 없어 사용자가 잔액을 고쳐야 추매가 반영된다
 
 
 @dataclass
@@ -131,11 +132,21 @@ def pending_spent(
     return round(total, 2)
 
 
-def _as_of(account: AssetAccount, snapshot_created_at: datetime | None) -> datetime | None:
+def _as_of(account: AssetAccount, *, counts_usd: bool) -> datetime | None:
+    """잔액 기준 시각 — 이 뒤에 기록한 추매는 아직 잔액에서 안 빠진 돈으로 본다.
+
+    - 브로커: `last_synced_at`. 달러를 여윳돈에 넣은 계좌는 `deposit_usd_synced_at`과 이른 쪽 — 해외 조회가 실패하면
+      달러는 옛 값을 유지하는데 `last_synced_at`만 새로 찍혀, 달러로 산 추매가 반영된 것으로 보였다(plans/177 A2)
+    - 수기: 사용자가 금액을 고친 `manual_updated_at`, 없으면 계좌 생성 시각. 매일 새로 생기는 스냅샷 시각을 쓰면
+      아직 안 고친 잔액을 반영된 것으로 본다(plans/177 A1)
+    """
     if account.data_source != DataSource.MANUAL:
-        return account.last_synced_at
-    # 수기 계좌는 사용자가 금액을 고친 시각 — 매일 다시 쓰는 스냅샷 시각을 쓰면 아직 안 고친 잔액을 반영된 것으로 본다
-    return account.manual_updated_at or snapshot_created_at
+        synced = account.last_synced_at
+        if not counts_usd or synced is None:
+            return synced
+        usd_synced = account.deposit_usd_synced_at
+        return None if usd_synced is None else min(synced, usd_synced)
+    return account.manual_updated_at or account.created_at
 
 
 async def _usd_rate(cache: Any) -> tuple[float, bool]:
@@ -195,11 +206,10 @@ async def load_reserve_accounts(
             snap = snapshots.get(account.id)
             krw = float(snap.amount_krw) if snap is not None else 0.0
             usd = 0.0
-            as_of = _as_of(account, snap.created_at if snap is not None else None)
         else:
             krw = float(account.deposit_krw or 0)
             usd = round(max(0.0, float(account.deposit_usd or 0) - reserved_usd.get(account.id, 0.0)), 2)
-            as_of = _as_of(account, None)
+        as_of = _as_of(account, counts_usd=usd > 0)
         out.append(
             ReserveAccount(
                 account_id=account.id,
@@ -209,6 +219,7 @@ async def load_reserve_accounts(
                 deposit_usd=usd,
                 cash_krw=round(krw + usd * rate, 2),
                 as_of=as_of,
+                is_manual=account.data_source == DataSource.MANUAL,
             )
         )
     return ReserveAccounts(out, rate if has_usd else None, rate_live)

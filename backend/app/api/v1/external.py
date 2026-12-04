@@ -28,7 +28,6 @@ GET /goal은 사용자가 growlio 설정에서 입력한 투자목표(목표금�
 부부 각자의 growlio 목표를 합산하는 데 쓴다(nestlio는 배우자 JWT가 없어 각자 접속할 때 값을 저장해 둔다).
 """
 
-from datetime import UTC, datetime
 from uuid import UUID
 
 import structlog
@@ -312,7 +311,8 @@ async def create_external_transaction(
         # 부동산은 사용자가 입력한 시세가 기준이라 내역만 기록한다.
         delta = req.amount if req.transaction_type == TransactionType.DEPOSIT else -req.amount
         latest_snap, pos_list = await get_latest_snapshot_with_positions(db, account.id)
-        account.manual_updated_at = datetime.now(UTC)
+        # manual_updated_at은 찍지 않는다 — 차액만 옮긴 잔액은 사용자가 확인한 값이 아니다(낙폭 추매 여윳돈이 아직 안 뺀
+        # 추매를 반영된 것으로 보게 된다, plans/177 A1)
         # 잔액 출처는 ManualProvider와 같은 순서로 판정한다 — 보유종목·예수금이 있으면 예수금, 아니면 manual_amount.
         # manual_amount 계좌의 예수금을 건드리면 오늘 스냅샷이 입금액만 남고 이후 동기화도 예수금을 잔액으로
         # 써서 기존 잔액이 사라졌다(plans/116 B2).

@@ -64,10 +64,12 @@ function dateLabel(ymd: string): string {
 
 const fmtDrawdown = (pct: number | null) => (pct == null ? "확인 불가" : `${pct.toFixed(1)}%`);
 
-/** 계좌 잔액이 이보다 오래되면 동기화 안내 — 여윳돈이 실제 현금과 어긋났을 수 있다 */
+/** 연동 계좌 잔액이 이보다 오래되면 동기화 안내 — 여윳돈이 실제 현금과 어긋났을 수 있다 */
 const STALE_RESERVE_MS = 3 * 86_400_000;
 
+/** 연동 계좌만 — 수기 계좌는 동기화가 없고 기준 시각이 마지막 수정이라 늘 오래돼 보인다(plans/177 A3) */
 function isStaleReserveAccount(account: DipBuyReserveAccount): boolean {
+  if (account.is_manual) return false;
   return account.as_of == null || Date.now() - new Date(account.as_of).getTime() > STALE_RESERVE_MS;
 }
 
@@ -153,6 +155,9 @@ export default function DipBuyCard() {
   const reserveAccounts = fromAccounts ? (settings?.reserve_accounts ?? []) : [];
   const staleAccounts = reserveAccounts.filter(isStaleReserveAccount);
   const missingAccounts = fromAccounts ? (settings?.missing_account_count ?? 0) : 0;
+  // 수기 계좌는 사용자가 잔액을 고쳐야 추매가 빠진다 — 반영 전 추매가 남아 있으면 그 방법을 알린다
+  const manualPending =
+    reserveAccounts.some((a) => a.is_manual) && (settings?.pending_spent_krw ?? 0) > 0;
 
   return (
     <div className="space-y-4">
@@ -192,6 +197,15 @@ export default function DipBuyCard() {
               {data && notifyLabel(data)}
               {rules.length > 0 && ` · 배분 ${allocationTotal}%`}
             </p>
+            {fromAccounts && manualPending && (
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400 break-keep">
+                추매한 금액을{" "}
+                <Link to={assetManagementUrl()} className="underline">
+                  계좌관리
+                </Link>
+                에서 수기 계좌 잔액에 반영하면 여윳돈이 맞춰져요.
+              </p>
+            )}
             {fromAccounts && (staleAccounts.length > 0 || missingAccounts > 0) && (
               <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 break-keep">
                 {missingAccounts > 0

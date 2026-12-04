@@ -390,6 +390,8 @@ class TestUpdateAccountManualStockSnapshotConsistency:
         assert upsert_calls[0]["amount_krw"] == 150_000.0 + 1_000_000.0 + 0.0
         mock_sync_pos.assert_called_once()
         assert mock_sync_pos.call_args.kwargs["positions"] == [position]
+        # 사용자가 금액을 고친 수정만 기준 시각을 찍는다 — 낙폭 추매 여윳돈 기준 시각(plans/177 A1)
+        assert account.manual_updated_at is not None
 
     @pytest.mark.parametrize(("new_usd", "stamped"), [(250.0, True), (0.0, False)])
     def test_edited_deposit_usd_stamps_synced_at(self, override_settings, new_usd, stamped):

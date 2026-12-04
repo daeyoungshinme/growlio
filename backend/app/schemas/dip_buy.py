@@ -101,6 +101,7 @@ class DipBuyReserveAccountOut(BaseModel):
     deposit_usd: float  # 여행 등 추가 환전 항목에 둔 달러를 뺀 값
     cash_krw: float  # 원화 + 달러 환산
     as_of: datetime | None  # 잔액 기준 시각(브로커는 마지막 동기화, 수기는 마지막 수정)
+    is_manual: bool = False  # 수기 계좌 — 동기화 대신 사용자가 잔액을 고쳐야 추매가 반영된다
 
 
 class DipBuySettingsOut(BaseModel):

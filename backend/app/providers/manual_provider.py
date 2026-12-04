@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -51,9 +50,9 @@ class ManualProvider(BrokerProvider):
                 # 환율이 없으면 해외 종목은 기존 현재가를 유지한다(reprice_positions_krw)
                 usd_rate = await fetch_usd_krw(cache, force_refresh=True, allow_fallback=False) or None
 
+            # 시세 재평가는 manual_updated_at을 찍지 않는다 — 정기 동기화마다 찍히면 낙폭 추매 여윳돈이 예수금에 아직
+            # 안 뺀 추매를 반영된 것으로 본다(사용자가 금액을 고친 시각만, plans/177 A1)
             reprice_positions_krw(db_positions, price_map, usd_rate)
-
-            account.manual_updated_at = datetime.now(UTC)
 
         positions = [_db_to_provider_position(p) for p in db_positions]
         invested = sum(p.avg_price * p.qty for p in positions)
