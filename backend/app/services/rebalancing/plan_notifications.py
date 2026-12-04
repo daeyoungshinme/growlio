@@ -450,8 +450,13 @@ async def _notify_leg_execution_failed(
     )
 
 
-async def _notify_buy_leg_expired(plan: RebalancingPlan, market: str | None, db: AsyncSession) -> None:
-    """실행 시점에 장이 닫혀 매수 leg가 만료됐음을 푸시로 알린다."""
+async def _notify_buy_leg_expired(
+    plan: RebalancingPlan, market: str | None, db: AsyncSession, local_only: bool = False
+) -> None:
+    """실행 시점에 장이 닫혀 매수 leg가 만료됐음을 푸시로 알린다.
+
+    `local_only`: 이 서버가 부르지 않는 계좌(운영의 키움) leg — 로컬 PC 서버가 장중에 실행하지 못한 것이다.
+    """
     recipient = await _plan_recipient(plan, db)
     if recipient is None:
         return
@@ -460,7 +465,11 @@ async def _notify_buy_leg_expired(plan: RebalancingPlan, market: str | None, db:
     await send_push_safely(
         plan.user_id,
         title=f"리밸런싱 자동화 매수 미실행 — {portfolio_name}",
-        body=f"실행 시점에 {market_label} 장이 닫혀 있어 이번 매수는 진행되지 않았습니다.",
+        body=(
+            "키움 주문은 로컬 PC 서버가 실행해요. 장이 닫힐 때까지 실행되지 않아 이번 매수는 진행되지 않았습니다."
+            if local_only
+            else f"실행 시점에 {market_label} 장이 닫혀 있어 이번 매수는 진행되지 않았습니다."
+        ),
         fcm_token=fcm_token,
         data={"type": "REBALANCING_PLAN_EXPIRED", "portfolio_id": str(plan.portfolio_id or "")},
         failure_event="rebalancing_plan_buy_expired_push_failed",

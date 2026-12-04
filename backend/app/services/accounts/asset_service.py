@@ -31,6 +31,7 @@ from app.providers.manual_provider import ManualProvider
 from app.providers.meritz_provider import MeritzProvider
 from app.providers.toss_provider import TossProvider
 from app.services.accounts._account_queries import active_accounts_stmt
+from app.services.accounts.broker_api_gate import is_broker_api_paused
 from app.services.accounts.snapshot_service import sync_snapshot_positions, upsert_snapshot
 from app.services.market_data.yahoo_price import fetch_yahoo_batch
 from app.utils.cache_invalidation import invalidate_asset_account_caches
@@ -73,11 +74,6 @@ class SyncAccountResult:
 def _holding_quantities(rows: Iterable[Any]) -> list[tuple[str, str, float]]:
     """(종목, 시장, 수량) 정렬 목록 — DB Numeric(18, 4)와 브로커 float를 같은 자릿수로 맞춰 비교한다."""
     return sorted((row.ticker, row.market, round(float(row.qty), 4)) for row in rows)
-
-
-def is_sync_paused(account: AssetAccount) -> bool:
-    """이 서버가 동기화하지 않는 계좌인지 — DB가 아니라 서버 설정이라 같은 계좌도 서버마다 다르다."""
-    return account.data_source == "KIWOOM_API" and not settings.kiwoom_sync_enabled
 
 
 def get_provider(account: AssetAccount) -> BrokerProvider:
@@ -290,7 +286,7 @@ async def sync_account_now(account: AssetAccount, cache: CacheStoreType) -> dict
     동기화해도 표식 때문에 조회를 건너뛰어 0달러가 "방금 동기화"로 저장됐다(plans/128 A1). 정기 잡·전체 갱신은
     표식을 그대로 써 국내 전용 계좌의 해외 조회를 아낀다.
     """
-    if is_sync_paused(account):
+    if is_broker_api_paused(account):
         # 실패가 아니므로 last_sync_error를 남기지 않는다
         raise ConflictError(detail="이 서버에서는 키움 계좌를 동기화하지 않습니다. 로컬 PC에서 동기화해 주세요.")
     if cache is not None:

@@ -11,7 +11,7 @@ from app.api.v1 import positions as _positions_module
 from app.api.v1._account_deps import get_owned_account as _get_owned_account
 from app.constants import MOCK_CAPABLE_ASSET_TYPES, uses_mock_trading
 from app.core.cache_store import get_cache_store
-from app.exceptions import BadRequestError
+from app.exceptions import BadRequestError, ConflictError
 from app.kis.auth import promote_user_token_to_account
 from app.kiwoom.client import KiwoomTokenIssueError
 from app.limiter import account_rate_limit_key, limiter
@@ -53,9 +53,6 @@ from app.services.accounts.asset_credential_service import (
     verify_toss_credentials as _verify_toss_credentials_service,
 )
 from app.services.accounts.asset_service import (
-    is_sync_paused,
-)
-from app.services.accounts.asset_service import (
     list_accounts as _list_accounts,
 )
 from app.services.accounts.asset_service import (
@@ -63,6 +60,11 @@ from app.services.accounts.asset_service import (
 )
 from app.services.accounts.asset_service import (
     sync_account_now as _sync_account_now,
+)
+from app.services.accounts.broker_api_gate import (
+    BROKER_VERIFY_PAUSED_MESSAGE,
+    is_broker_api_paused,
+    is_data_source_paused,
 )
 from app.services.accounts.credential_service import encrypt, encrypt_if_present
 from app.services.accounts.snapshot_service import (
@@ -89,7 +91,7 @@ def _account_response(account: AssetAccount) -> AssetAccountResponse:
     for spec in BROKER_CREDENTIAL_SPECS.values():
         setattr(data, spec.has_own_attr, bool(getattr(account, spec.key_attr)))
     data.is_mock_mode = uses_mock_trading(account)
-    data.sync_paused = is_sync_paused(account)
+    data.sync_paused = is_broker_api_paused(account)
     return data
 
 
@@ -165,6 +167,9 @@ async def verify_kiwoom_credentials(
     current_user: User = Depends(get_current_user),
 ):
     """키움 자격증명 유효성 확인 (계좌 생성 없이)."""
+    if is_data_source_paused("KIWOOM_API"):
+        # IP 미등록(8050)이 "자격증명이 잘못되었습니다"로 안내되지 않게 호출 전에 막는다
+        raise ConflictError(detail=BROKER_VERIFY_PAUSED_MESSAGE)
     try:
         await _verify_kiwoom_credentials_service(req.kiwoom_app_key, req.kiwoom_app_secret, req.is_mock)
     except KiwoomTokenIssueError as e:
@@ -491,7 +496,7 @@ async def sync_all_accounts(
 
     background_tasks.add_task(run_sync_all, current_user.id, list(accounts))
 
-    return {"total": sum(not is_sync_paused(a) for a in accounts), "status": "started"}
+    return {"total": sum(not is_broker_api_paused(a) for a in accounts), "status": "started"}
 
 
 @router.get("/sync-all/status")

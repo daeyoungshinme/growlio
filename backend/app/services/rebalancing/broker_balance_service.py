@@ -20,6 +20,7 @@ from app.providers.kiwoom_provider import KiwoomProvider
 from app.providers.meritz_provider import MeritzProvider
 from app.providers.toss_provider import TossProvider
 from app.schemas.rebalancing import KisBalancePosition, KisBalanceResponse
+from app.services.accounts.broker_api_gate import BROKER_QUERY_PAUSED_MESSAGE, ensure_broker_api_available
 from app.services.accounts.credential_service import decrypt_kis_credentials
 
 logger = structlog.get_logger()
@@ -40,6 +41,7 @@ async def fetch_broker_balance(
     동안 요청의 DB 커넥션 풀 슬롯을 오래 붙잡지 않기 위함. account는 여기서 변경/커밋되지
     않으므로 db.merge() 없이 그대로 전달해도 안전하다.
     """
+    ensure_broker_api_available(account, BROKER_QUERY_PAUSED_MESSAGE)
     if account.asset_type == "STOCK_KIS":
         provider: BrokerProvider = KISProvider()
     elif account.asset_type == "STOCK_KIWOOM":

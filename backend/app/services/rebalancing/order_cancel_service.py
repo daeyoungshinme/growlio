@@ -26,6 +26,7 @@ from app.kiwoom.client import KiwoomApiError
 from app.meritz import order as meritz_order
 from app.meritz.client import MeritzApiError
 from app.models.asset import AssetAccount, RebalancingExecution, RebalancingExecutionResult
+from app.services.accounts.broker_api_gate import ensure_broker_api_available
 from app.services.rebalancing.execution_service import (
     get_checked_meritz_token,
     load_executable_account,
@@ -42,6 +43,8 @@ async def _get_broker_token(
     row: RebalancingExecutionResult, account: AssetAccount, user_id: uuid.UUID, db: AsyncSession, cache
 ) -> str:
     """취소 요청에 쓸 접근 토큰. 새로 발급하면 DB 저장소에 commit하므로 주문 행을 잠그기 전에 부른다(plans/90 A2)."""
+    # 운영의 키움은 토큰 발급부터 IP 미등록으로 실패해 500이 났다 — 증권사를 부르기 전에 안내한다
+    ensure_broker_api_available(account)
     if account.asset_type == "STOCK_MERITZ":
         return await get_checked_meritz_token(account, user_id, db, cache)
     if account.asset_type == "STOCK_KIWOOM":

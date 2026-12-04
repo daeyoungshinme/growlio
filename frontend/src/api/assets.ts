@@ -46,7 +46,7 @@ export interface AssetAccount {
   isa_baseline_captured_at?: string | null;
   last_synced_at?: string | null;
   last_sync_error?: string | null;
-  /** 지금 접속한 서버가 이 계좌를 동기화하지 않음(운영의 키움 — 로컬 PC에서만 동기화) */
+  /** 지금 접속한 서버가 이 계좌의 증권사 API를 부르지 않음(운영의 키움 — 동기화·주문은 로컬 PC에서만) */
   sync_paused?: boolean;
 }
 

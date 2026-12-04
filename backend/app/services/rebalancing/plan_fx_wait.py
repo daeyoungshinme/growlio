@@ -98,6 +98,8 @@ async def recheck_fx_waiting_legs(db: AsyncSession, cache) -> int:
             plan = await db.get(RebalancingPlan, leg.plan_id)
             if not _pe._fx_wait_past_deadline(leg) and (not market_open or plan is None):
                 continue
+            if not _pe._fx_wait_past_deadline(leg) and await _pe._leg_broker_api_paused(leg, plan, db):
+                continue  # 달러 조회·재개는 로컬 PC 서버가 한다(운영이 부르면 IP 미등록 실패가 30분마다 쌓인다)
             shortfall: UsdCheck = None
             usd_checked = False
             if not _pe._fx_wait_past_deadline(leg) and plan is not None:
