@@ -29,7 +29,7 @@
 
 ## B. 운영 확인 (코드 아님)
 
-- **`db3` 마이그레이션 적용 여부** — 176은 머지됐고 Render는 CI 통과 시 자동 배포된다. 미적용이면 `dip_buy_settings` 새 컬럼이 없어 `GET /invest/dip-buy`와 추매 알림 잡이 깨진다. 확인 후 미적용이면 `cd backend && uv run python scripts/bootstrap_alembic.py && uv run alembic upgrade head`(`MIGRATION_DATABASE_URL`=운영)
+- **`db3` 마이그레이션** — 운영 공유 Supabase에 적용됨(2026-12-04 사용자 확인)
 - 175 B의 `deposit_krw_override`는 옛 Android 앱 호환으로 유지
 
 ## 변경 파일
