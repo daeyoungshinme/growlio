@@ -39,10 +39,19 @@ logger = structlog.get_logger()
 def _with_deposit_override(overview: dict, deposit_krw_override: float) -> dict:
     """예수금을 사용자가 입력한 값으로 바꾸고 총자산도 그 차이만큼 맞춘다."""
     delta = deposit_krw_override - float(overview.get("total_deposit_krw") or 0)
+    return _with_deposit_delta(overview, delta)
+
+
+def _with_deposit_delta(overview: dict, deposit_krw_delta: float) -> dict:
+    """예수금과 총자산을 같은 금액만큼 옮긴다.
+
+    실시간 잔고 재분석은 조회한 계좌의 원화 예수금 변화분만 보낸다 — 합계로 통째로 바꾸면 달러 예수금·수기 계좌
+    예수금이 빠지고 합산 제외 계좌가 섞였다(plans/175 B).
+    """
     return {
         **overview,
-        "total_deposit_krw": deposit_krw_override,
-        "total_assets_krw": float(overview.get("total_assets_krw", 0)) + delta,
+        "total_deposit_krw": float(overview.get("total_deposit_krw") or 0) + deposit_krw_delta,
+        "total_assets_krw": float(overview.get("total_assets_krw", 0)) + deposit_krw_delta,
     }
 
 
@@ -53,6 +62,7 @@ async def analyze_portfolio_rebalancing(
     portfolio: Portfolio,
     account_ids: list[uuid.UUID] | None,
     deposit_krw_override: float | None,
+    deposit_krw_delta: float | None = None,
 ) -> RebalancingAnalysis:
     """현재 자산과 목표 포트폴리오를 비교한 리밸런싱 제안. account_ids가 None이면 포트폴리오 연동 계좌 기준.
 
@@ -62,7 +72,7 @@ async def analyze_portfolio_rebalancing(
     effective_ids = account_ids if account_ids is not None else portfolio_acct_ids
 
     cache_key = rebalancing_analysis_key(
-        user_id, portfolio.id, portfolio_overview_acct_suffix(effective_ids), deposit_krw_override
+        user_id, portfolio.id, portfolio_overview_acct_suffix(effective_ids), deposit_krw_override, deposit_krw_delta
     )
     cached = await get_cached_json(cache, cache_key)
     if cached is not None:
@@ -106,7 +116,9 @@ async def analyze_portfolio_rebalancing(
     returns_map = await returns_task
 
     if deposit_krw_override is not None:
-        overview = _with_deposit_override(overview, deposit_krw_override)
+        overview = _with_deposit_override(overview, deposit_krw_override)  # 배포 전 앱(합계 전송) 호환
+    elif deposit_krw_delta is not None:
+        overview = _with_deposit_delta(overview, deposit_krw_delta)
 
     # 알림·대기 계획·진단 요약과 같은 분석 기준 — TOTAL_ASSETS면 목표 밖 예수금도 이탈 항목으로 본다(plans/63 P1-3)
     analysis = analyze_rebalancing(

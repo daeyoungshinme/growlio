@@ -27,31 +27,28 @@ const INITIAL_STATE: AnalysisState = {
 };
 
 /**
- * 증권사 계좌들의 실시간 예수금 합계 — 하나도 조회되지 않으면 undefined(서버가 동기화 시점 DB 값 사용).
- * 합계가 서버의 총 예수금을 통째로 대체하므로, 조회 못 한 계좌(실패·이 서버가 부르지 않는 운영의 키움)는
- * 동기화 시점 예수금으로 채운다 — 빼면 그 계좌 현금이 0원으로 계산돼 매수 추천이 줄었다(plans/174 B).
+ * 증권사 계좌들의 실시간 원화 예수금 변화분(실시간 − 동기화 시점) 합 — 하나도 조회되지 않으면 undefined
+ * (서버가 동기화 시점 DB 값 사용). 합계로 서버 총 예수금을 통째로 바꾸면 달러 예수금·수기 계좌 예수금이 빠지고
+ * 합산 제외 계좌가 섞여, 변화분만 보낸다(plans/175 B). 조회 못 한 계좌(실패·이 서버가 부르지 않는 운영의 키움)와
+ * 합산 제외 계좌는 동기화 값 그대로 둔다.
  * "실시간 잔고로 다시 분석"(`triggerRebalancingAnalysis(id, { live: true })`)에서만 쓴다 — 예전엔 탭 진입마다
  * 계좌 수만큼 증권사 API를 호출해 분석이 그만큼 늦게 떴다(plans/72 2-5).
  */
-async function fetchLiveDepositKrw(accounts: AssetAccount[]): Promise<number | undefined> {
-  const brokerAccounts = accounts.filter((a) => isBrokerBalanceAccount(a.asset_type));
-  if (brokerAccounts.length === 0) return undefined;
-  const results = await Promise.allSettled(
-    brokerAccounts.map((a) =>
-      a.sync_paused ? Promise.reject(new Error("sync_paused")) : fetchBrokerBalance(a.id),
-    ),
+async function fetchLiveDepositDeltaKrw(accounts: AssetAccount[]): Promise<number | undefined> {
+  const brokerAccounts = accounts.filter(
+    (a) => isBrokerBalanceAccount(a.asset_type) && !a.sync_paused && a.include_in_total !== false,
   );
-  let total = 0;
+  if (brokerAccounts.length === 0) return undefined;
+  const results = await Promise.allSettled(brokerAccounts.map((a) => fetchBrokerBalance(a.id)));
+  let delta = 0;
   let hasSuccess = false;
   results.forEach((r, i) => {
     if (r.status === "fulfilled" && !r.value.error) {
-      total += r.value.deposit_krw ?? 0;
+      delta += (r.value.deposit_krw ?? 0) - (brokerAccounts[i]?.deposit_krw ?? 0);
       hasSuccess = true;
-    } else {
-      total += brokerAccounts[i]?.deposit_krw ?? 0;
     }
   });
-  return hasSuccess ? total : undefined;
+  return hasSuccess ? delta : undefined;
 }
 
 // ─── 분석 결과 캐시 ──────────────────────────────────────────────────────────
@@ -155,13 +152,13 @@ export function useAnalysisState({
       try {
         // 기본은 마지막 동기화 시점 예수금 — 모든 자동 경로가 같은 기준이라 경로별로 예수금이 달라지지 않는다
         // (plans/63 P1-1). 주문 실행 단계는 실행 패널이 실시간 잔고를 따로 조회한다.
-        const depositKrwOverride = live
-          ? await fetchLiveDepositKrw(getDepositAccountsRef.current?.(id) ?? [])
+        const depositKrwDelta = live
+          ? await fetchLiveDepositDeltaKrw(getDepositAccountsRef.current?.(id) ?? [])
           : undefined;
         if (seq !== requestSeqRef.current) return;
-        const result = await analyzePortfolio(id, undefined, depositKrwOverride);
+        const result = await analyzePortfolio(id, undefined, depositKrwDelta);
         if (seq !== requestSeqRef.current) return;
-        const cashIsLive = depositKrwOverride !== undefined;
+        const cashIsLive = depositKrwDelta !== undefined;
         analysisCache.set(id, {
           analysis: result,
           cashIsLive,

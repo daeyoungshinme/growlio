@@ -57,12 +57,13 @@ describe("api/rebalancing", () => {
     expect(params.getAll("account_ids")).toEqual(["acc-1", "acc-2"]);
   });
 
-  it("analyzePortfolio passes depositKrwOverride as URLSearchParam", async () => {
+  it("analyzePortfolio passes depositKrwDelta as URLSearchParam (plans/175 B)", async () => {
     vi.mocked(api.get).mockResolvedValue({ data: {} });
-    await analyzePortfolio("port-1", undefined, 500000);
+    await analyzePortfolio("port-1", undefined, -50000.4);
     const [, config] = vi.mocked(api.get).mock.calls[0]!;
     const params = config!.params as URLSearchParams;
-    expect(params.get("deposit_krw_override")).toBe("500000");
+    expect(params.get("deposit_krw_delta")).toBe("-50000");
+    expect(params.has("deposit_krw_override")).toBe(false);
   });
 
   it("executeRebalancing calls POST /rebalancing/portfolios/:id/execute", async () => {
