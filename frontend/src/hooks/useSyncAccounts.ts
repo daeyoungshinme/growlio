@@ -11,6 +11,8 @@ export type SyncAccountsState = "idle" | "syncing" | "done" | "error";
 export interface SyncAccountsResult {
   total: number;
   failed: number;
+  /** 이 서버가 동기화하지 않아 뺀 계좌 수(운영의 키움) */
+  skipped: number;
 }
 
 // 백엔드 `sync_accounts` 세마포어와 같은 수 — 계좌를 한꺼번에 보내면 증권사 호출·서버 커넥션이 몰린다(plans/128 A2)
@@ -46,29 +48,29 @@ export function useSyncAccounts() {
 
   const runWithResult = useCallback(
     async (requestedIds: string[]): Promise<SyncAccountsResult> => {
-      // 이 서버가 동기화하지 않는 계좌는 빼고 알린다 — 넣으면 늘 "일부 실패"라 재분석이 막힌다
-      const pausedIds = new Set(
-        (queryClient.getQueryData(accountsQuery.queryKey) ?? [])
-          .filter((a) => a.sync_paused)
-          .map((a) => a.id),
-      );
+      // 이 서버가 동기화하지 않는 계좌는 빼고 알린다 — 넣으면 늘 "일부 실패"라 재분석이 막힌다.
+      // 캐시만 보면 계좌 목록을 아직 안 받은 화면에서 거르지 못해 409를 실패로 센다 — 없으면 받는다
+      const accounts = await queryClient.ensureQueryData(accountsQuery).catch(() => []);
+      const pausedIds = new Set(accounts.filter((a) => a.sync_paused).map((a) => a.id));
       const accountIds = requestedIds.filter((id) => !pausedIds.has(id));
-      if (accountIds.length < requestedIds.length) toast(SYNC_PAUSED_MESSAGE, "info");
+      const skipped = requestedIds.length - accountIds.length;
+      if (skipped > 0) toast(SYNC_PAUSED_MESSAGE, "info");
       const total = accountIds.length;
-      if (total === 0) return { total, failed: 0 };
+      if (total === 0) return { total, failed: 0, skipped };
       setState("syncing");
       const failed = await syncInBatches(accountIds);
       await invalidateSyncData(queryClient);
       setState(failed === 0 ? "done" : "error");
-      return { total, failed };
+      return { total, failed, skipped };
     },
     [queryClient],
   );
 
   const run = useCallback(
     async (accountIds: string[]): Promise<boolean> => {
-      const { total, failed } = await runWithResult(accountIds);
-      return total > 0 && failed === 0;
+      // 전부 걸러졌으면(키움만) 동기화할 게 없을 뿐 실패가 아니다 — 재분석은 이어서 한다
+      const { total, failed, skipped } = await runWithResult(accountIds);
+      return total + skipped > 0 && failed === 0;
     },
     [runWithResult],
   );

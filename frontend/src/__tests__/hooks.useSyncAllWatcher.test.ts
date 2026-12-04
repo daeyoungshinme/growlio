@@ -97,6 +97,22 @@ describe("useSyncAllWatcher", () => {
     });
   });
 
+  it("실패가 있어도 건너뛴 키움 수를 알린다 — plans/173 B4", async () => {
+    vi.mocked(getSyncAllStatus).mockResolvedValue({
+      status: "done",
+      total: 2,
+      done: 2,
+      failed: 1,
+      skipped: 1,
+      failed_accounts: [{ account_id: "a", account_name: "KIS", error: "시간 초과" }],
+    });
+    useSyncStore.getState().startSyncAll(2);
+    renderHook(() => useSyncAllWatcher(), { wrapper: createWrapper() });
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("키움 1개"), "error");
+    });
+  });
+
   it("일부 계좌 실패 시 실패 토스트를 표시한다", async () => {
     vi.mocked(getSyncAllStatus).mockResolvedValue({
       status: "done",

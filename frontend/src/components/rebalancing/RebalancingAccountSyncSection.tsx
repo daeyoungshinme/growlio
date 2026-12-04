@@ -13,18 +13,21 @@ interface Props {
 
 export function RebalancingAccountSyncSection({ accounts, onReanalyze }: Props) {
   const syncableAccounts = accounts.filter((a) => isSyncableAccount(a.data_source));
+  // 이 서버가 동기화하지 않는 계좌(운영의 키움)는 보이되 고를 수 없게 — 고르면 늘 "일부 실패"가 된다
+  const selectableAccounts = syncableAccounts.filter((a) => !a.sync_paused);
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
-    () => new Set(syncableAccounts.map((a) => a.id)),
+    () => new Set(selectableAccounts.map((a) => a.id)),
   );
   const { state: syncResult, run: syncAccounts } = useSyncAccounts();
 
   if (syncableAccounts.length === 0) return null;
 
-  const isAllSelected = syncableAccounts.every((a) => selectedIds.has(a.id));
+  const isAllSelected =
+    selectableAccounts.length > 0 && selectableAccounts.every((a) => selectedIds.has(a.id));
 
   function toggleAll() {
-    setSelectedIds(isAllSelected ? new Set() : new Set(syncableAccounts.map((a) => a.id)));
+    setSelectedIds(isAllSelected ? new Set() : new Set(selectableAccounts.map((a) => a.id)));
   }
 
   function toggleAccount(id: string) {
@@ -55,7 +58,7 @@ export function RebalancingAccountSyncSection({ accounts, onReanalyze }: Props) 
             type="checkbox"
             checked={isAllSelected}
             onChange={toggleAll}
-            disabled={isSyncing}
+            disabled={isSyncing || selectableAccounts.length === 0}
             className="rounded-sm text-blue-600"
           />
           전체 선택
@@ -70,18 +73,20 @@ export function RebalancingAccountSyncSection({ accounts, onReanalyze }: Props) 
               selectedIds.has(account.id)
                 ? "border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300"
                 : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400"
-            } ${isSyncing ? "opacity-50 cursor-not-allowed" : ""}`}
+            } ${isSyncing || account.sync_paused ? "opacity-50 cursor-not-allowed" : ""}`}
           >
             <input
               type="checkbox"
               checked={selectedIds.has(account.id)}
               onChange={() => toggleAccount(account.id)}
-              disabled={isSyncing}
+              disabled={isSyncing || account.sync_paused}
               className="rounded-sm text-blue-600"
             />
             <span className="font-medium truncate max-w-[120px]">{account.name}</span>
             <span className="shrink-0 bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-sm text-xs">
-              {STOCK_TYPE_LABELS[account.asset_type] ?? account.data_source}
+              {account.sync_paused
+                ? "로컬 PC에서만"
+                : (STOCK_TYPE_LABELS[account.asset_type] ?? account.data_source)}
             </span>
           </label>
         ))}

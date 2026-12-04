@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { syncAccount } from "@/api/assets";
+import { fetchAccounts, syncAccount } from "@/api/assets";
 import { invalidateSyncData } from "@/utils/queryInvalidation";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { useSyncAccounts } from "@/hooks/useSyncAccounts";
@@ -10,6 +10,7 @@ import { useSyncAccounts } from "@/hooks/useSyncAccounts";
 vi.mock("@/api/assets", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/assets")>()),
   syncAccount: vi.fn(),
+  fetchAccounts: vi.fn(async () => []),
 }));
 vi.mock("@/utils/queryInvalidation", () => ({ invalidateSyncData: vi.fn() }));
 
@@ -77,11 +78,11 @@ describe("useSyncAccounts (plans/63 P2-3)", () => {
       return {} as never;
     });
     const result = render();
-    let outcome = { total: 0, failed: 0 };
+    let outcome = { total: 0, failed: 0, skipped: 0 };
     await act(async () => {
       outcome = await result.current.runWithResult(["a", "b", "c", "d", "e", "f", "g"]);
     });
-    expect(outcome).toEqual({ total: 7, failed: 1 });
+    expect(outcome).toEqual({ total: 7, failed: 1, skipped: 0 });
     expect(syncAccount).toHaveBeenCalledTimes(7);
     expect(peak).toBe(3);
     expect(result.current.state).toBe("error");
@@ -96,6 +97,34 @@ describe("useSyncAccounts (plans/63 P2-3)", () => {
       ok = await result.current.run(["kiwoom", "kis"]);
     });
     expect(ok).toBe(true);
+    expect(vi.mocked(syncAccount).mock.calls).toEqual([["kis"]]);
+  });
+
+  it("고른 계좌가 전부 이 서버가 동기화하지 않는 계좌면 동기화 없이 성공으로 보고 재분석을 잇는다 — plans/173 B1", async () => {
+    vi.mocked(syncAccount).mockReset();
+    const result = render([{ id: "kiwoom", sync_paused: true }]);
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.run(["kiwoom"]);
+    });
+    expect(ok).toBe(true);
+    expect(syncAccount).not.toHaveBeenCalled();
+    expect(result.current.state).toBe("idle");
+  });
+
+  it("계좌 목록 캐시가 없으면 받아 와서 거른다 — plans/173 B2", async () => {
+    vi.mocked(syncAccount).mockReset();
+    vi.mocked(syncAccount).mockResolvedValue({} as never);
+    vi.mocked(fetchAccounts).mockResolvedValueOnce([
+      { id: "kiwoom", sync_paused: true },
+      { id: "kis" },
+    ] as never);
+    const result = render();
+    let outcome = { total: 0, failed: 0, skipped: 0 };
+    await act(async () => {
+      outcome = await result.current.runWithResult(["kiwoom", "kis"]);
+    });
+    expect(outcome).toEqual({ total: 1, failed: 0, skipped: 1 });
     expect(vi.mocked(syncAccount).mock.calls).toEqual([["kis"]]);
   });
 });
