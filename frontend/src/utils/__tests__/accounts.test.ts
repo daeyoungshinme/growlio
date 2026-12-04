@@ -7,6 +7,7 @@ import {
   isBrokerBalanceAccount,
   isAutoExecutableAccount,
   isOrderExecutableAccount,
+  isDipBuyReserveAccount,
 } from "@/utils/accounts";
 
 describe("isPortfolioAccount", () => {
@@ -113,5 +114,18 @@ describe("isAutoExecutableAccount", () => {
     expect(isAutoExecutableAccount("STOCK_KIWOOM")).toBe(true);
     expect(isAutoExecutableAccount("STOCK_MERITZ")).toBe(true);
     expect(isAutoExecutableAccount("STOCK_TOSS")).toBe(false);
+  });
+});
+
+describe("isDipBuyReserveAccount", () => {
+  it("증권 계좌와 은행·예금 계좌만 — 백엔드 ELIGIBLE_RESERVE_ASSET_TYPES와 같다", () => {
+    for (const t of ["STOCK_KIS", "STOCK_KIWOOM", "STOCK_TOSS", "STOCK_MERITZ", "STOCK_OTHER"]) {
+      expect(isDipBuyReserveAccount(t)).toBe(true);
+    }
+    expect(isDipBuyReserveAccount("BANK_ACCOUNT")).toBe(true);
+    expect(isDipBuyReserveAccount("DEPOSIT")).toBe(true);
+    for (const t of ["CASH_OTHER", "CASH_STOCK", "REAL_ESTATE", "OTHER"]) {
+      expect(isDipBuyReserveAccount(t)).toBe(false);
+    }
   });
 });

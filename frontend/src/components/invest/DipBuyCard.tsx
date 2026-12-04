@@ -8,7 +8,9 @@ import {
   DIP_BUY_VS_TACTICAL_NOTE,
   type DipBuyEtf,
   type DipBuyIndex,
+  type DipBuyReserveAccount,
   type DipBuyRule,
+  type DipBuySettings,
   type DipBuyStatus,
   type DipBuyTierState,
 } from "@/api/dipBuy";
@@ -19,12 +21,21 @@ import SkeletonCard from "@/components/common/SkeletonCard";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import DipBuySettingsModal from "@/components/invest/DipBuySettingsModal";
 import DipBuyRuleModal from "@/components/invest/DipBuyRuleModal";
-import { FORM_LABEL, INPUT_SM } from "@/constants/inputStyles";
+import { FORM_LABEL, INPUT_SM, SELECT_SM } from "@/constants/inputStyles";
 import { TOUCH_TARGET_MIN, TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
 import { isOverseasMarket } from "@/constants/markets";
 import { invalidateDipBuyData } from "@/utils/queryInvalidation";
 import { rebalancingUrl } from "@/utils/rebalancingUrl";
-import { fmtKrw, fmtKrwPreview, fmtKrwPrice, fmtUsdPrice, parseYmd } from "@/utils/format";
+import { assetManagementUrl } from "@/utils/tabUrl";
+import {
+  fmtKrw,
+  fmtKrwPreview,
+  fmtKrwPrice,
+  fmtUsd,
+  fmtUsdPrice,
+  parseYmd,
+  relativeTime,
+} from "@/utils/format";
 import { extractErrorMessage } from "@/utils/error";
 import { toast } from "@/utils/toast";
 
@@ -52,6 +63,40 @@ function dateLabel(ymd: string): string {
 }
 
 const fmtDrawdown = (pct: number | null) => (pct == null ? "확인 불가" : `${pct.toFixed(1)}%`);
+
+/** 계좌 잔액이 이보다 오래되면 동기화 안내 — 여윳돈이 실제 현금과 어긋났을 수 있다 */
+const STALE_RESERVE_MS = 3 * 86_400_000;
+
+function isStaleReserveAccount(account: DipBuyReserveAccount): boolean {
+  return account.as_of == null || Date.now() - new Date(account.as_of).getTime() > STALE_RESERVE_MS;
+}
+
+/** 계좌 여윳돈 구성 — 계좌별 현금·기준 시각, 남겨둘 금액, 잔액 반영 전 추매 */
+function ReserveBreakdown({ settings }: { settings: DipBuySettings }) {
+  const accounts = settings.reserve_accounts ?? [];
+  return (
+    <span className="block space-y-0.5">
+      {accounts.map((a) => (
+        <span key={a.account_id} className="block">
+          {a.name} {fmtKrw(a.cash_krw)}
+          {a.deposit_usd > 0 && ` (달러 ${fmtUsd(a.deposit_usd)} 포함)`} ·{" "}
+          {a.as_of ? `${relativeTime(a.as_of)} 기준` : "잔액 확인 전"}
+        </span>
+      ))}
+      {(settings.reserve_keep_krw ?? 0) > 0 && (
+        <span className="block">남겨둘 금액 −{fmtKrw(settings.reserve_keep_krw ?? 0)}</span>
+      )}
+      {(settings.pending_spent_krw ?? 0) > 0 && (
+        <span className="block">
+          잔액에 아직 반영 안 된 추매 −{fmtKrw(settings.pending_spent_krw ?? 0)}
+        </span>
+      )}
+      {settings.usd_rate_is_live === false && (
+        <span className="block">환율을 받지 못해 기본 환율로 환산했어요.</span>
+      )}
+    </span>
+  );
+}
 
 /** 그 구간에 닿을 때 ETF별 예상 1주가 — 해외는 달러(실환율일 때), 국내·환율 없음은 원화 */
 function tierSharePrices(etfs: readonly DipBuyEtf[], tier: number): string[] {
@@ -104,6 +149,10 @@ export default function DipBuyCard() {
   const poolKrw = (settings?.reserve_krw ?? 0) + rules.reduce((sum, r) => sum + r.spent_krw, 0);
   const ruleByIndex = new Map(rules.map((r) => [r.index_ticker, r]));
   const editing = editingRule && "id" in editingRule ? editingRule : null;
+  const fromAccounts = settings?.reserve_source === "ACCOUNTS";
+  const reserveAccounts = fromAccounts ? (settings?.reserve_accounts ?? []) : [];
+  const staleAccounts = reserveAccounts.filter(isStaleReserveAccount);
+  const missingAccounts = fromAccounts ? (settings?.missing_account_count ?? 0) : 0;
 
   return (
     <div className="space-y-4">
@@ -128,11 +177,36 @@ export default function DipBuyCard() {
           <div className="min-w-0">
             <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">
               남은 여윳돈 {fmtKrw(settings.reserve_krw)}
+              {fromAccounts && (
+                <span className="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400">
+                  계좌 {reserveAccounts.length}개 기준
+                  <InfoTip
+                    label="계좌 여윳돈 구성"
+                    className="ml-0.5 align-middle"
+                    content={<ReserveBreakdown settings={settings} />}
+                  />
+                </span>
+              )}
             </p>
             <p className="text-xs text-gray-500 dark:text-gray-400">
               {data && notifyLabel(data)}
               {rules.length > 0 && ` · 배분 ${allocationTotal}%`}
             </p>
+            {fromAccounts && (staleAccounts.length > 0 || missingAccounts > 0) && (
+              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 break-keep">
+                {missingAccounts > 0
+                  ? `고른 계좌 중 ${missingAccounts}개가 없어졌어요. 설정에서 계좌를 다시 골라주세요. `
+                  : ""}
+                {staleAccounts.length > 0 && (
+                  <>
+                    {staleAccounts.map((a) => a.name).join(", ")} 잔액이 오래됐어요 —{" "}
+                    <Link to={assetManagementUrl()} className="underline">
+                      계좌관리에서 동기화
+                    </Link>
+                  </>
+                )}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -170,6 +244,8 @@ export default function DipBuyCard() {
             rule={rule}
             resetPct={rule.reset_drawdown_pct ?? resetPct}
             hasCandidates={data?.has_candidates ?? false}
+            reserveAccounts={reserveAccounts}
+            fromAccounts={fromAccounts}
             onEdit={() => setEditingRule(rule)}
           />
         ) : (
@@ -247,22 +323,36 @@ function DipBuyRuleView({
   rule,
   resetPct,
   hasCandidates,
+  reserveAccounts,
+  fromAccounts,
   onEdit,
 }: {
   rule: DipBuyRule;
   resetPct: number;
   hasCandidates: boolean;
+  /** 계좌 여윳돈일 때 고른 계좌 — 2개 이상이면 "산 계좌"를 고른다 */
+  reserveAccounts: readonly DipBuyReserveAccount[];
+  fromAccounts: boolean;
   onEdit: () => void;
 }) {
   const qc = useQueryClient();
   const amountId = useId();
+  const accountId = useId();
   const [confirming, setConfirming] = useState(false);
   const [amount, setAmount] = useState("");
+  const [boughtAccount, setBoughtAccount] = useState("");
+  const pickAccount = fromAccounts && reserveAccounts.length > 1;
   const completeMutation = useMutation({
-    mutationFn: (amountKrw: number | null) => completeDipBuy(rule.id, amountKrw),
+    mutationFn: (amountKrw: number | null) =>
+      completeDipBuy(rule.id, amountKrw, pickAccount ? boughtAccount || null : null),
     onSuccess: () => {
       void invalidateDipBuyData(qc);
-      toast("추매를 기록했어요 — 여윳돈에서 뺐습니다", "success");
+      toast(
+        fromAccounts
+          ? "추매를 기록했어요 — 계좌를 동기화하면 잔액에 반영돼요"
+          : "추매를 기록했어요 — 여윳돈에서 뺐습니다",
+        "success",
+      );
       setConfirming(false);
     },
     onError: (e) => toast(extractErrorMessage(e, "기록에 실패했습니다"), "error"),
@@ -387,6 +477,7 @@ function DipBuyRuleView({
             type="button"
             onClick={() => {
               setAmount(String(Math.round(rule.due_amount_krw)));
+              setBoughtAccount(reserveAccounts[0]?.account_id ?? "");
               setConfirming(true);
             }}
             className={`${TOUCH_TARGET_MIN} w-full bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700`}
@@ -404,7 +495,11 @@ function DipBuyRuleView({
 
       {confirming && (
         <ConfirmModal
-          message="실제로 산 금액을 확인해주세요. 이번 구간을 완료로 기록하고 여윳돈에서 뺍니다."
+          message={
+            fromAccounts
+              ? "실제로 산 금액을 확인해주세요. 이번 구간을 완료로 기록하고, 계좌 잔액에 반영될 때까지 여윳돈에서 빼 둡니다."
+              : "실제로 산 금액을 확인해주세요. 이번 구간을 완료로 기록하고 여윳돈에서 뺍니다."
+          }
           confirmLabel={completeMutation.isPending ? "기록 중..." : "기록하기"}
           danger={false}
           confirmDisabled={completeMutation.isPending}
@@ -434,6 +529,25 @@ function DipBuyRuleView({
                   ? fmtKrwPreview(amountValue)
                   : "비워 두면 안내 금액으로 기록해요"}
             </p>
+            {pickAccount && (
+              <>
+                <label htmlFor={accountId} className={`${FORM_LABEL} mt-3`}>
+                  산 계좌
+                </label>
+                <select
+                  id={accountId}
+                  value={boughtAccount}
+                  onChange={(e) => setBoughtAccount(e.target.value)}
+                  className={`${SELECT_SM} w-full`}
+                >
+                  {reserveAccounts.map((a) => (
+                    <option key={a.account_id} value={a.account_id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
           </div>
         </ConfirmModal>
       )}

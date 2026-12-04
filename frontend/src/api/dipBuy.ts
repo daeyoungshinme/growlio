@@ -8,6 +8,8 @@ export type DipBuyIndex = "QQQ" | "SPY";
 export type DipBuyTierState = "DONE" | "DUE" | "WAITING";
 /** ON_REACH: 구간 도달 다음 날 아침 / MONTHLY_DAY: 매달 정한 날(휴장이면 다음 거래일) */
 export type DipBuyNotifyMode = "ON_REACH" | "MONTHLY_DAY";
+/** MANUAL: 직접 입력한 여윳돈 / ACCOUNTS: 고른 계좌의 저장된 현금 합 − 남겨둘 금액(plans/176) */
+export type DipBuyReserveSource = "MANUAL" | "ACCOUNTS";
 
 export const DIP_BUY_INDEXES: readonly DipBuyIndex[] = ["QQQ", "SPY"];
 
@@ -41,11 +43,38 @@ export interface DipBuyEtf {
   tier_price_usd?: number[] | null;
 }
 
+/** 여윳돈으로 고른 계좌의 저장된 현금(동기화·수기 수정 값 — 실시간 조회 아님) */
+export interface DipBuyReserveAccount {
+  account_id: string;
+  name: string;
+  asset_type: string;
+  deposit_krw: number;
+  /** 여행 등 추가 환전 항목에 둔 달러를 뺀 달러 예수금 */
+  deposit_usd: number;
+  /** 원화 + 달러 환산 */
+  cash_krw: number;
+  /** 잔액 기준 시각 — 연동 계좌는 마지막 동기화, 수기 계좌는 마지막 수정. null = 확정된 적 없음 */
+  as_of: string | null;
+}
+
 export interface DipBuySettings {
+  /** 지금 여윳돈 — 계좌 모드면 서버 계산값 */
   reserve_krw: number;
   notify_mode: DipBuyNotifyMode;
   notify_day: number | null;
   is_active: boolean;
+  /** 아래는 plans/176 — 옛 응답엔 없을 수 있다 */
+  reserve_source?: DipBuyReserveSource;
+  reserve_account_ids?: string[];
+  reserve_keep_krw?: number;
+  /** 직접 입력 저장값(계좌 모드에서 직접 입력으로 돌아갈 때 채운다) */
+  manual_reserve_krw?: number;
+  reserve_accounts?: DipBuyReserveAccount[];
+  /** 계좌 잔액에 아직 반영 안 된 추매액 */
+  pending_spent_krw?: number;
+  usd_rate_is_live?: boolean;
+  /** 골랐지만 지금은 없는(삭제된) 계좌 수 */
+  missing_account_count?: number;
 }
 
 export interface DipBuyRule {
@@ -83,7 +112,16 @@ export interface DipBuyStatus {
   reset_drawdown_pct: number;
 }
 
-export type DipBuySettingsInput = DipBuySettings;
+export interface DipBuySettingsInput {
+  /** 직접 입력일 때만 필수 — 계좌 모드면 생략(저장값 유지) */
+  reserve_krw?: number;
+  notify_mode: DipBuyNotifyMode;
+  notify_day: number | null;
+  is_active: boolean;
+  reserve_source: DipBuyReserveSource;
+  reserve_account_ids: string[];
+  reserve_keep_krw: number;
+}
 
 export interface DipBuyRuleInput {
   index_ticker: DipBuyIndex;
@@ -124,5 +162,13 @@ export const updateDipBuyRule = (ruleId: string, data: DipBuyRuleInput) =>
 export const deleteDipBuyRule = (ruleId: string) =>
   apiDelete<void>(`/invest/dip-buy/rules/${ruleId}`);
 
-export const completeDipBuy = (ruleId: string, amountKrw: number | null) =>
-  apiPost<void>(`/invest/dip-buy/rules/${ruleId}/complete`, { amount_krw: amountKrw });
+/** `accountId`: 계좌 여윳돈일 때 산 계좌(고른 계좌가 하나면 생략 가능) */
+export const completeDipBuy = (
+  ruleId: string,
+  amountKrw: number | null,
+  accountId: string | null = null,
+) =>
+  apiPost<void>(`/invest/dip-buy/rules/${ruleId}/complete`, {
+    amount_krw: amountKrw,
+    ...(accountId ? { account_id: accountId } : {}),
+  });
