@@ -443,6 +443,49 @@ describe("DipBuyCard", () => {
       );
     });
 
+    it("수기 계좌는 오래돼도 동기화 안내 대신, 반영 전 추매가 있으면 잔액 반영을 안내한다", async () => {
+      const old = new Date(Date.now() - 10 * 24 * HOUR).toISOString();
+      const base = accountStatus([old]);
+      const settings = base.settings!;
+      vi.mocked(fetchDipBuyStatus).mockResolvedValue({
+        ...base,
+        settings: {
+          ...settings,
+          pending_spent_krw: 1_000_000,
+          reserve_accounts: (settings.reserve_accounts ?? []).map((a) => ({
+            ...a,
+            asset_type: "BANK_ACCOUNT",
+            is_manual: true,
+          })),
+        },
+      });
+      renderCard();
+      expect(await screen.findByText(/에서 수기 계좌 잔액에 반영하면/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "계좌관리" })).toHaveAttribute(
+        "href",
+        "/assets?tab=계좌관리",
+      );
+      expect(screen.queryByText(/잔액이 오래됐어요/)).not.toBeInTheDocument();
+    });
+
+    it("반영 전 추매가 없으면 수기 계좌 반영 안내를 띄우지 않는다", async () => {
+      const base = accountStatus();
+      const settings = base.settings!;
+      vi.mocked(fetchDipBuyStatus).mockResolvedValue({
+        ...base,
+        settings: {
+          ...settings,
+          reserve_accounts: (settings.reserve_accounts ?? []).map((a) => ({
+            ...a,
+            is_manual: true,
+          })),
+        },
+      });
+      renderCard();
+      expect(await screen.findByText("계좌 1개 기준")).toBeInTheDocument();
+      expect(screen.queryByText(/수기 계좌 잔액에 반영하면/)).not.toBeInTheDocument();
+    });
+
     it("계좌가 둘 이상이면 '추매했어요'에서 산 계좌를 골라 기록한다", async () => {
       const now = new Date().toISOString();
       vi.mocked(fetchDipBuyStatus).mockResolvedValue(accountStatus([now, now]));

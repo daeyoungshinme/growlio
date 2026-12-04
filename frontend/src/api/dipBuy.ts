@@ -55,6 +55,8 @@ export interface DipBuyReserveAccount {
   cash_krw: number;
   /** 잔액 기준 시각 — 연동 계좌는 마지막 동기화, 수기 계좌는 마지막 수정. null = 확정된 적 없음 */
   as_of: string | null;
+  /** 수기 계좌 — 동기화가 없어 사용자가 잔액을 고쳐야 추매가 반영된다(배포 전 서버는 없음) */
+  is_manual?: boolean;
 }
 
 export interface DipBuySettings {
