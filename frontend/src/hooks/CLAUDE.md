@@ -34,7 +34,7 @@ _리밸런싱/추천_
 - `useAnalysisState` — 분석(기본은 동기화 기준 예수금, 결과 5분 재사용). 실시간 예수금은 "실시간 잔고로 다시 분석"(`live: true`)에서만
 - `useRebalancingBalances` · `useRebalancingPrices` · `useAllocationHistory` · `useOptimizationSuggestions` · `useBacktestDateRange` · `useGoalSettings`
 - `useAlertCrud` · `useRebalancingAlertForm`(`useRebalancingAlertQueries`·`useRebalancingAlertFormState`)
-- `useSyncAccounts` — 여러 계좌 동기화(동시 3개) + 무효화(`run`이 전부 성공 여부, `runWithResult`가 실패 수 반환)
+- `useSyncAccounts` — 여러 계좌 동기화(동시 3개) + 무효화(`run`이 전부 성공 여부, `runWithResult`가 실패 수 반환). `sync_paused` 계좌는 빼고(계좌 목록은 없으면 받아 옴), **전부 빠지면 동기화 없이 성공**으로 본다 — 재분석이 막히지 않게
 - `useDcaTacticalLink` — 적립식 자동매수의 전술 연동 여부 `{dcaAuto, linked}`. 계좌별 알림이 여럿일 수 있어 `mergeAlertsByPortfolio` 대신 행 단위 판정. `linked`는 적립식 알림이 **모두** TACTICAL일 때만 참 — 안내 문구용이지 캐시 무효화 판정에 쓰면 안 됨
 - `useAutoExecutionNotice` — 켜진 AUTO가 있으면 "다음 자동 실행부터 새 목표로 주문" 문구
 - `useAddSuggestedCandidates` · `useCandidateOverlap`(디바운스 포함)

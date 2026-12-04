@@ -8,7 +8,7 @@ import { rebalancingUrl } from "@/utils/rebalancingUrl";
 import { portfoliosQuery, rebalancingAlertsQuery } from "@/api/queryOptions";
 
 /** 설정 페이지 알림 섹션에 노출되는 리밸런싱 알림 현황 요약 — 실제 편집은 리밸런싱 탭에서 이뤄지므로
- * 여기서는 상태 요약 + 딥링크만 제공한다 (frontend/CLAUDE.md "다른 설정" 패턴과 동일). */
+ * 여기서는 상태 요약 + 딥링크만 제공한다 (frontend/CLAUDE.md 라우트 `/settings` — "설정 탭엔 요약 + 딥링크만"). */
 export default function RebalancingAlertSummaryCard() {
   const {
     data: alerts,
