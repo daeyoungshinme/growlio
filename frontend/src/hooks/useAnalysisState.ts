@@ -28,21 +28,29 @@ const INITIAL_STATE: AnalysisState = {
 
 /**
  * 증권사 계좌들의 실시간 예수금 합계 — 하나도 조회되지 않으면 undefined(서버가 동기화 시점 DB 값 사용).
+ * 합계가 서버의 총 예수금을 통째로 대체하므로, 조회 못 한 계좌(실패·이 서버가 부르지 않는 운영의 키움)는
+ * 동기화 시점 예수금으로 채운다 — 빼면 그 계좌 현금이 0원으로 계산돼 매수 추천이 줄었다(plans/174 B).
  * "실시간 잔고로 다시 분석"(`triggerRebalancingAnalysis(id, { live: true })`)에서만 쓴다 — 예전엔 탭 진입마다
  * 계좌 수만큼 증권사 API를 호출해 분석이 그만큼 늦게 떴다(plans/72 2-5).
  */
 async function fetchLiveDepositKrw(accounts: AssetAccount[]): Promise<number | undefined> {
   const brokerAccounts = accounts.filter((a) => isBrokerBalanceAccount(a.asset_type));
   if (brokerAccounts.length === 0) return undefined;
-  const results = await Promise.allSettled(brokerAccounts.map((a) => fetchBrokerBalance(a.id)));
+  const results = await Promise.allSettled(
+    brokerAccounts.map((a) =>
+      a.sync_paused ? Promise.reject(new Error("sync_paused")) : fetchBrokerBalance(a.id),
+    ),
+  );
   let total = 0;
   let hasSuccess = false;
-  for (const r of results) {
+  results.forEach((r, i) => {
     if (r.status === "fulfilled" && !r.value.error) {
       total += r.value.deposit_krw ?? 0;
       hasSuccess = true;
+    } else {
+      total += brokerAccounts[i]?.deposit_krw ?? 0;
     }
-  }
+  });
   return hasSuccess ? total : undefined;
 }
 

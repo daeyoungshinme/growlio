@@ -1489,3 +1489,32 @@ class TestFailStuckConsumedLegs:
         mock_db.scalar = AsyncMock(return_value=SimpleNamespace(id=leg_id, status="EXECUTED"))
 
         assert await svc.fail_stuck_consumed_legs(mock_db) == 0
+
+    @pytest.mark.asyncio
+    async def test_includes_claimed_approved_legs(self, mock_db):
+        """plans/174 A — 로컬 서버가 선점한 승인 건(APPROVED)도 결과가 유실되면 확인 요청으로 마감한다."""
+        leg_id = uuid.uuid4()
+        due_result = MagicMock()
+        due_result.all.return_value = [(leg_id,)]
+        locked_leg = SimpleNamespace(
+            id=leg_id,
+            plan_id=uuid.uuid4(),
+            side="SELL",
+            status="APPROVED",
+            token_consumed_at=datetime.now(tz=UTC) - timedelta(hours=1),
+            error_message=None,
+            decided_at=None,
+            decided_by="USER_EMAIL",
+        )
+        mock_db.execute = AsyncMock(return_value=due_result)
+        mock_db.scalar = AsyncMock(return_value=locked_leg)
+        mock_db.get = AsyncMock(return_value=SimpleNamespace(id=locked_leg.plan_id, user_id=uuid.uuid4()))
+
+        with (
+            patch("app.services.rebalancing.plan_execution.save_alert_history", new=AsyncMock()),
+            patch("app.services.rebalancing.plan_execution._notify_leg_execution_failed", new=AsyncMock()),
+        ):
+            assert await svc.fail_stuck_consumed_legs(mock_db) == 1
+
+        assert locked_leg.status == "FAILED"
+        assert "APPROVED" in str(mock_db.execute.await_args.args[0].compile(compile_kwargs={"literal_binds": True}))

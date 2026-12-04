@@ -144,23 +144,208 @@ class TestDueBuyLegLeftToLocalServer:
         notify.assert_awaited_once_with(plan, "KR", db, local_only=True)
 
 
-class TestApproveBlockedBeforeClaim:
+class TestApprovalRecordedForLocalServer:
+    """plans/174 A — 운영의 키움 승인은 409가 아니라 승인만 기록하고(토큰 미소비) 로컬 서버가 실행한다."""
+
     @pytest.mark.asyncio
-    async def test_paused_approval_does_not_consume_leg(self, paused):
-        leg = _leg(side="SELL")
+    async def test_paused_approval_is_recorded_without_claim(self, paused):
+        from datetime import timedelta
+
+        leg = _leg(side="SELL", deadline_at=datetime.now(tz=UTC) + timedelta(hours=1))
+        plan = SimpleNamespace(id=leg.plan_id, user_id=uuid.uuid4())
         db = MagicMock()
-        db.get = AsyncMock(return_value=SimpleNamespace(id=leg.plan_id))
+        db.get = AsyncMock(return_value=plan)
+        db.commit = AsyncMock()
         claim = AsyncMock()
+        execute = AsyncMock()
 
         with (
             patch.object(svc_exec, "_leg_broker_api_paused", new=AsyncMock(return_value=True)),
+            patch.object(svc_exec, "_lock_leg", new=AsyncMock(return_value=leg)),
             patch.object(svc_exec, "_lock_and_claim", new=claim),
-            pytest.raises(ConflictError, match="로컬 PC"),
+            patch.object(svc_exec, "_execute_leg", new=execute),
+            patch.object(svc_exec, "save_alert_history", new=AsyncMock()),
         ):
-            await svc_exec.approve_sell_leg(leg, db, None, "EMAIL")
+            result = await svc_exec.approve_sell_leg(leg, db, None, "USER_EMAIL")
 
-        claim.assert_not_awaited()
+        assert result is None
+        assert leg.status == svc_exec.APPROVED_STATUS
+        assert leg.decided_by == "USER_EMAIL"
         assert leg.token_consumed_at is None
+        claim.assert_not_awaited()
+        execute.assert_not_awaited()
+        db.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_paused_sell_past_deadline_expires(self, paused):
+        from datetime import timedelta
+
+        leg = _leg(side="SELL", deadline_at=datetime.now(tz=UTC) - timedelta(minutes=1))
+        db = MagicMock()
+        db.get = AsyncMock(return_value=SimpleNamespace(id=leg.plan_id, user_id=uuid.uuid4()))
+        db.commit = AsyncMock()
+
+        with (
+            patch.object(svc_exec, "_leg_broker_api_paused", new=AsyncMock(return_value=True)),
+            patch.object(svc_exec, "_lock_leg", new=AsyncMock(return_value=leg)),
+            patch.object(svc_exec, "save_alert_history", new=AsyncMock()),
+            pytest.raises(ConflictError, match="기한"),
+        ):
+            await svc_exec.approve_sell_leg(leg, db, None, "USER_EMAIL")
+
+        assert leg.status == "EXPIRED"
+
+    @pytest.mark.asyncio
+    async def test_already_decided_leg_conflicts(self, paused):
+        leg = _leg(side="SELL", status=svc_exec.APPROVED_STATUS)
+        db = MagicMock()
+        db.get = AsyncMock(return_value=SimpleNamespace(id=leg.plan_id, user_id=uuid.uuid4()))
+
+        with (
+            patch.object(svc_exec, "_leg_broker_api_paused", new=AsyncMock(return_value=True)),
+            patch.object(svc_exec, "_lock_leg", new=AsyncMock(return_value=leg)),
+            pytest.raises(ConflictError, match="이미 처리"),
+        ):
+            await svc_exec.approve_sell_leg(leg, db, None, "USER_EMAIL")
+
+
+class TestExecuteApprovedLegs:
+    """plans/174 A — 로컬 서버가 승인 건을 장중에 실행하고, 실행 못 한 건은 장 마감에 만료한다."""
+
+    @staticmethod
+    def _db(plan):
+        db = MagicMock()
+        db.get = AsyncMock(return_value=plan)
+        db.commit = AsyncMock()
+        db.rollback = AsyncMock()
+        return db
+
+    @staticmethod
+    def _approved(**overrides):
+        from datetime import timedelta
+
+        values = {
+            "status": svc_exec.APPROVED_STATUS,
+            "side": "SELL",
+            "market": "KR",
+            "decided_by": "USER_EMAIL",
+            "deadline_at": datetime.now(tz=UTC) + timedelta(hours=2),
+        }
+        values.update(overrides)
+        return _leg(**values)
+
+    @pytest.mark.asyncio
+    async def test_executes_in_market_hours_keeping_approver(self):
+        leg = self._approved()
+        plan = SimpleNamespace(id=leg.plan_id, user_id=uuid.uuid4())
+        db = self._db(plan)
+        execute = AsyncMock(return_value=uuid.uuid4())
+
+        with (
+            patch.object(svc_exec, "_lock_leg", new=AsyncMock(return_value=leg)),
+            patch("app.utils.market_hours.is_korean_market_open", return_value=True),
+            patch.object(svc_exec, "_leg_broker_api_paused", new=AsyncMock(return_value=False)),
+            patch.object(svc_exec, "_execute_leg", new=execute),
+            patch.object(svc_exec, "_send_leg_execution_email", new=AsyncMock()),
+        ):
+            assert await svc_exec._run_approved_leg(leg.id, db, None) is True
+
+        assert leg.token_consumed_at is not None
+        assert execute.await_args.args[4] == "USER_EMAIL"
+
+    @pytest.mark.asyncio
+    async def test_paused_server_leaves_it_to_local(self):
+        leg = self._approved()
+        db = self._db(SimpleNamespace(id=leg.plan_id, user_id=uuid.uuid4()))
+        execute = AsyncMock()
+
+        with (
+            patch.object(svc_exec, "_lock_leg", new=AsyncMock(return_value=leg)),
+            patch("app.utils.market_hours.is_korean_market_open", return_value=True),
+            patch.object(svc_exec, "_leg_broker_api_paused", new=AsyncMock(return_value=True)),
+            patch.object(svc_exec, "_execute_leg", new=execute),
+        ):
+            assert await svc_exec._run_approved_leg(leg.id, db, None) is False
+
+        execute.assert_not_awaited()
+        assert leg.token_consumed_at is None
+        assert leg.status == svc_exec.APPROVED_STATUS
+
+    @pytest.mark.asyncio
+    async def test_sell_approved_before_open_waits(self):
+        leg = self._approved()
+        db = self._db(SimpleNamespace(id=leg.plan_id, user_id=uuid.uuid4()))
+
+        with (
+            patch.object(svc_exec, "_lock_leg", new=AsyncMock(return_value=leg)),
+            patch("app.utils.market_hours.is_korean_market_open", return_value=False),
+        ):
+            assert await svc_exec._run_approved_leg(leg.id, db, None) is False
+
+        assert leg.status == svc_exec.APPROVED_STATUS
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("side", ["SELL", "BUY"])
+    async def test_market_closed_after_deadline_expires_and_notifies(self, side):
+        from datetime import timedelta
+
+        leg = self._approved(side=side, deadline_at=datetime.now(tz=UTC) - timedelta(minutes=1))
+        plan = SimpleNamespace(id=leg.plan_id, user_id=uuid.uuid4())
+        db = self._db(plan)
+        notify = AsyncMock()
+
+        with (
+            patch.object(svc_exec, "_lock_leg", new=AsyncMock(return_value=leg)),
+            patch("app.utils.market_hours.is_korean_market_open", return_value=False),
+            patch.object(svc_exec, "save_alert_history", new=AsyncMock()),
+            patch.object(svc_exec, "_notify_approved_leg_expired", new=notify),
+        ):
+            assert await svc_exec._run_approved_leg(leg.id, db, None) is True
+
+        assert leg.status == "EXPIRED"
+        assert leg.error_message == svc_exec.APPROVED_EXPIRED_MESSAGE
+        notify.assert_awaited_once_with(plan, side, db)
+
+    @pytest.mark.asyncio
+    async def test_one_failure_does_not_stop_others(self):
+        db = MagicMock()
+        ids = [uuid.uuid4(), uuid.uuid4()]
+        db.execute = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[(i,) for i in ids])))
+        db.rollback = AsyncMock()
+        run = AsyncMock(side_effect=[RuntimeError("boom"), True])
+
+        with patch.object(svc_exec, "_run_approved_leg", new=run):
+            assert await svc_exec.execute_approved_legs(db, None) == 1
+        db.rollback.assert_awaited_once()
+
+
+class TestFxRetryLocalOnly:
+    @pytest.mark.asyncio
+    async def test_paused_retry_resumes_without_usd_query(self):
+        from app.services.rebalancing import plan_fx_wait
+
+        leg = _leg(status="WAITING_FX")
+        plan = SimpleNamespace(id=leg.plan_id, user_id=uuid.uuid4())
+        db = MagicMock()
+        db.get = AsyncMock(return_value=plan)
+        db.commit = AsyncMock()
+        shortfall = AsyncMock()
+
+        with (
+            patch.object(svc_exec, "_leg_broker_api_paused", new=AsyncMock(return_value=True)),
+            patch.object(svc_exec, "_usd_shortfall_for_leg", new=shortfall),
+            patch.object(svc_exec, "_lock_leg", new=AsyncMock(return_value=leg)),
+            patch.object(svc_exec, "_fx_wait_past_deadline", return_value=False),
+            patch.object(svc_exec, "save_alert_history", new=AsyncMock()),
+            patch("app.utils.market_hours.is_us_market_open", return_value=True),
+        ):
+            outcome, execution_id, latest = await plan_fx_wait.retry_fx_waiting_leg(leg, db, None, "USER_APP")
+
+        assert outcome == "LOCAL"
+        assert execution_id is None
+        assert latest.status == "PENDING"
+        assert latest.token_consumed_at is None
+        shortfall.assert_not_awaited()
 
 
 class TestFxWaitRecheckSkipsPaused:

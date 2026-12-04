@@ -31,7 +31,7 @@ _리밸런싱/추천_
 - `useSelectedPortfolio` — "지금 보는 포트폴리오"(URL → 기준 → 첫 번째). `{ preferTactical: true }`면 전술 켠 포트폴리오 우선. 기본값은 URL에 쓰지 않고 파생만
 - `useRebalancingUrlState` — rtab·gmode·portfolioId. 탭은 state로 복사하지 않고 URL에서 파생
 - `useRebalancingExecution` — **공개 진입점(barrel)**. 구현은 `rebalancingExecution/` 패키지지만 직접 import 금지
-- `useAnalysisState` — 분석(기본은 동기화 기준 예수금, 결과 5분 재사용). 실시간 예수금은 "실시간 잔고로 다시 분석"(`live: true`)에서만
+- `useAnalysisState` — 분석(기본은 동기화 기준 예수금, 결과 5분 재사용). 실시간 예수금은 "실시간 잔고로 다시 분석"(`live: true`)에서만 — 총 예수금을 통째로 바꾸므로 조회 실패·`sync_paused` 계좌는 동기화된 `deposit_krw`로 채운다
 - `useRebalancingBalances` · `useRebalancingPrices` · `useAllocationHistory` · `useOptimizationSuggestions` · `useBacktestDateRange` · `useGoalSettings`
 - `useAlertCrud` · `useRebalancingAlertForm`(`useRebalancingAlertQueries`·`useRebalancingAlertFormState`)
 - `useSyncAccounts` — 여러 계좌 동기화(동시 3개) + 무효화(`run`이 전부 성공 여부, `runWithResult`가 실패 수 반환). `sync_paused` 계좌는 빼고(계좌 목록은 없으면 받아 옴), **전부 빠지면 동기화 없이 성공**으로 본다 — 재분석이 막히지 않게

@@ -538,6 +538,31 @@ describe("useAnalysisState", () => {
     expect(result.current.cashIsLive).toBe(true);
   });
 
+  it("조회 못 한 계좌는 동기화 예수금으로 채우고, 이 서버가 부르지 않는 계좌는 조회하지 않는다 — plans/174 B", async () => {
+    const { analyzePortfolio, fetchBrokerBalance } = await import("@/api/rebalancing");
+    vi.mocked(analyzePortfolio).mockResolvedValue({ portfolio_id: 1, items: [] } as never);
+    vi.mocked(fetchBrokerBalance).mockReset();
+    vi.mocked(fetchBrokerBalance)
+      .mockResolvedValueOnce({ deposit_krw: 300_000, error: null } as never)
+      .mockRejectedValueOnce(new Error("timeout"));
+    const accounts = [
+      { id: "a1", asset_type: "STOCK_KIS", deposit_krw: 100_000 },
+      { id: "t1", asset_type: "STOCK_TOSS", deposit_krw: 50_000 },
+      { id: "k1", asset_type: "STOCK_KIWOOM", deposit_krw: 200_000, sync_paused: true },
+    ] as never[];
+
+    const { result } = renderHook(
+      () => useAnalysisState({ selectedIdStr: "1", getDepositAccounts: () => accounts }),
+      { wrapper: createWrapper() },
+    );
+
+    await act(async () => {
+      await result.current.triggerRebalancingAnalysis("1", { live: true });
+    });
+    expect(vi.mocked(fetchBrokerBalance).mock.calls).toEqual([["a1"], ["t1"]]);
+    expect(analyzePortfolio).toHaveBeenCalledWith("1", undefined, 550_000);
+  });
+
   it("다시 마운트되면 최근 자동 분석 결과를 재사용하고, 계좌 데이터가 무효화되면 다시 분석한다", async () => {
     const { analyzePortfolio } = await import("@/api/rebalancing");
     vi.mocked(analyzePortfolio).mockResolvedValue({ portfolio_id: 7, items: [] } as never);

@@ -13,7 +13,7 @@ from app.limiter import limiter
 from app.models.rebalancing_plan import RebalancingPlan, RebalancingPlanLeg
 from app.models.user import User
 from app.schemas.rebalancing import PlanActionResponse, RebalancingPlanLegSummary
-from app.services.rebalancing.plan_execution import leg_executed_message
+from app.services.rebalancing.plan_execution import APPROVED_STATUS, LOCAL_EXECUTION_MESSAGE, leg_executed_message
 from app.services.rebalancing.plan_service import (
     approve_buy_leg,
     approve_sell_leg,
@@ -97,6 +97,8 @@ async def approve_plan_leg(
     label = "매수" if leg.side == "BUY" else "매도"
     approve_fn = approve_buy_leg if leg.side == "BUY" else approve_sell_leg
     execution_id = await approve_fn(leg, db, cache, decided_by="USER_APP")
+    if leg.status == APPROVED_STATUS:
+        return PlanActionResponse(status="SCHEDULED", message=LOCAL_EXECUTION_MESSAGE)
     # 실행 기록 저장만 실패한 경우 execution_id는 없지만 주문은 나갔다 — leg 상태로 판정(plans/62 A7)
     if execution_id is None and leg.status != "EXECUTED":
         return PlanActionResponse(status="FAILED", message=f"{label} 주문 실행에 실패했습니다")
@@ -131,6 +133,10 @@ async def retry_fx_plan_leg(
         )
     if outcome == "SCHEDULED":
         return PlanActionResponse(status="SCHEDULED", message="달러가 확인됐습니다. 미국장이 열리면 매수합니다.")
+    if outcome == "LOCAL":
+        return PlanActionResponse(
+            status="SCHEDULED", message="다시 매수로 돌렸어요. 키움은 로컬 PC 서버가 달러를 확인해 장중에 매수해요."
+        )
     if outcome == "FAILED":
         return PlanActionResponse(status="FAILED", message="매수 주문 실행에 실패했습니다")
     return PlanActionResponse(status="EXECUTED", message=leg_executed_message("매수", execution_id))

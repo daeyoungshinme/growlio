@@ -18,6 +18,8 @@ from app.services.rebalancing import plan_execution as _pe
 # 실행 중(token_consumed_at만 찍힌 PENDING) 상태가 이보다 오래가면 결과 기록이 유실된 것으로 본다.
 # 정상 실행은 수 초~수십 초(브로커 호출 + 이력 저장)라 넉넉히 둔다.
 STUCK_LEG_TIMEOUT = timedelta(minutes=30)
+# 실행을 시작(토큰 소비)할 수 있는 상태 — 승인 건(APPROVED)도 로컬 서버가 선점한 뒤 결과가 유실될 수 있다
+_CLAIMABLE_STATUSES: tuple[str, ...] = ("PENDING", _pe.APPROVED_STATUS)
 STUCK_LEG_MESSAGE = "실행 결과를 확인하지 못했습니다. 증권사 앱에서 체결 내역을 확인하세요."
 
 
@@ -31,7 +33,7 @@ async def fail_stuck_consumed_legs(db: AsyncSession) -> int:
     cutoff = datetime.now(tz=UTC) - STUCK_LEG_TIMEOUT
     result = await db.execute(
         select(RebalancingPlanLeg.id).where(
-            RebalancingPlanLeg.status == "PENDING",
+            RebalancingPlanLeg.status.in_(_CLAIMABLE_STATUSES),
             RebalancingPlanLeg.token_consumed_at.is_not(None),
             RebalancingPlanLeg.token_consumed_at <= cutoff,
         )
@@ -40,7 +42,7 @@ async def fail_stuck_consumed_legs(db: AsyncSession) -> int:
     for leg_id in [row[0] for row in result.all()]:
         try:
             locked = await _pe._lock_leg(leg_id, db)
-            if locked is None or locked.status != "PENDING":
+            if locked is None or locked.status not in _CLAIMABLE_STATUSES:
                 await db.rollback()  # FOR UPDATE 락을 다음 leg 커밋까지 붙잡지 않게 바로 푼다
                 continue
             side = locked.side

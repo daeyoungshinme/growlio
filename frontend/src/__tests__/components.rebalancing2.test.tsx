@@ -791,6 +791,30 @@ describe("RebalancingHistoryTab", () => {
     await waitFor(() => expect(mockApprovePlanLeg).toHaveBeenCalledWith("plan-1", "leg-1"));
   });
 
+  it("키움 승인이 로컬 실행 대기(SCHEDULED)로 기록되면 성공 토스트로 안내한다 (plans/174 A)", async () => {
+    mockFetchRecentPlanLegs.mockResolvedValue([buyLeg]);
+    mockApprovePlanLeg.mockResolvedValue({
+      status: "SCHEDULED",
+      message: "승인했어요. 키움 주문은 로컬 PC 서버가 장중에 실행해요",
+    });
+    const toasts: { message: string; type: string }[] = [];
+    const onToast = (e: Event) => toasts.push((e as CustomEvent).detail);
+    window.addEventListener("growlio:toast", onToast);
+    try {
+      renderWithProviders(
+        <MemoryRouter>
+          <RebalancingHistoryTab />
+        </MemoryRouter>,
+      );
+      fireEvent.click(await screen.findByText("지금 매수 실행"));
+      fireEvent.click(within(await screen.findByRole("dialog")).getByText("실행"));
+      await waitFor(() => expect(toasts).toHaveLength(1));
+      expect(toasts[0]?.type).toBe("success");
+    } finally {
+      window.removeEventListener("growlio:toast", onToast);
+    }
+  });
+
   const fxLeg = {
     ...buyLeg,
     leg_id: "leg-fx",

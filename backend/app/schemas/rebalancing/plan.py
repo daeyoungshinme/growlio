@@ -28,7 +28,7 @@ class RebalancingPlanLegSummary(BaseModel):
     account_id: uuid.UUID | None
     account_name: str | None
     side: Literal["BUY", "SELL"]
-    status: Literal["PENDING", "WAITING_FX", "EXECUTED", "CANCELED", "REJECTED", "EXPIRED", "FAILED"]
+    status: Literal["PENDING", "WAITING_FX", "APPROVED", "EXECUTED", "CANCELED", "REJECTED", "EXPIRED", "FAILED"]
     deadline_at: datetime
     decided_at: datetime | None
     execution_id: uuid.UUID | None
@@ -57,6 +57,6 @@ class SellDecisionRequest(BaseModel):
 
 class PlanTokenPreview(BaseModel):
     valid: bool
-    reason: str | None = None  # "NOT_FOUND" | "ALREADY_DECIDED" | "EXPIRED" | "IN_PROGRESS" | "WAITING_FX"
+    reason: str | None = None  # "NOT_FOUND" | "ALREADY_DECIDED" | "EXPIRED" | "IN_PROGRESS" | "WAITING_FX" | "APPROVED"
     actionable: bool = False
     leg: RebalancingPlanLegSummary | None = None

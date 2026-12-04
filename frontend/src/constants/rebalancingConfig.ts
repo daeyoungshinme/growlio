@@ -134,6 +134,8 @@ export const DCA_AUTO_BUY_THRESHOLD_PCT = 0.5;
 export const PLAN_LEG_STATUS_LABEL: Record<string, string> = {
   PENDING: "대기 중",
   WAITING_FX: "환전 대기",
+  // 운영에서 승인만 기록된 키움 leg — 로컬 PC 서버가 장중에 실행(plans/174 A)
+  APPROVED: "승인됨 · 로컬 실행 대기",
   EXECUTED: "실행됨",
   CANCELED: "취소됨",
   REJECTED: "거부됨",

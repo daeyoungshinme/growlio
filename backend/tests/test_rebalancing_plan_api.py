@@ -271,6 +271,28 @@ class TestApprovePlanLeg:
         assert resp.json()["status"] == "EXECUTED"
         assert "체결 내역을 확인" in resp.json()["message"]
 
+    def test_local_approval_returns_scheduled(self):
+        """plans/174 A — 운영의 키움 leg는 승인만 기록(APPROVED) — 실패가 아니라 예약으로 응답한다."""
+        user = make_user()
+        db = _make_mock_db()
+        leg = _make_leg(side="SELL")
+        db.scalar = AsyncMock(return_value=leg)
+
+        async def _approve(leg_arg, *_a, **_kw):
+            leg_arg.status = "APPROVED"
+            return None
+
+        with patch("app.api.v1.rebalancing_plan.approve_sell_leg", new=AsyncMock(side_effect=_approve)):
+            app = _setup_authenticated_app(user, db)
+            client = TestClient(app)
+            try:
+                resp = client.post(f"/api/v1/rebalancing/plans/{leg.plan_id}/legs/{leg.id}/approve")
+            finally:
+                _teardown_app()
+
+        assert resp.json()["status"] == "SCHEDULED"
+        assert "로컬 PC" in resp.json()["message"]
+
 
 # ── 인증 없음 (rebalancing_plan_public.py) ─────────────────────
 
@@ -416,6 +438,31 @@ class TestDecideSellByToken:
                 _teardown_app()
 
         assert resp.status_code == 404
+
+    def test_email_local_approval_returns_scheduled(self):
+        """plans/174 A — 메일 링크 승인도 운영의 키움 leg면 예약(SCHEDULED)으로 응답한다."""
+        db = _make_mock_db()
+        leg = _make_leg(side="SELL")
+
+        async def _approve(leg_arg, *_a, **_kw):
+            leg_arg.status = "APPROVED"
+            return None
+
+        with (
+            patch("app.api.v1.rebalancing_plan_public.get_plan_leg_by_token", new=AsyncMock(return_value=leg)),
+            patch("app.api.v1.rebalancing_plan_public.approve_sell_leg", new=AsyncMock(side_effect=_approve)),
+        ):
+            app = _setup_public_app(db)
+            client = TestClient(app)
+            try:
+                resp = client.post(
+                    "/api/v1/rebalancing/plan-actions/valid-token/sell/decision", json={"decision": "APPROVE"}
+                )
+            finally:
+                _teardown_app()
+
+        assert resp.json()["status"] == "SCHEDULED"
+        assert "로컬 PC" in resp.json()["message"]
 
     def test_approve_executes_and_returns_executed(self):
         db = _make_mock_db()

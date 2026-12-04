@@ -12,7 +12,14 @@ export interface RebalancingPlanItemOut {
 }
 
 export type RebalancingPlanLegStatus =
-  "PENDING" | "WAITING_FX" | "EXECUTED" | "CANCELED" | "REJECTED" | "EXPIRED" | "FAILED";
+  | "PENDING"
+  | "WAITING_FX"
+  | "APPROVED"
+  | "EXECUTED"
+  | "CANCELED"
+  | "REJECTED"
+  | "EXPIRED"
+  | "FAILED";
 
 export interface RebalancingPlanLegSummary {
   plan_id: string;
@@ -46,7 +53,8 @@ export interface PlanActionResponse {
 
 export interface PlanTokenPreview {
   valid: boolean;
-  reason: "NOT_FOUND" | "ALREADY_DECIDED" | "EXPIRED" | "IN_PROGRESS" | "WAITING_FX" | null;
+  reason:
+    "NOT_FOUND" | "ALREADY_DECIDED" | "EXPIRED" | "IN_PROGRESS" | "WAITING_FX" | "APPROVED" | null;
   actionable: boolean;
   leg: RebalancingPlanLegSummary | null;
 }
