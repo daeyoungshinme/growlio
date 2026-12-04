@@ -253,6 +253,7 @@ class TestCreateExternalTransaction:
         assert body["deposit_krw_adjusted"] is True
         assert body["deposit_krw"] == 150_000.0
         assert account.deposit_krw == 150_000.0
+        assert account.manual_updated_at is None  # 차액 반영은 사용자가 확인한 잔액이 아니다(plans/177 A1)
         upsert_mock.assert_awaited_once()
         assert db.add.call_count == 1  # Transaction row만 add (계좌는 기존 ORM 객체 수정)
         # 동시 입금이 겹쳐도 금액이 사라지지 않게 계좌 행을 잠그고 최신 값을 읽는다(plans/109 B6)

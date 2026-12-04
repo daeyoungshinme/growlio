@@ -130,6 +130,7 @@ class TestSavePositions:
         assert resp.status_code == 200
         assert account.manual_amount == 1_100_000.0
         assert mock_upsert.await_args.kwargs["amount_krw"] == 1_100_000.0
+        assert account.manual_updated_at is None  # 보유종목 저장은 현금 확인이 아니다(plans/177 A1)
 
     def test_save_positions_rejects_synced_account(self, override_settings):
         """plans/117 B6: 증권사 연동 계좌의 오늘 스냅샷을 수동 값으로 덮지 않는다."""

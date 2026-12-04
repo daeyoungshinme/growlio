@@ -1,6 +1,5 @@
 """포지션(종목) CRUD 및 현재가 동기화 라우터 — /assets/{account_id}/positions"""
 
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
@@ -124,7 +123,8 @@ async def save_positions(
 
         total_invested_dec = sum(Decimal(str(p.qty)) * Decimal(str(p.avg_price)) for p in positions)
         total_value_dec = sum(Decimal(str(p.current_price or p.avg_price)) * Decimal(str(p.qty)) for p in positions)
-        account.manual_updated_at = datetime.now(UTC)
+        # manual_updated_at은 찍지 않는다 — 사용자가 금액·예수금을 고친 시각이라 낙폭 추매 여윳돈의 잔액 기준 시각으로
+        # 쓰인다. 보유종목만 바꾼 저장이 찍으면 예수금에 아직 안 뺀 추매가 반영된 것으로 보인다(plans/177 A1)
 
         def _build(p: ManualPosition, snapshot_id) -> Position:
             eff_price = p.current_price or p.avg_price
@@ -222,8 +222,7 @@ async def sync_position_prices(
 
         reprice_positions_krw(pos_objs, price_map, usd_rate)
         updated_dicts = [p.to_dict() for p in pos_objs]
-
-        account.manual_updated_at = datetime.now(UTC)
+        # 시세 재평가는 manual_updated_at을 찍지 않는다(사용자가 금액을 고친 시각, plans/177 A1)
 
         total_value_dec = sum(Decimal(str(p["current_price"])) * Decimal(str(p["qty"])) for p in updated_dicts)
         total_invested_dec = sum(Decimal(str(p["avg_price"])) * Decimal(str(p["qty"])) for p in updated_dicts)

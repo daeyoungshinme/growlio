@@ -86,6 +86,8 @@ class AssetAccount(Base):
     # 수동 입력 금액 / 종목 목록
     manual_amount: Mapped[float | None] = mapped_column(Numeric(18, 2))
     manual_currency: Mapped[str] = mapped_column(String(3), default="KRW")
+    # 사용자가 금액·예수금·부동산 정보를 고친 시각(계좌 수정 PUT만). 시세 재평가·보유종목 저장·nestlio 차액 반영은
+    # 찍지 않는다 — 낙폭 추매 여윳돈이 이 시각 뒤의 추매만 "잔액에 아직 안 빠진 돈"으로 본다(plans/176·177)
     manual_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # 예수금 (현금 잔고) — KIS sync 시 자동 갱신, 수동 계좌는 사용자 직접 입력
     deposit_krw: Mapped[float | None] = mapped_column(Numeric(18, 2))
