@@ -345,8 +345,14 @@ def rebalancing_analysis_key(
     portfolio_id: uuid.UUID | str,
     acct_suffix: str,
     deposit_override: float | None,
+    deposit_delta: float | None = None,
 ) -> str:
-    override_part = "none" if deposit_override is None else str(deposit_override)
+    if deposit_override is not None:
+        override_part = str(deposit_override)
+    elif deposit_delta is not None:
+        override_part = f"delta{deposit_delta}"
+    else:
+        override_part = "none"
     return f"{_env_prefix()}rebalancing_analysis:{user_id}:{portfolio_id}:{acct_suffix}:{override_part}"
 
 

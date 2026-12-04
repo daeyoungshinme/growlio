@@ -74,6 +74,8 @@ async def analyze_portfolio(
     portfolio_id: uuid.UUID,
     account_ids: list[uuid.UUID] | None = Query(default=None, max_length=50),
     deposit_krw_override: float | None = Query(default=None, ge=0),
+    # 실시간 잔고 재분석 — 조회한 계좌의 원화 예수금 변화분(실시간 − 동기화, 음수 가능, plans/175 B)
+    deposit_krw_delta: float | None = Query(default=None, ge=-1e13, le=1e13),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     cache=Depends(get_cache_store),
@@ -87,7 +89,9 @@ async def analyze_portfolio(
         "포트폴리오를 찾을 수 없습니다",
         options=(selectinload(Portfolio.linked_accounts), selectinload(Portfolio.items)),
     )
-    return await analyze_portfolio_rebalancing(db, cache, current_user.id, portfolio, account_ids, deposit_krw_override)
+    return await analyze_portfolio_rebalancing(
+        db, cache, current_user.id, portfolio, account_ids, deposit_krw_override, deposit_krw_delta
+    )
 
 
 async def _serve_recommendation[R](

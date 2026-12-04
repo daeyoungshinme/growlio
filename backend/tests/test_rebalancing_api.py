@@ -1006,3 +1006,63 @@ class TestCandidateOverlap:
 
             app.dependency_overrides.pop(get_current_user, None)
             app.dependency_overrides.pop(get_db, None)
+
+
+class TestLiveDepositDelta:
+    """plans/175 B — 실시간 잔고 재분석은 조회한 계좌의 원화 예수금 변화분만 반영한다."""
+
+    def test_delta_moves_deposit_and_total_keeping_other_cash(self):
+        from app.services.rebalancing.portfolio_analysis_service import _with_deposit_delta
+
+        # 달러·수기 계좌 예수금이 든 총 예수금 300만 — 조회한 계좌만 5만 줄었다
+        overview = {"total_deposit_krw": 3_000_000.0, "total_assets_krw": 10_000_000.0}
+        result = _with_deposit_delta(overview, -50_000.0)
+        assert result["total_deposit_krw"] == 2_950_000.0
+        assert result["total_assets_krw"] == 9_950_000.0
+
+    def test_cache_key_separates_delta_from_override(self):
+        from app.utils.cache_keys import rebalancing_analysis_key
+
+        uid, pid = uuid.uuid4(), uuid.uuid4()
+        keys = {
+            rebalancing_analysis_key(uid, pid, "all", None),
+            rebalancing_analysis_key(uid, pid, "all", 5000.0),
+            rebalancing_analysis_key(uid, pid, "all", None, 5000.0),
+        }
+        assert len(keys) == 3
+
+    @pytest.mark.parametrize(
+        ("query", "status", "expected_delta"),
+        # 정상 값은 응답 모델 검증 전 인자만 본다(분석 결과는 mock)
+        [("deposit_krw_delta=-50000", None, -50000.0), ("deposit_krw_delta=nan", 422, None)],
+    )
+    def test_route_passes_delta(self, override_settings, query, status, expected_delta):
+        user = make_user()
+        db = _make_mock_db()
+        portfolio = SimpleNamespace(id=uuid.uuid4(), user_id=user.id)
+        db.scalar = AsyncMock(return_value=portfolio)
+        analyze = AsyncMock(return_value=_MOCK_ANALYSIS)
+
+        app = setup_app(user, db)
+        try:
+            with (
+                patch("app.api.v1.rebalancing.get_owned_or_404", new=AsyncMock(return_value=portfolio)),
+                patch("app.api.v1.rebalancing.analyze_portfolio_rebalancing", new=analyze),
+                TestClient(app, raise_server_exceptions=False) as client,
+            ):
+                resp = client.get(
+                    f"/api/v1/rebalancing/portfolios/{portfolio.id}/analyze?{query}",
+                    headers={"Authorization": "Bearer fake"},
+                )
+            if status is not None:
+                assert resp.status_code == status
+            if expected_delta is not None:
+                assert analyze.await_args.args[6] == expected_delta
+            else:
+                analyze.assert_not_awaited()
+        finally:
+            from app.api.deps import get_current_user
+            from app.core.database import get_db
+
+            app.dependency_overrides.pop(get_current_user, None)
+            app.dependency_overrides.pop(get_db, None)

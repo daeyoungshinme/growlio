@@ -94,14 +94,15 @@ export interface RebalancingAnalysis {
 export const analyzePortfolio = (
   id: string,
   accountIds?: string[],
-  depositKrwOverride?: number,
+  /** 실시간 잔고 재분석 — 조회한 계좌의 원화 예수금 변화분(실시간 − 동기화, plans/175 B) */
+  depositKrwDelta?: number,
 ) => {
   const params = new URLSearchParams();
   if (accountIds?.length) {
     for (const aid of accountIds) params.append("account_ids", aid);
   }
-  if (depositKrwOverride !== undefined) {
-    params.append("deposit_krw_override", String(Math.round(depositKrwOverride)));
+  if (depositKrwDelta !== undefined) {
+    params.append("deposit_krw_delta", String(Math.round(depositKrwDelta)));
   }
   return apiGet<RebalancingAnalysis>(`/rebalancing/portfolios/${id}/analyze`, {
     params: params.size > 0 ? params : undefined,
