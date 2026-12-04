@@ -15,6 +15,7 @@ from app.models.user import User
 from app.schemas.dip_buy import (
     DipBuyComplete,
     DipBuyEtf,
+    DipBuyReserveAccountOut,
     DipBuyRuleStatus,
     DipBuyRuleUpsert,
     DipBuySettingsOut,
@@ -36,6 +37,7 @@ from app.schemas.invest import (
 )
 from app.services import dca_service, dip_buy_service, fx_extra_need_service, fx_plan_alerts, fx_plan_service
 from app.services.dip_buy_calculator import RESET_DRAWDOWN_PCT, reset_threshold_pct
+from app.services.dip_buy_reserve import reserve_source, selected_account_ids
 from app.services.dividend import plan_service as dividend_plan_service
 from app.services.goal.goal_return_solver import build_feasibility_preview, months_until_year_end
 from app.services.portfolio.composition_calculator import build_asset_totals, exclude_real_estate
@@ -265,6 +267,27 @@ def _dip_buy_rule_row(s: dip_buy_service.RuleSummary) -> DipBuyRuleStatus:
     )
 
 
+def _dip_buy_settings_out(summary: dip_buy_service.UserDipBuySummary) -> DipBuySettingsOut | None:
+    row = summary.settings
+    if row is None:
+        return None
+    reserve = summary.reserve
+    return DipBuySettingsOut(
+        reserve_krw=summary.reserve_krw,
+        notify_mode=row.notify_mode,
+        notify_day=row.notify_day,
+        is_active=row.is_active,
+        reserve_source=reserve_source(row),
+        reserve_account_ids=selected_account_ids(row),
+        reserve_keep_krw=float(row.reserve_keep_krw or 0),
+        manual_reserve_krw=float(row.reserve_krw or 0),
+        reserve_accounts=[DipBuyReserveAccountOut(**asdict(a)) for a in reserve.accounts] if reserve else [],
+        pending_spent_krw=reserve.pending_spent_krw if reserve else 0.0,
+        usd_rate_is_live=reserve.usd_rate_is_live if reserve else True,
+        missing_account_count=reserve.missing_account_count if reserve else 0,
+    )
+
+
 @router.get("/dip-buy", response_model=DipBuyStatusResponse)
 @limiter.limit("30/minute")
 async def get_dip_buy_status(
@@ -275,16 +298,8 @@ async def get_dip_buy_status(
     """낙폭 추매 안내 — 여윳돈·지수별 규칙의 구간 상태·이번 추매 금액과 살 ETF(주문 없음, plans/147·148)."""
     cache = await get_cache_store()
     summary = await dip_buy_service.summarize_user(db, cache, current_user.id, with_etfs=True)
-    settings_row = summary.settings
     return DipBuyStatusResponse(
-        settings=DipBuySettingsOut(
-            reserve_krw=float(settings_row.reserve_krw or 0),
-            notify_mode=settings_row.notify_mode,
-            notify_day=settings_row.notify_day,
-            is_active=settings_row.is_active,
-        )
-        if settings_row is not None
-        else None,
+        settings=_dip_buy_settings_out(summary),
         rules=[_dip_buy_rule_row(r) for r in summary.rules],
         next_notify_date=summary.next_notify_date,
         due_amount_krw=summary.due_amount_krw,
@@ -303,7 +318,7 @@ async def upsert_dip_buy_settings(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """여윳돈·알림 방식(사용자당 하나, 포트폴리오와 무관)."""
+    """여윳돈(직접 입력 또는 고른 계좌 현금)·알림 방식(사용자당 하나, 포트폴리오와 무관)."""
     await dip_buy_service.upsert_settings(
         db,
         current_user.id,
@@ -311,6 +326,10 @@ async def upsert_dip_buy_settings(
         notify_mode=req.notify_mode,
         notify_day=req.notify_day,
         is_active=req.is_active,
+        reserve_source=req.reserve_source,
+        reserve_account_ids=req.reserve_account_ids,
+        reserve_keep_krw=req.reserve_keep_krw,
+        cache=await get_cache_store(),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -331,6 +350,7 @@ async def create_dip_buy_rule(
         tiers=[t.model_dump() for t in req.tiers],
         is_active=req.is_active,
         shrink_others=req.shrink_others,
+        cache=await get_cache_store(),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -353,6 +373,7 @@ async def update_dip_buy_rule(
         tiers=[t.model_dump() for t in req.tiers],
         is_active=req.is_active,
         shrink_others=req.shrink_others,
+        cache=await get_cache_store(),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -366,9 +387,9 @@ async def complete_dip_buy(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """그 규칙의 지금 도달한 구간 추매를 완료로 기록하고 여윳돈에서 뺀다(주문은 사용자가 직접)."""
+    """그 규칙의 지금 도달한 구간 추매를 완료로 기록한다(주문은 사용자가 직접). 직접 입력 여윳돈이면 거기서 뺀다."""
     cache = await get_cache_store()
-    await dip_buy_service.mark_completed(db, cache, current_user.id, rule_id, req.amount_krw)
+    await dip_buy_service.mark_completed(db, cache, current_user.id, rule_id, req.amount_krw, req.account_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

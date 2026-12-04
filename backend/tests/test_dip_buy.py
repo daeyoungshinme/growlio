@@ -20,7 +20,16 @@ USER = uuid.uuid4()
 
 
 def _settings(**kw):
-    base = dict(user_id=USER, reserve_krw=10_000_000.0, notify_mode="ON_REACH", notify_day=None, is_active=True)
+    base = dict(
+        user_id=USER,
+        reserve_krw=10_000_000.0,
+        notify_mode="ON_REACH",
+        notify_day=None,
+        is_active=True,
+        reserve_source="MANUAL",
+        reserve_account_ids=[],
+        reserve_keep_krw=0.0,
+    )
     base.update(kw)
     return SimpleNamespace(**base)
 
@@ -424,8 +433,10 @@ async def test_mark_completed_locks_settings_and_rules(mock_db):
     _db_with(mock_db, settings, [rule])
     with patch.object(svc, "index_drawdowns", AsyncMock(return_value={"QQQ": -12.0})):
         await svc.mark_completed(mock_db, None, USER, rule.id, None)
-    settings_stmt = mock_db.scalar.await_args_list[0].args[0]
+    # 첫 설정 조회는 잠그기 전(계좌 여윳돈이면 계좌 현금을 락 밖에서 읽으려고), 두 번째가 잠금
+    preview_stmt, settings_stmt = (c.args[0] for c in mock_db.scalar.await_args_list[:2])
     rules_stmt = mock_db.execute.await_args_list[0].args[0]
+    assert preview_stmt._for_update_arg is None
     assert settings_stmt._for_update_arg is not None
     assert rules_stmt._for_update_arg is not None
 
