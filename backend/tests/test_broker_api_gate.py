@@ -272,8 +272,10 @@ class TestExecuteApprovedLegs:
         assert leg.status == svc_exec.APPROVED_STATUS
 
     @pytest.mark.asyncio
-    async def test_sell_approved_before_open_waits(self):
-        leg = self._approved()
+    @pytest.mark.parametrize("side", ["SELL", "BUY"])
+    async def test_approved_before_open_waits_until_deadline(self, side):
+        # 정액 적립 매수는 장 밖에 기한이 다음 개장 뒤라 승인할 수 있다 — 바로 만료하면 안 된다(plans/175 A)
+        leg = self._approved(side=side)
         db = self._db(SimpleNamespace(id=leg.plan_id, user_id=uuid.uuid4()))
 
         with (

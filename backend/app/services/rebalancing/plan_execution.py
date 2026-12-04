@@ -544,7 +544,7 @@ async def _run_due_buy_leg(
 async def execute_approved_legs(db: AsyncSession, cache) -> int:
     """승인만 기록된(`APPROVED`) leg를 실행한다 — 운영이 받은 승인을 키움을 부를 수 있는 로컬 서버가 실행(plans/174 A).
 
-    장이 닫혀 있으면 매도는 기한(당일 장마감) 전까지 기다리고, 기한이 지났거나 매수면 만료로 마감하고 알린다.
+    장이 닫혀 있으면 기한 전까지 기다리고(매수·매도 같음), 기한이 지났으면 만료로 마감하고 알린다.
     만료는 이 서버가 실행하지 못하는 leg도 처리한다(로컬 PC가 꺼진 날 승인 건이 남지 않게). 처리한 leg 수를 반환한다.
     """
     result = await db.execute(
@@ -578,8 +578,10 @@ async def _run_approved_leg(leg_id: uuid.UUID, db: AsyncSession, cache) -> bool:
 
     market_open = is_korean_market_open() if locked.market == "KR" else is_us_market_open()
     if not market_open:
-        if locked.side == "SELL" and not is_leg_past_deadline(locked):
-            await db.rollback()  # 개장 전 승인 — 장이 열리면 실행한다
+        if not is_leg_past_deadline(locked):
+            # 기한 전 장 밖 승인 — 장이 열리면 실행한다. 매수도 기다린다: 정액 적립 매수는 장 밖에 만들어져 기한이
+            # 다음 개장 뒤라 그 사이에 승인할 수 있고, 바로 만료하면 승인한 적립이 빠졌다(plans/175 A)
+            await db.rollback()
             return False
         side = locked.side
         _decide_leg(locked, "EXPIRED", "SYSTEM_EXPIRY")
