@@ -10,7 +10,7 @@
 | `exchange_rate_alert.py` / `stock_price_alert.py` | 5분 / 10분 | |
 | `rebalancing_alert.py` | 10분(:00·:10…) | 드리프트 알림. 07:30 이전 `notify_time`은 07:30에 발송(`EARLIEST_NOTIFY_TIME`) |
 | `rebalancing_auto_execution.py` | 5분(두 시장이 닫히면 정액 적립만) | AUTO 플랜 생성(실행 안 함). **스케줄 준수**: DRIFT_ONLY/SCHEDULE_ONLY는 `is_auto_schedule_day`일 때만(빠지면 월간 AUTO가 매 거래일 실행). 알림마다 `claim_durable`로 원자적 선점 |
-| `rebalancing_plan_buy_execution.py` | 1분 | 대기 지난 매수 leg 실행 |
+| `rebalancing_plan_buy_execution.py` | 1분 | 대기 지난 매수 leg 실행 + 승인 기록된(`APPROVED`) leg 실행 |
 | `rebalancing_plan_sell_expiry.py` | 15분 | 매도 승인 만료 + stuck leg 마감 |
 | `market_signal_alert.py` / `market_signal_daily_digest.py` | 1시간 / 08:30 | 등급 전환 / 요약(옵트인) |
 | `tactical_regime_check.py` | 07:40 | 국면 확정·틸트 + 국면/웅덩이 알림. 주문 없음 |
