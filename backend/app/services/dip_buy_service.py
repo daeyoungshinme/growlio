@@ -8,6 +8,8 @@
   아니다. 후보 목록이 아직 시딩 전이어도 여기서 시딩하지 않는다(조회 경로에서 쓰기 금지).
 - 사이클 초기화(고점 근처 회복)는 조회·알림 잡에서 낙폭을 볼 때마다 반영한다.
 - 전술 연동 적립 자동매수가 방어 국면이라 보류 중이면 그 포트폴리오를 함께 알린다(추매는 그대로 안내).
+- 여윳돈은 직접 입력(MANUAL) 또는 고른 계좌 현금(ACCOUNTS, plans/176 — `dip_buy_reserve`). ACCOUNTS면 완료 기록이
+  여윳돈을 차감하지 않는다(계좌 잔액이 줄어든다).
 """
 
 from __future__ import annotations
@@ -45,6 +47,15 @@ from app.services.dip_buy_calculator import (
     tier_statuses,
     validate_allocations,
     validate_tiers,
+)
+from app.services.dip_buy_reserve import (
+    ReserveResolution,
+    load_reserve_accounts,
+    reserve_source,
+    resolve_from_accounts,
+    resolve_reserve,
+    selected_account_ids,
+    validate_reserve_accounts,
 )
 from app.utils.kst import today_kst
 from app.utils.market_hours import is_krx_trading_day
@@ -100,6 +111,7 @@ class UserDipBuySummary:
     has_candidates: bool = False
     # 지수별 52주 고점 대비 낙폭 — 규칙이 없는 지수 카드도 낙폭을 보여주려고(조회 경로에서만 채움)
     index_drawdowns: dict[str, float | None] = field(default_factory=dict)
+    reserve: ReserveResolution | None = None  # 계산한 여윳돈(없으면 저장값)
 
     @property
     def active(self) -> bool:
@@ -115,6 +127,8 @@ class UserDipBuySummary:
 
     @property
     def reserve_krw(self) -> float:
+        if self.reserve is not None:
+            return self.reserve.reserve_krw
         return float(self.settings.reserve_krw or 0) if self.settings else 0.0
 
 
@@ -165,10 +179,20 @@ async def list_rules(db: AsyncSession, user_id: uuid.UUID, *, for_update: bool =
 
 
 def summarize_rules(
-    settings: DipBuySettings | None, rules: list[DipBuyRule], drawdowns: dict[str, float | None]
+    settings: DipBuySettings | None,
+    rules: list[DipBuyRule],
+    drawdowns: dict[str, float | None],
+    *,
+    reserve_krw: float | None = None,
 ) -> list[RuleSummary]:
-    """규칙별 몫·구간·안내 금액(순수, DB 없음). 동시 발동이면 규칙 순서대로 남은 여윳돈을 차감한다."""
-    reserve = float(settings.reserve_krw or 0) if settings else 0.0
+    """규칙별 몫·구간·안내 금액(순수, DB 없음). 동시 발동이면 규칙 순서대로 남은 여윳돈을 차감한다.
+
+    `reserve_krw`는 계산한 여윳돈(ACCOUNTS 모드) — 없으면 설정 저장값.
+    """
+    if reserve_krw is not None:
+        reserve = float(reserve_krw)
+    else:
+        reserve = float(settings.reserve_krw or 0) if settings else 0.0
     paused = settings is None or not settings.is_active
     pool = reserve_pool(reserve, [r.completed for r in rules])
     left = reserve
@@ -319,14 +343,19 @@ async def summarize_user(
     drawdowns = await index_drawdowns(cache) if rules or with_etfs else {}
     if any([reset_if_recovered(r, drawdowns.get(r.index_ticker)) for r in rules]):
         await db.commit()
-    summaries = summarize_rules(settings, rules, drawdowns)
+    reserve = await resolve_reserve(db, cache, user_id, settings, [r.completed for r in rules])
+    summaries = summarize_rules(settings, rules, drawdowns, reserve_krw=reserve.reserve_krw)
     notify_day = (
         next_notify_date(int(settings.notify_day), today, is_krx_trading_day)
         if settings is not None and settings.notify_mode == "MONTHLY_DAY" and settings.notify_day
         else None
     )
     out = UserDipBuySummary(
-        settings=settings, rules=summaries, next_notify_date=notify_day, index_drawdowns=dict(drawdowns)
+        settings=settings,
+        rules=summaries,
+        next_notify_date=notify_day,
+        index_drawdowns=dict(drawdowns),
+        reserve=reserve,
     )
     if not rules:
         return out
@@ -350,24 +379,67 @@ def _rebase_cycles(rules: list[DipBuyRule], reserve_krw: float) -> None:
             rule.cycle_base_krw = round(pool * float(rule.allocation_pct) / 100, 2)
 
 
+async def _current_reserve(
+    db: AsyncSession, cache: Any, user_id: uuid.UUID, settings: DipBuySettings | None, rules: list[DipBuyRule]
+) -> float:
+    return (await resolve_reserve(db, cache, user_id, settings, [r.completed for r in rules])).reserve_krw
+
+
+def _reserve_config(settings: DipBuySettings) -> tuple:
+    return (
+        reserve_source(settings),
+        float(settings.reserve_krw or 0),
+        tuple(selected_account_ids(settings)),
+        float(settings.reserve_keep_krw or 0),
+    )
+
+
 async def upsert_settings(
     db: AsyncSession,
     user_id: uuid.UUID,
     *,
-    reserve_krw: float,
+    reserve_krw: float | None,
     notify_mode: str,
     notify_day: int | None,
     is_active: bool,
+    reserve_source: str = "MANUAL",
+    reserve_account_ids: list[uuid.UUID] | None = None,
+    reserve_keep_krw: float = 0.0,
+    cache: Any = None,
 ) -> DipBuySettings:
+    """여윳돈·알림 방식. 여윳돈 출처·금액·계좌·남겨둘 금액이 바뀌면 사이클 중 규칙 기준액을 새 여윳돈으로 다시 잡는다.
+
+    ACCOUNTS면 `reserve_krw`를 생략할 수 있다(저장값 유지 — 직접 입력으로 돌아오면 그 값이 보인다).
+    """
     if notify_mode == "MONTHLY_DAY" and notify_day is None:
         raise BadRequestError("매달 알림 받을 날짜를 정해주세요.")
+    account_ids = list(dict.fromkeys(reserve_account_ids or []))
+    if reserve_source == "ACCOUNTS":
+        await validate_reserve_accounts(db, user_id, account_ids)
+    elif reserve_krw is None:
+        raise BadRequestError("여윳돈 금액을 입력해주세요.")
     settings = await get_settings(db, user_id)
+    is_new = settings is None
     if settings is None:
         settings = DipBuySettings(user_id=user_id)
         db.add(settings)
-    elif float(reserve_krw) != float(settings.reserve_krw or 0):
-        _rebase_cycles(await list_rules(db, user_id), float(reserve_krw))
-    settings.reserve_krw = float(reserve_krw)
+    before = None if is_new else _reserve_config(settings)
+    if reserve_krw is not None:
+        settings.reserve_krw = float(reserve_krw)
+    elif is_new:
+        settings.reserve_krw = 0.0
+    settings.reserve_source = reserve_source
+    # 직접 입력으로 바꿔도 고른 계좌는 남긴다 — 다시 계좌 모드로 돌아올 때 그대로 보이게
+    if reserve_source == "ACCOUNTS":
+        settings.reserve_account_ids = [str(i) for i in account_ids]
+        settings.reserve_keep_krw = float(reserve_keep_krw)
+    elif is_new:
+        settings.reserve_account_ids = []
+        settings.reserve_keep_krw = 0.0
+    if before is not None and before != _reserve_config(settings):
+        rules = await list_rules(db, user_id)
+        if any(r.cycle_base_krw is not None for r in rules):
+            _rebase_cycles(rules, await _current_reserve(db, cache, user_id, settings, rules))
     settings.notify_mode = notify_mode
     settings.notify_day = notify_day if notify_mode == "MONTHLY_DAY" else None
     settings.is_active = is_active
@@ -383,13 +455,13 @@ def _check_rule_input(tiers: list[dict], allocations: list[float]) -> None:
 
 
 def _shrink_others(
-    others: list[DipBuyRule], allocation_pct: float, settings: DipBuySettings | None, all_rules: list[DipBuyRule]
+    others: list[DipBuyRule], allocation_pct: float, reserve_krw: float, all_rules: list[DipBuyRule]
 ) -> None:
     """새 배분이 들어가도록 다른 규칙 배분을 비율대로 줄인다. 사이클 중인 규칙은 기준액도 새 배분으로 다시 잡는다."""
     shrunk = shrink_allocations([float(r.allocation_pct) for r in others], float(allocation_pct))
     if shrunk is None:
         raise BadRequestError("다른 규칙 배분을 1% 이상 남길 수 없어요. 배분을 더 낮춰주세요.")
-    pool = reserve_pool(float(settings.reserve_krw or 0) if settings else 0.0, [r.completed for r in all_rules])
+    pool = reserve_pool(reserve_krw, [r.completed for r in all_rules])
     for rule, pct in zip(others, shrunk, strict=True):
         if pct == float(rule.allocation_pct):
             continue
@@ -417,6 +489,7 @@ async def create_rule(
     tiers: list[dict],
     is_active: bool,
     shrink_others: bool = False,
+    cache: Any = None,
 ) -> DipBuyRule:
     """`shrink_others`면 배분 합계가 100을 넘을 때 다른 규칙 배분을 비율대로 줄여 맞춘다(아니면 400)."""
     settings = await get_settings(db, user_id)
@@ -426,7 +499,7 @@ async def create_rule(
     if any(r.index_ticker == index_ticker for r in rules):
         raise ConflictError("이 지수의 추매 규칙이 이미 있어요.")
     if shrink_others:
-        _shrink_others(rules, allocation_pct, settings, rules)
+        _shrink_others(rules, allocation_pct, await _current_reserve(db, cache, user_id, settings, rules), rules)
     _check_rule_input(tiers, [float(r.allocation_pct) for r in rules] + [float(allocation_pct)])
     rule = DipBuyRule(
         user_id=user_id,
@@ -460,6 +533,7 @@ async def update_rule(
     tiers: list[dict],
     is_active: bool,
     shrink_others: bool = False,
+    cache: Any = None,
 ) -> DipBuyRule:
     rules = await list_rules(db, user_id)
     rule = next((r for r in rules if r.id == rule_id), None)
@@ -467,8 +541,16 @@ async def update_rule(
         raise NotFoundError("추매 규칙을 찾을 수 없습니다")
     if any(r.index_ticker == index_ticker and r.id != rule_id for r in rules):
         raise ConflictError("이 지수의 추매 규칙이 이미 있어요.")
+    reserve: float | None = None
+
+    async def current_reserve() -> float:
+        nonlocal reserve
+        if reserve is None:
+            reserve = await _current_reserve(db, cache, user_id, await get_settings(db, user_id), rules)
+        return reserve
+
     if shrink_others:
-        _shrink_others([r for r in rules if r.id != rule_id], allocation_pct, await get_settings(db, user_id), rules)
+        _shrink_others([r for r in rules if r.id != rule_id], allocation_pct, await current_reserve(), rules)
     _check_rule_input(tiers, [float(r.allocation_pct) for r in rules if r.id != rule_id] + [float(allocation_pct)])
     if index_ticker != rule.index_ticker:
         # 기준 지수를 바꾸면 이전 지수 기준의 사이클 기록은 의미가 없다
@@ -486,8 +568,7 @@ async def update_rule(
         ]
         rule.notified_tiers = sorted(moved[int(t)] for t in rule.notified_tiers or [] if int(t) in moved)
         if rule.cycle_base_krw is not None and float(allocation_pct) != float(rule.allocation_pct):
-            settings = await get_settings(db, user_id)
-            pool = reserve_pool(float(settings.reserve_krw or 0) if settings else 0.0, [r.completed for r in rules])
+            pool = reserve_pool(await current_reserve(), [r.completed for r in rules])
             rule.cycle_base_krw = round(pool * float(allocation_pct) / 100, 2)
     rule.index_ticker = index_ticker
     rule.allocation_pct = float(allocation_pct)
@@ -496,6 +577,15 @@ async def update_rule(
     await db.commit()
     await db.refresh(rule)
     return rule
+
+
+def _picked_account(selected: list[uuid.UUID], account_id: uuid.UUID | None) -> uuid.UUID | None:
+    """추매한 계좌 — 고른 계좌 중 하나여야 한다. 안 보냈으면 고른 계좌가 하나일 때만 그 계좌."""
+    if account_id is None:
+        return selected[0] if len(selected) == 1 else None
+    if account_id not in selected:
+        raise BadRequestError("여윳돈으로 고른 계좌 중에서 산 계좌를 골라주세요.")
+    return account_id
 
 
 async def delete_rule(db: AsyncSession, user_id: uuid.UUID, rule_id: uuid.UUID) -> None:
@@ -510,22 +600,39 @@ async def mark_completed(
     user_id: uuid.UUID,
     rule_id: uuid.UUID,
     amount_krw: float | None,
+    account_id: uuid.UUID | None = None,
 ) -> DipBuyRule:
-    """그 규칙의 지금 도달한 미완료 구간을 완료로 기록하고 여윳돈에서 뺀다.
+    """그 규칙의 지금 도달한 미완료 구간을 완료로 기록한다. 직접 입력 여윳돈이면 거기서 뺀다.
 
     구간이 여럿이면 안내 금액 비율로 나눠 적는다. 설정·규칙 행을 잠가 두 번 누른 요청이 같은 구간을 두 번 적고
     여윳돈을 두 번 빼지 않게 한다 — 뒤 요청은 앞 요청이 끝난 뒤 DONE을 보고 400이 된다.
+    계좌 여윳돈(ACCOUNTS)이면 차감하지 않고 산 계좌(`account_id`, 고른 계좌가 하나면 그 계좌)를 함께 적는다 —
+    그 계좌 잔액이 다시 확정되기 전까지는 이 기록만큼 여윳돈에서 뺀다(`dip_buy_reserve.pending_spent`).
     """
-    drawdowns = await index_drawdowns(cache)  # 시세 조회는 잠그기 전에(락을 쥔 채 외부 I/O 금지)
+    # 시세·환율·계좌 현금은 잠그기 전에(락을 쥔 채 외부 I/O 금지)
+    drawdowns = await index_drawdowns(cache)
+    preview = await get_settings(db, user_id)
+    loaded = None
+    if preview is not None and reserve_source(preview) == "ACCOUNTS":
+        loaded = await load_reserve_accounts(db, cache, user_id, selected_account_ids(preview))
     settings = await get_settings(db, user_id, for_update=True)
     rules = await list_rules(db, user_id, for_update=True)
     rule = next((r for r in rules if r.id == rule_id), None)
     if rule is None or settings is None:
         raise NotFoundError("추매 규칙을 찾을 수 없습니다")
+    from_accounts = reserve_source(settings) == "ACCOUNTS"
+    if from_accounts and loaded is None:  # 잠그는 사이 출처를 바꾼 요청 — 드물어서 잠근 채 DB만 읽는다
+        loaded = await load_reserve_accounts(db, cache, user_id, selected_account_ids(settings))
+    picked = _picked_account(selected_account_ids(settings), account_id) if from_accounts else None
     reset_if_recovered(rule, drawdowns.get(rule.index_ticker))
     if not settings.is_active or not rule.is_active:
         raise BadRequestError("꺼 둔 추매 안내는 기록할 수 없어요.")
-    summary = next(s for s in summarize_rules(settings, rules, drawdowns) if s.rule is rule)
+    reserve_krw = (
+        resolve_from_accounts(settings, loaded, [r.completed for r in rules]).reserve_krw
+        if from_accounts and loaded is not None
+        else None
+    )
+    summary = next(s for s in summarize_rules(settings, rules, drawdowns, reserve_krw=reserve_krw) if s.rule is rule)
     due = [s for s in summary.statuses if s["state"] == "DUE"]
     if not due or summary.due_amount_krw <= 0:
         raise BadRequestError("지금 추매할 구간이 없어요.")
@@ -534,15 +641,22 @@ async def mark_completed(
         rule.cycle_base_krw = summary.base_krw
     weight_total = sum(s["amount_krw"] for s in due) or 1.0
     now = datetime.now(UTC).isoformat()
+    record_account = str(picked) if picked is not None else None
     rule.completed = [
         *(rule.completed or []),
         *(
-            {"tier": s["tier"], "amount_krw": round(spent * s["amount_krw"] / weight_total, 0), "done_at": now}
+            {
+                "tier": s["tier"],
+                "amount_krw": round(spent * s["amount_krw"] / weight_total, 0),
+                "done_at": now,
+                **({"account_id": record_account} if record_account else {}),
+            }
             for s in due
         ),
     ]
-    reserve = float(settings.reserve_krw or 0)
-    settings.reserve_krw = round(max(0.0, reserve - spent), 2)
+    if not from_accounts:
+        reserve = float(settings.reserve_krw or 0)
+        settings.reserve_krw = round(max(0.0, reserve - spent), 2)
     await db.commit()
     await db.refresh(rule)
     logger.info("dip_buy_completed", rule_id=str(rule.id), tiers=[s["tier"] for s in due], amount_krw=spent)

@@ -35,6 +35,8 @@ const HOLDINGS_QUERY_KEYS = [
   QUERY_KEYS.goalRecommendationBase,
   // 환전 계획의 보유 달러는 계좌 deposit_usd 합 (plans/97 B2)
   QUERY_KEYS.fxPlanBase,
+  // 낙폭 추매 여윳돈을 계좌 잔액에서 가져오면 동기화·잔액 수정이 여윳돈을 바꾼다 (plans/176)
+  QUERY_KEYS.dipBuy,
   QUERY_KEYS.actionItems,
   // 자산 합계 기준 카드 — 백엔드 sync도 같은 캐시를 지운다 (plans/110 D4)
   QUERY_KEYS.dcaAnalysis,

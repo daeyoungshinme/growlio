@@ -252,6 +252,7 @@ def dip_buy_template(
     app_link: str,
     *,
     is_catchup: bool = False,
+    reserve_from_accounts: bool = False,
 ) -> tuple[str, str]:
     """낙폭 추매 안내(plans/147·148). 주문은 하지 않는다 — 사용자가 직접 산다.
 
@@ -298,7 +299,8 @@ def dip_buy_template(
             prefix = "&nbsp;&nbsp;또는 " if i else "&nbsp;&nbsp;"
             text = f"{shares:g}주 · {value:,.0f} 원{usd_text}" if shares > 0 else "안내 금액이 1주 값에 못 미쳐요"
             rows.append((f"{prefix}{escape(name)}", text))
-    rows.append(("남은 여윳돈", f"{reserve_krw:,.0f} 원"))
+    # 계좌 여윳돈(plans/176)은 저장된 계좌 잔액 기준 — 동기화 전이면 실제 잔액과 다를 수 있다
+    rows.append(("남은 여윳돈 (계좌 잔액 기준)" if reserve_from_accounts else "남은 여윳돈", f"{reserve_krw:,.0f} 원"))
     note = (
         "적립과 별도로 정해 둔 여윳돈의 구간별 추매 안내예요. 같은 지수 ETF는 계좌에 맞는 것 하나를 고르세요. "
         "주문은 자동으로 나가지 않아요 — 직접 매수한 뒤 "

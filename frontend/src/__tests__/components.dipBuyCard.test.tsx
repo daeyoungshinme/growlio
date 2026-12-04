@@ -14,6 +14,11 @@ vi.mock("@/api/dipBuy", async (importOriginal) => ({
   deleteDipBuyRule: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/utils/toast", () => ({ toast: vi.fn() }));
+vi.mock("@/api/assets", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/assets")>()),
+  fetchAccounts: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("@/hooks/useExchangeRate", () => ({ useExchangeRate: () => 1400 }));
 
 import {
   completeDipBuy,
@@ -21,6 +26,7 @@ import {
   fetchDipBuyStatus,
   upsertDipBuySettings,
 } from "@/api/dipBuy";
+import { fetchAccounts, type AssetAccount } from "@/api/assets";
 import DipBuyCard from "@/components/invest/DipBuyCard";
 
 const rule = (over: Partial<DipBuyRule> = {}): DipBuyRule => ({
@@ -193,7 +199,7 @@ describe("DipBuyCard", () => {
     expect(input).toHaveValue("1200000");
     fireEvent.change(input, { target: { value: "1,170,000" } });
     fireEvent.click(screen.getByRole("button", { name: "기록하기" }));
-    await waitFor(() => expect(completeDipBuy).toHaveBeenCalledWith("rule-qqq", 1_170_000));
+    await waitFor(() => expect(completeDipBuy).toHaveBeenCalledWith("rule-qqq", 1_170_000, null));
   });
 
   it("기록 요청 중엔 '기록하기'를 다시 눌러도 한 번만 보낸다", async () => {
@@ -279,6 +285,9 @@ describe("DipBuyCard", () => {
         notify_mode: "MONTHLY_DAY",
         notify_day: 10,
         is_active: true,
+        reserve_source: "MANUAL",
+        reserve_account_ids: [],
+        reserve_keep_krw: 0,
       }),
     );
   });
@@ -371,5 +380,145 @@ describe("DipBuyCard", () => {
       await screen.findAllByText("여윳돈을 먼저 정하면 규칙을 추가할 수 있어요."),
     ).toHaveLength(2);
     expect(screen.queryByRole("button", { name: /규칙 추가/ })).not.toBeInTheDocument();
+  });
+
+  describe("계좌에서 가져온 여윳돈(plans/176)", () => {
+    const HOUR = 3_600_000;
+    const account = (over: Partial<AssetAccount>): AssetAccount =>
+      ({
+        id: "acc",
+        name: "계좌",
+        asset_type: "STOCK_KIS",
+        data_source: "KIS_API",
+        manual_amount: null,
+        manual_currency: "KRW",
+        deposit_krw: null,
+        deposit_usd: null,
+        is_active: true,
+        ...over,
+      }) as AssetAccount;
+
+    const accountStatus = (asOf: (string | null)[] = [new Date(Date.now() - HOUR).toISOString()]) =>
+      status({
+        settings: {
+          reserve_krw: 7_000_000,
+          notify_mode: "ON_REACH",
+          notify_day: null,
+          is_active: true,
+          reserve_source: "ACCOUNTS",
+          reserve_account_ids: asOf.map((_, i) => `acc-${i}`),
+          reserve_keep_krw: 1_000_000,
+          manual_reserve_krw: 3_000_000,
+          reserve_accounts: asOf.map((at, i) => ({
+            account_id: `acc-${i}`,
+            name: `증권${i}`,
+            asset_type: "STOCK_KIS",
+            deposit_krw: 4_000_000,
+            deposit_usd: 0,
+            cash_krw: 4_000_000,
+            as_of: at,
+          })),
+          pending_spent_krw: 0,
+          usd_rate_is_live: true,
+          missing_account_count: 0,
+        },
+      });
+
+    it("여윳돈 옆에 계좌 수를 보여주고 최근 잔액이면 동기화 안내를 띄우지 않는다", async () => {
+      vi.mocked(fetchDipBuyStatus).mockResolvedValue(accountStatus());
+      renderCard();
+      expect(await screen.findByText("계좌 1개 기준")).toBeInTheDocument();
+      expect(screen.getByText(/남은 여윳돈 700만원/)).toBeInTheDocument();
+      expect(screen.queryByText(/잔액이 오래됐어요/)).not.toBeInTheDocument();
+    });
+
+    it("잔액이 오래됐거나 확인 전인 계좌는 계좌관리 동기화로 안내한다", async () => {
+      const old = new Date(Date.now() - 4 * 24 * HOUR).toISOString();
+      vi.mocked(fetchDipBuyStatus).mockResolvedValue(accountStatus([old, null]));
+      renderCard();
+      expect(await screen.findByText(/증권0, 증권1 잔액이 오래됐어요/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "계좌관리에서 동기화" })).toHaveAttribute(
+        "href",
+        "/assets?tab=계좌관리",
+      );
+    });
+
+    it("계좌가 둘 이상이면 '추매했어요'에서 산 계좌를 골라 기록한다", async () => {
+      const now = new Date().toISOString();
+      vi.mocked(fetchDipBuyStatus).mockResolvedValue(accountStatus([now, now]));
+      renderCard();
+      fireEvent.click(await screen.findByRole("button", { name: "추매했어요" }));
+      fireEvent.change(screen.getByLabelText("산 계좌"), { target: { value: "acc-1" } });
+      fireEvent.click(screen.getByRole("button", { name: "기록하기" }));
+      await waitFor(() =>
+        expect(completeDipBuy).toHaveBeenCalledWith("rule-qqq", 1_200_000, "acc-1"),
+      );
+    });
+
+    it("계좌가 하나면 산 계좌를 묻지 않는다", async () => {
+      vi.mocked(fetchDipBuyStatus).mockResolvedValue(accountStatus());
+      renderCard();
+      fireEvent.click(await screen.findByRole("button", { name: "추매했어요" }));
+      expect(screen.queryByLabelText("산 계좌")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "기록하기" }));
+      await waitFor(() => expect(completeDipBuy).toHaveBeenCalledWith("rule-qqq", 1_200_000, null));
+    });
+
+    it("설정에서 계좌를 고르고 남겨둘 금액을 빼 예상 여윳돈을 보여준 뒤 저장한다", async () => {
+      vi.mocked(fetchAccounts).mockResolvedValue([
+        account({ id: "s1", name: "키움", deposit_krw: 2_000_000, deposit_usd: 1000 }),
+        account({
+          id: "b1",
+          name: "파킹통장",
+          asset_type: "BANK_ACCOUNT",
+          manual_amount: 5_000_000,
+        }),
+        account({ id: "r1", name: "아파트", asset_type: "REAL_ESTATE", manual_amount: 9e8 }),
+      ]);
+      vi.mocked(fetchDipBuyStatus).mockResolvedValue(status());
+      renderCard();
+      fireEvent.click((await screen.findAllByRole("button", { name: "설정" }))[0]!);
+      fireEvent.click(screen.getByRole("button", { name: "계좌에서 가져오기" }));
+      fireEvent.click(await screen.findByRole("checkbox", { name: /키움/ }));
+      fireEvent.click(screen.getByRole("checkbox", { name: /파킹통장/ }));
+      expect(screen.queryByRole("checkbox", { name: /아파트/ })).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("남겨둘 금액 (원)"), {
+        target: { value: "1000000" },
+      });
+      // 200만 + $1,000×1,400 + 500만 − 100만
+      expect(screen.getByText(/여윳돈 약 740만원/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() =>
+        expect(upsertDipBuySettings).toHaveBeenCalledWith({
+          reserve_krw: undefined,
+          notify_mode: "ON_REACH",
+          notify_day: null,
+          is_active: true,
+          reserve_source: "ACCOUNTS",
+          reserve_account_ids: ["s1", "b1"],
+          reserve_keep_krw: 1_000_000,
+        }),
+      );
+    });
+
+    it("계좌 모드에서 직접 입력으로 돌아가면 저장해 둔 직접 입력값을 채운다", async () => {
+      vi.mocked(fetchDipBuyStatus).mockResolvedValue(accountStatus());
+      renderCard();
+      fireEvent.click((await screen.findAllByRole("button", { name: "설정" }))[0]!);
+      fireEvent.click(screen.getByRole("button", { name: "직접 입력" }));
+      expect(screen.getByLabelText("추매용 여윳돈 (원)")).toHaveValue("3000000");
+    });
+
+    it("계좌를 하나도 안 고르면 저장하지 않는다", async () => {
+      vi.mocked(fetchDipBuyStatus).mockResolvedValue(status());
+      renderCard();
+      fireEvent.click((await screen.findAllByRole("button", { name: "설정" }))[0]!);
+      fireEvent.click(screen.getByRole("button", { name: "계좌에서 가져오기" }));
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "여윳돈으로 쓸 계좌를 하나 이상 골라주세요",
+      );
+      expect(upsertDipBuySettings).not.toHaveBeenCalled();
+    });
   });
 });

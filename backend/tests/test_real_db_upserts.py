@@ -292,6 +292,10 @@ async def test_dip_buy_mark_completed_serializes_double_submit():
             assert saved_settings is not None
             assert [c["tier"] for c in saved_rule.completed] == [0]
             assert float(saved_settings.reserve_krw) == 8_000_000  # 1천만 × 20% 한 번만
+            # plans/176 — 기존 행은 직접 입력(MANUAL), 계좌 목록은 JSONB 빈 배열
+            assert saved_settings.reserve_source == "MANUAL"
+            assert saved_settings.reserve_account_ids == []
+            assert float(saved_settings.reserve_keep_krw) == 0
     finally:
         async with AsyncSession(engine) as cleanup:
             await cleanup.execute(delete(User).where(User.id == user_id))

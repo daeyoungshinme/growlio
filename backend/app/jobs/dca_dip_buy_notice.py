@@ -274,6 +274,7 @@ async def _send(
             s.reserve_krw,
             s.dca_held_portfolios,
             is_catchup=catchup,
+            reserve_from_accounts=s.reserve is not None and s.reserve.from_accounts,
         ),
         push_title=title,
         push_body=body,

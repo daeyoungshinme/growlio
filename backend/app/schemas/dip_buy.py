@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas._validators import NonNegativeAmount, PositiveAmount
 from app.services.dip_buy_calculator import NOTIFY_DAY_RANGE, validate_tiers
+from app.services.dip_buy_reserve import MAX_RESERVE_ACCOUNTS
 
 DipBuyIndex = Literal["QQQ", "SPY"]
 NotifyMode = Literal["ON_REACH", "MONTHLY_DAY"]
+ReserveSource = Literal["MANUAL", "ACCOUNTS"]
 
 
 class DipBuyTier(BaseModel):
@@ -21,15 +23,24 @@ class DipBuyTier(BaseModel):
 
 
 class DipBuySettingsUpsert(BaseModel):
-    reserve_krw: NonNegativeAmount
+    # MANUAL이면 필수. ACCOUNTS면 생략 가능(저장값 유지)
+    reserve_krw: NonNegativeAmount | None = None
     notify_mode: NotifyMode = "ON_REACH"
     notify_day: int | None = Field(None, ge=NOTIFY_DAY_RANGE[0], le=NOTIFY_DAY_RANGE[1])
     is_active: bool = True
+    # 여윳돈 출처(plans/176) — ACCOUNTS면 고른 계좌 현금 합 − 남겨둘 금액
+    reserve_source: ReserveSource = "MANUAL"
+    reserve_account_ids: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_RESERVE_ACCOUNTS)
+    reserve_keep_krw: NonNegativeAmount = 0
 
     @model_validator(mode="after")
     def _day_required(self) -> DipBuySettingsUpsert:
         if self.notify_mode == "MONTHLY_DAY" and self.notify_day is None:
             raise ValueError("매달 알림 받을 날짜를 정해주세요.")
+        if self.reserve_source == "MANUAL" and self.reserve_krw is None:
+            raise ValueError("여윳돈 금액을 입력해주세요.")
+        if self.reserve_source == "ACCOUNTS" and not self.reserve_account_ids:
+            raise ValueError("여윳돈으로 쓸 계좌를 하나 이상 골라주세요.")
         return self
 
 
@@ -54,6 +65,8 @@ class DipBuyComplete(BaseModel):
     """추매 완료 기록 — `amount_krw`는 실제로 산 금액(없으면 안내 금액)."""
 
     amount_krw: PositiveAmount | None = None
+    # 산 계좌 — 계좌 여윳돈일 때 고른 계좌 중 하나(하나뿐이면 생략 가능)
+    account_id: uuid.UUID | None = None
 
 
 class DipBuyTierStatus(BaseModel):
@@ -80,11 +93,29 @@ class DipBuyEtf(BaseModel):
     tier_price_usd: list[float] | None = None  # 해외 종목·환율 실값일 때만
 
 
+class DipBuyReserveAccountOut(BaseModel):
+    account_id: uuid.UUID
+    name: str
+    asset_type: str
+    deposit_krw: float
+    deposit_usd: float  # 여행 등 추가 환전 항목에 둔 달러를 뺀 값
+    cash_krw: float  # 원화 + 달러 환산
+    as_of: datetime | None  # 잔액 기준 시각(브로커는 마지막 동기화, 수기는 마지막 수정)
+
+
 class DipBuySettingsOut(BaseModel):
-    reserve_krw: float
+    reserve_krw: float  # 지금 여윳돈 — ACCOUNTS면 계산값
     notify_mode: NotifyMode
     notify_day: int | None
     is_active: bool
+    reserve_source: ReserveSource = "MANUAL"
+    reserve_account_ids: list[uuid.UUID] = []
+    reserve_keep_krw: float = 0
+    manual_reserve_krw: float = 0  # 직접 입력 저장값(계좌 모드에서 직접 입력으로 돌아갈 때 채우는 값)
+    reserve_accounts: list[DipBuyReserveAccountOut] = []
+    pending_spent_krw: float = 0  # 계좌 잔액에 아직 반영 안 된 추매액
+    usd_rate_is_live: bool = True
+    missing_account_count: int = 0  # 골랐지만 지금은 없는(삭제된) 계좌 수
 
 
 class DipBuyRuleStatus(BaseModel):

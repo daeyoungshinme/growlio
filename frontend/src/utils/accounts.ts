@@ -29,6 +29,12 @@ export function isBankAccount(assetType: string): boolean {
   return BANK_TYPES.includes(assetType);
 }
 
+/** 낙폭 추매 여윳돈으로 고를 수 있는 계좌 — 증권 계좌(예수금)·은행/예금 계좌(잔액).
+ * 백엔드 `dip_buy_reserve.ELIGIBLE_RESERVE_ASSET_TYPES`와 같은 규칙(plans/176) */
+export function isDipBuyReserveAccount(assetType: string): boolean {
+  return STOCK_TYPES.includes(assetType) || assetType === "BANK_ACCOUNT" || assetType === "DEPOSIT";
+}
+
 /** `sync_paused` 계좌를 동기화하려 할 때의 안내 — 운영 서버는 키움에 IP를 등록할 수 없다 */
 export const SYNC_PAUSED_MESSAGE =
   "이 서버에서는 키움 계좌를 동기화하지 않아요. 로컬 PC에서 동기화해 주세요";
