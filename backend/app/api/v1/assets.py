@@ -127,6 +127,18 @@ def _balance_changed(before: dict[str, Any], account: AssetAccount, req: AssetAc
     return not sends_deposit and _money_changed(before["manual_amount"], account.manual_amount)
 
 
+def _cash_krw(account: AssetAccount, usd_rate: float) -> float:
+    return float(account.deposit_krw or 0) + float(account.deposit_usd or 0) * usd_rate
+
+
+def _cash_krw_before(before: dict[str, Any], usd_rate: float) -> float:
+    """수정 전 현금(같은 환율). 예수금 칸 없이 manual_amount만 있던 옛 계좌는 그 금액 — 0으로 보면 처음 예수금을
+    적을 때 잔액 전체가 입금으로 잡힌다."""
+    if before["deposit_krw"] is None and before["deposit_usd"] is None:
+        return float(before["manual_amount"] or 0)
+    return float(before["deposit_krw"] or 0) + float(before["deposit_usd"] or 0) * usd_rate
+
+
 def _calc_manual_snap_amount(account: AssetAccount) -> float:
     """manual_amount에서 부동산 모기지를 차감한 스냅샷 저장용 금액을 반환한다."""
     return calc_net_asset_amount(account.manual_amount, account.asset_type, account.real_estate_details)
@@ -359,8 +371,14 @@ async def update_account(
     needs_snapshot = req.manual_amount is not None or (
         account.asset_type == "REAL_ESTATE" and req.real_estate_details is not None
     )
-    deposit_trigger = req.deposit_krw is not None or req.deposit_usd is not None
-    if needs_snapshot and account.manual_amount and not deposit_trigger:
+    deposit_sent = req.deposit_krw is not None or req.deposit_usd is not None
+    # 옛 앱은 이름만 바꿔도 같은 예수금을 다시 보낸다 — 값이 그대로면 스냅샷을 다시 쓰지도, 입출금을 남기지도 않는다
+    # (plans/179 A). 예수금이 오면 manual_amount 분기도 막는다 — 환율 환산 합계라 보유종목 평가액이 빠진 값이다
+    deposit_trigger = deposit_sent and (
+        _money_changed(balance_before["deposit_krw"], account.deposit_krw)
+        or _money_changed(balance_before["deposit_usd"], account.deposit_usd)
+    )
+    if needs_snapshot and account.manual_amount and not deposit_sent:
         await upsert_snapshot(
             db,
             account_id=account.id,
@@ -373,16 +391,17 @@ async def update_account(
     if deposit_trigger:
         cache = await get_cache_store()
         # 현금 계좌는 아래에서 차액이 영구 입출금 행이 된다 — 달러 잔액을 fallback 환율로 환산해 기록하면 되돌릴 수 없다
-        usd_rate = await require_live_usd_krw(cache) if account.deposit_usd else 1.0
-        _, total = await write_manual_deposit_snapshot(
-            db, account, latest_snap=latest_snap, positions=pos_list, usd_rate=usd_rate
-        )
+        has_usd = bool(account.deposit_usd) or bool(balance_before["deposit_usd"])
+        usd_rate = await require_live_usd_krw(cache) if has_usd else 1.0
+        await write_manual_deposit_snapshot(db, account, latest_snap=latest_snap, positions=pos_list, usd_rate=usd_rate)
         if latest_snap is not None and account.asset_type in _CASH_ASSET_TYPES:
             # 현금성 계좌는 시장가 변동이 없으므로 잔액 변화 = 순수 입출금.
             # 거래내역으로 기록하지 않으면 이 변화분이 통째로 "투자 수익"으로 오인되어
             # 홈탭 누적 수익률(Modified Dietz)이 왜곡된다. 최초 스냅샷(latest_snap is None)은
             # 기준값(base) 자체이므로 거래로 잡지 않는다 — 이중계산 방지.
-            delta = total - float(latest_snap.amount_krw)
+            # 입출금은 이번 수정 전후 예수금 차이를 같은 환율로 잰다 — 직전 스냅샷과 비교하면 그 뒤의 달러 환율
+            # 변동(정기 동기화가 매일 재평가)이 입출금으로 섞여 환차익이 원금 취급된다(plans/179 A)
+            delta = round(_cash_krw(account, usd_rate) - _cash_krw_before(balance_before, usd_rate), 2)
             if delta != 0:
                 db.add(
                     Transaction(
