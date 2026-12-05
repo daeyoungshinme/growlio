@@ -37,6 +37,8 @@ export default function BankAccountModal({ initialAccount, onClose, onSubmit, is
     usdAsKrw,
     totalKrw,
     usdPending,
+    krwChanged,
+    usdChanged,
     setDepositKrw,
     setDepositUsd,
   } = useCurrencyInput(
@@ -51,9 +53,15 @@ export default function BankAccountModal({ initialAccount, onClose, onSubmit, is
       institution: form.institution || (initialAccount ? null : undefined),
       asset_type: form.asset_type,
       data_source: "MANUAL",
-      deposit_krw: depositKrw ?? 0,
-      deposit_usd: depositUsd ?? 0,
-      manual_amount: totalKrw > 0 ? totalKrw : undefined,
+      // 수정은 잔액을 바꿨을 때만 보낸다(plans/178 A2). 바꿨으면 원화·달러·합계를 함께 — 예수금 없이 manual_amount만
+      // 있던 옛 계좌는 원화 칸이 manual_amount로 채워져 있어 하나만 보내면 나머지가 0으로 계산된다
+      ...(!isEdit || krwChanged || usdChanged
+        ? {
+            deposit_krw: depositKrw ?? 0,
+            deposit_usd: depositUsd ?? 0,
+            manual_amount: totalKrw > 0 ? totalKrw : undefined,
+          }
+        : {}),
       notes: form.notes || (initialAccount ? null : undefined),
       include_in_total: form.include_in_total,
       tax_type: form.tax_type,

@@ -130,6 +130,82 @@ class TestUpdateAccount:
         assert resp.status_code == 404
 
 
+class TestManualUpdatedAtOnlyOnBalanceChange:
+    """plans/178 A1: 수정 모달은 금액을 안 고쳐도 예수금을 보낸다 — 값이 실제로 바뀔 때만 기준 시각을 찍는다."""
+
+    def _put(self, account, payload, usd_rate: float = 1_300.0):
+        user = make_user()
+        account.user_id = user.id
+        db = make_mock_db()
+        db.scalar = AsyncMock(return_value=account)
+        db.refresh = AsyncMock()
+        app = setup_app(user, db)
+        with (
+            patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
+            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=usd_rate)),
+            patch("app.api.v1.assets.get_latest_snapshot_with_positions", AsyncMock(return_value=(None, []))),
+            patch("app.api.v1.assets.write_manual_deposit_snapshot", AsyncMock(return_value=(None, 0.0))),
+            patch("app.api.v1.assets.upsert_snapshot", AsyncMock()),
+            TestClient(app, raise_server_exceptions=False) as client,
+        ):
+            resp = client.put(f"/api/v1/assets/{account.id}", json=payload)
+        assert resp.status_code == 200
+        return account
+
+    def _bank(self):
+        account = _make_account(uuid.uuid4())
+        account.asset_type = "BANK_ACCOUNT"
+        account.deposit_krw = 500_000.0
+        account.deposit_usd = 100.0
+        account.manual_amount = 630_000.0
+        account.deposit_usd_synced_at = datetime(2026, 12, 1, tzinfo=UTC)
+        return account
+
+    def test_rename_with_same_deposits_does_not_stamp(self, override_settings):
+        # 은행 모달은 달러를 지금 환율로 환산한 manual_amount도 보내 저장마다 값이 다르다 — 이것도 금액 수정이 아니다
+        account = self._put(
+            self._bank(),
+            {"name": "새 이름", "deposit_krw": 500_000.0, "deposit_usd": 100.0, "manual_amount": 640_000.0},
+        )
+        assert account.manual_updated_at is None
+        assert account.deposit_usd_synced_at == datetime(2026, 12, 1, tzinfo=UTC)
+
+    def test_changed_deposit_krw_stamps(self, override_settings):
+        account = self._put(self._bank(), {"deposit_krw": 400_000.0, "deposit_usd": 100.0})
+        assert account.manual_updated_at is not None
+        assert account.deposit_usd_synced_at == datetime(2026, 12, 1, tzinfo=UTC)
+
+    def test_changed_deposit_usd_stamps_both(self, override_settings):
+        account = self._put(self._bank(), {"deposit_krw": 500_000.0, "deposit_usd": 50.0})
+        assert account.manual_updated_at is not None
+        assert account.deposit_usd_synced_at != datetime(2026, 12, 1, tzinfo=UTC)
+
+    def test_manual_amount_only_request_compares_manual_amount(self, override_settings):
+        account = _make_account(uuid.uuid4())
+        account.asset_type = "REAL_ESTATE"
+        account.manual_amount = 500_000_000.0
+        same = self._put(account, {"name": "집", "manual_amount": 500_000_000.0})
+        assert same.manual_updated_at is None
+        changed = self._put(same, {"manual_amount": 520_000_000.0})
+        assert changed.manual_updated_at is not None
+
+    def test_real_estate_details_change_stamps(self, override_settings):
+        account = _make_account(uuid.uuid4())
+        account.asset_type = "REAL_ESTATE"
+        account.manual_amount = 500_000_000.0
+        details = {
+            "address": "서울",
+            "property_type": "APARTMENT",
+            "purchase_price_krw": 400_000_000.0,
+            "mortgage_balance_krw": 100_000_000.0,
+        }
+        account.real_estate_details = dict(details)  # 저장값도 exclude_none으로 덤프된 모양
+        same = self._put(account, {"real_estate_details": details})
+        assert same.manual_updated_at is None
+        changed = self._put(same, {"real_estate_details": {**details, "mortgage_balance_krw": 50_000_000.0}})
+        assert changed.manual_updated_at is not None
+
+
 class TestMockModeFlag:
     """is_mock_mode 컬럼 기본값이 True라 모의투자가 없는 계좌도 True로 저장돼 있다(plans/167 B)."""
 
@@ -390,8 +466,8 @@ class TestUpdateAccountManualStockSnapshotConsistency:
         assert upsert_calls[0]["amount_krw"] == 150_000.0 + 1_000_000.0 + 0.0
         mock_sync_pos.assert_called_once()
         assert mock_sync_pos.call_args.kwargs["positions"] == [position]
-        # 사용자가 금액을 고친 수정만 기준 시각을 찍는다 — 낙폭 추매 여윳돈 기준 시각(plans/177 A1)
-        assert account.manual_updated_at is not None
+        # 모달이 같은 예수금을 다시 보낸 저장은 금액 수정이 아니다 — 낙폭 추매 여윳돈 기준 시각(plans/177 A1·178 A1)
+        assert account.manual_updated_at is None
 
     @pytest.mark.parametrize(("new_usd", "stamped"), [(250.0, True), (0.0, False)])
     def test_edited_deposit_usd_stamps_synced_at(self, override_settings, new_usd, stamped):
