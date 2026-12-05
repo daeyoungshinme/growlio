@@ -48,6 +48,7 @@
 - [ ] **깨우기 시간대 적용** — PR 머지·Render 배포 뒤 공유 Supabase SQL Editor에서 `backend/scripts/supabase_keepalive_cron.sql`을 다시 실행(같은 이름이면 덮어쓴다) → 다음 평일 아침 카드의 새 중단 0과 Render 사용 시간 확인. 01:00~07:20에 맞춘 자동 실행이 있으면 시각을 옮긴다 (168)
 - [ ] **Actions 백업 알림 중복 확인** — Secrets·Variable 등록과 `alerts-fallback` 수동 실행 성공은 2026-12-01 확인(run 46556313755, 4개 잡 DB 연결·정상 종료). 남은 것: Render가 이미 보낸 날 발송 0건·`alert_history` 중복 없음 (163 C·164)
 - [ ] **Actions 백업 실행 시각** — 머지 뒤 3일간 `gh run list --workflow alerts-fallback.yml`로 매일 한 번은 18~21시(KST)에 도는지 확인 → 계속 빠지면 cron 간격을 좁힌다 (169 B)
+  - 2026-12-05 실측: 하루 8회 예정 중 1~2회만 실행(KST 12-03 03:31 / 12-04 15:58 / 12-05 03:04·10:01), **18~21시 창 실행 0일**, 12-03은 08~21시 창도 놓침. 대부분 지연이 아니라 누락이다. 사용자 결정: 지금은 유지(Render가 정상이면 Render가 보낸다). 다시 손댈 때 후보 — ① cron을 KST 08~21시에 해당하는 UTC 시각만 매시간(public 저장소라 무료), ② 공유 Supabase pg_cron이 저녁 시각에 GitHub `workflow_dispatch`를 호출(정시 보장, actions:write 토큰을 Supabase에 저장해야 함). 중복 실행은 잡의 `claim_durable`이 막는다
 - [ ] **07:50 체결 계좌 동기화** — 밤 미국장 체결 다음 평일 아침 로그 `post_execution_sync_start`와 계좌 동기화 시각 확인 (169 C1)
 - [ ] **정기 적립 늦은 실행·추매 보충 실동작** — 다음 적립일에 정시 또는 늦은 실행 기록, 추매 알림 수신, 빠짐 알림(`DCA_MISSED`)이 서버 중단 때만 오는지. 국내 몫이 장 밖에 만들어졌으면(늦은 실행·저녁 시각) 국내 leg가 EXPIRED 없이 다음 국내 개장 + 대기 뒤 체결됐는지 (163 A·164 A·165 A)
 - [ ] **2028학년도 수능일(2027년 11월 예정) 발표** → `backend/app/utils/market_hours.py`의 `_KRX_CSAT_DAYS`에 추가하고 휴장 테스트 케이스를 넣는다. 현재는 2026-11-19만 있다 (128)
