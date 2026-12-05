@@ -76,6 +76,8 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
     totalKrw,
     hasAnyDeposit,
     usdPending,
+    krwChanged,
+    usdChanged,
     setDepositKrw,
     setDepositUsd,
   } = useCurrencyInput(
@@ -164,8 +166,11 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
       include_in_total: form.include_in_total,
       krw_overseas_order:
         initialAccount.asset_type === "STOCK_KIWOOM" ? form.krw_overseas_order : undefined,
-      deposit_krw: depositKrw ?? 0,
-      deposit_usd: depositUsd ?? 0,
+      // 바꾼 예수금만 보낸다 — 연 시점 값을 다시 보내면 그 사이 동기화된 예수금을 옛 값으로 되돌리고, 서버가 금액을
+      // 고친 것으로 보고 기준 시각을 찍는다(plans/178 A2)
+      ...(krwChanged || usdChanged
+        ? { deposit_krw: depositKrw ?? 0, deposit_usd: depositUsd ?? 0 }
+        : {}),
       tax_type: form.tax_type,
       investment_horizon: form.investment_horizon ?? null,
       isa_open_date: form.tax_type === "ISA" ? (form.isa_open_date ?? null) : undefined,

@@ -274,10 +274,21 @@ describe("StockAccountModal — 데이터 소스 전환·제출 페이로드", (
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
 
     const payload = onSubmit.mock.calls[0]![0];
-    expect(payload).toMatchObject({ tax_type: "GENERAL", deposit_krw: 1000, deposit_usd: 0 });
+    expect(payload).toMatchObject({ tax_type: "GENERAL" });
+    // 안 고친 예수금은 보내지 않는다 — 그 사이 동기화된 값을 되돌리지 않게(plans/178 A2)
+    expect(payload).not.toHaveProperty("deposit_krw");
+    expect(payload).not.toHaveProperty("deposit_usd");
     expect(payload.isa_type).toBeUndefined();
     expect(payload.isa_open_date).toBeUndefined();
     expect(payload).not.toHaveProperty("kiwoom_app_key");
+  });
+
+  it("수정 시 예수금을 고치면 원화·달러를 함께 보낸다", () => {
+    const onSubmit = renderWithSubmit(makeAccount({ deposit_krw: 1000, deposit_usd: 5 }));
+    fireEvent.change(byId("stock-deposit-krw-edit"), { target: { value: "2000" } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ deposit_krw: 2000, deposit_usd: 5 });
   });
 });
 
