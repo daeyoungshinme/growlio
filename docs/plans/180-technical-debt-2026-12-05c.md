@@ -25,3 +25,7 @@
 ## 검증
 
 - 백엔드 ruff·format·mypy 통과, pytest 4671 통과(프론트 변경 없음)
+
+## 재감사 (2026-12-05)
+
+코드 결함 0건. `release_read_connection`은 `expire_on_commit=False`·계좌 조회 무잠금이라 안전하고, 실환율 필수 경로(`external.py` nestlio 입출금·`positions.py`)는 모두 커밋 전에 받아 503이면 함께 롤백된다. nestlio 입출금이 계좌 행을 잠근 채 환율을 받는 점은 캐시 적중이 대부분이라 유지.
