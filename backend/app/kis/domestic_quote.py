@@ -60,9 +60,11 @@ async def _fetch_dividend_fields(
     rate_fields: tuple[str, ...],
     amount_fields: tuple[str, ...],
 ) -> tuple[float, float]:
-    """inquire-price 응답에서 (배당률 %, 주당 배당금)을 읽는다. 조회 불가·오류 응답은 (0, 0).
+    """inquire-price 응답에서 (배당률 %, 주당 배당금)을 읽는다. 없는 종목(HTTP 400·404)은 (0, 0).
 
     필드명이 API 버전에 따라 다를 수 있어 앞쪽 필드부터 값이 있는 것을 쓴다.
+    논리 오류(`rt_cd != "0"`)는 `kis_request`가 `KisApiError`로 던진다 — 배당 폴백 체인(`dividend/fetcher._try_kis`)이
+    실패로 받아 다음 소스로 넘어간다.
     """
     headers = {
         "authorization": f"Bearer {access_token}",
@@ -86,11 +88,6 @@ async def _fetch_dividend_fields(
             logger.debug(f"{event_prefix}_http_error", ticker=ticker, status=e.response.status_code)
             return 0.0, 0.0
         raise
-
-    rt_cd = data.get("rt_cd")
-    if rt_cd != "0":
-        logger.debug(f"{event_prefix}_api_error", ticker=ticker, rt_cd=rt_cd, msg=data.get("msg1"))
-        return 0.0, 0.0
 
     output = data.get("output", {})
     # 값이 있는 첫 필드를 쓴다 — 파싱 오류 로그에도 실제로 읽은 필드명을 남긴다
