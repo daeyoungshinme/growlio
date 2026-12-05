@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -97,6 +98,33 @@ def _account_response(account: AssetAccount) -> AssetAccountResponse:
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 router.include_router(_positions_module.router)
+
+
+def _money_changed(before: Any, after: Any) -> bool:
+    """금액 두 개가 원 단위(소수 2자리)에서 다른지. None은 0과 다르게 본다."""
+    if before is None or after is None:
+        return before is not after
+    return round(float(before), 2) != round(float(after), 2)
+
+
+_BALANCE_FIELDS = ("deposit_krw", "deposit_usd", "manual_amount", "real_estate_details")
+
+
+def _balance_changed(before: dict[str, Any], account: AssetAccount, req: AssetAccountUpdate) -> bool:
+    """계좌 수정이 잔액·시세를 실제로 바꿨는지 — `manual_updated_at`(낙폭 추매 여윳돈 기준 시각)을 찍을지 판정.
+
+    수정 모달은 금액을 안 고쳐도 예수금을 함께 보낸다. 요청에 있다는 것만으로 찍으면 이름만 바꾼 저장도 아직 안 뺀
+    추매를 반영된 것으로 보이게 한다(plans/178 A1). `manual_amount`는 예수금을 함께 보내는 계좌에선 달러를 실시간
+    환율로 환산한 합계라 저장마다 달라진다 — 예수금이 없는 요청(부동산·옛 클라이언트)에서만 본다.
+    """
+    if _money_changed(before["deposit_krw"], account.deposit_krw):
+        return True
+    if _money_changed(before["deposit_usd"], account.deposit_usd):
+        return True
+    if before["real_estate_details"] != account.real_estate_details:
+        return True
+    sends_deposit = req.deposit_krw is not None or req.deposit_usd is not None
+    return not sends_deposit and _money_changed(before["manual_amount"], account.manual_amount)
 
 
 def _calc_manual_snap_amount(account: AssetAccount) -> float:
@@ -293,10 +321,10 @@ async def update_account(
         raise BadRequestError("계좌를 비활성화하려면 삭제 기능을 사용해주세요")
 
     update_fields = req.model_dump(exclude_none=True, exclude=CREDENTIAL_FIELDS | {"is_active"})
-    usd_before = account.deposit_usd
+    balance_before = {f: getattr(account, f) for f in _BALANCE_FIELDS}
     for field, value in update_fields.items():
         setattr(account, field, value)
-    if "deposit_usd" in update_fields and update_fields["deposit_usd"] != usd_before:
+    if "deposit_usd" in update_fields and _money_changed(balance_before["deposit_usd"], update_fields["deposit_usd"]):
         # 사용자가 고친 달러도 그 시각에 확정된 값이다 — 옛 동기화 시각을 붙인 채 보이지 않게(plans/132 B4)
         account.deposit_usd_synced_at = datetime.now(UTC)
     # 지울 수 있는 항목만 null을 반영한다 — 금액·이름 등은 null이어도 기존 값 유지
@@ -314,12 +342,7 @@ async def update_account(
             await delete_issued_tokens(db, account.id, spec)
             stale_token_specs.append(spec)
 
-    if (
-        req.manual_amount is not None
-        or req.deposit_krw is not None
-        or req.deposit_usd is not None
-        or req.real_estate_details is not None
-    ):
+    if _balance_changed(balance_before, account, req):
         account.manual_updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(account)
