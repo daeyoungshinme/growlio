@@ -339,6 +339,71 @@ class TestUpdateAccountCashTransaction:
         assert resp.status_code == 200
         assert db.add.call_count == 0
 
+    def _put_cash(self, account, payload, *, snap_amount: float, rate: float = 1_420.0):
+        """직전 스냅샷 금액·현재 환율을 정해 PUT하고 (db, upsert mock)을 돌려준다."""
+        user = make_user()
+        account.user_id = user.id
+        db = make_mock_db()
+        db.scalar = AsyncMock(return_value=account)
+        db.refresh = AsyncMock(side_effect=lambda obj: None)
+        app = setup_app(user, db)
+        latest_snap = SimpleNamespace(amount_krw=snap_amount, invested_amount=None, unrealized_pnl=None)
+        upsert = AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4()))
+        with (
+            patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
+            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=rate)),
+            patch("app.api.v1.assets.get_latest_snapshot_with_positions", AsyncMock(return_value=(latest_snap, []))),
+            patch("app.services.accounts.snapshot_service.upsert_snapshot", upsert),
+            patch("app.api.v1.assets.upsert_snapshot", upsert),
+            TestClient(app, raise_server_exceptions=False) as client,
+        ):
+            resp = client.put(f"/api/v1/assets/{account.id}", json=payload)
+        assert resp.status_code == 200
+        return db, upsert
+
+    def _usd_bank(self):
+        account = self._make_cash_account(uuid.uuid4(), deposit_krw=1_000_000.0)
+        account.deposit_usd = 1_000.0
+        return account
+
+    def test_fx_drift_is_not_recorded_as_flow(self, override_settings):
+        """plans/179 A: 직전 스냅샷은 어제 환율(1,400) — 원화만 10만 원 줄이면 출금은 정확히 10만 원이다."""
+        db, _ = self._put_cash(
+            self._usd_bank(), {"deposit_krw": 900_000.0, "deposit_usd": 1_000.0}, snap_amount=2_400_000.0
+        )
+        assert db.add.call_count == 1
+        tx = db.add.call_args_list[0].args[0]
+        assert tx.transaction_type == "WITHDRAWAL"
+        assert tx.amount == 100_000.0
+
+    def test_usd_change_is_valued_at_current_rate(self, override_settings):
+        db, _ = self._put_cash(
+            self._usd_bank(), {"deposit_krw": 1_000_000.0, "deposit_usd": 1_500.0}, snap_amount=2_400_000.0
+        )
+        tx = db.add.call_args_list[0].args[0]
+        assert tx.transaction_type == "DEPOSIT"
+        assert tx.amount == 500 * 1_420.0
+
+    def test_resent_same_deposits_writes_nothing(self, override_settings):
+        """옛 앱은 이름만 바꿔도 같은 예수금과 환율 환산 합계를 보낸다 — 스냅샷도 입출금도 없다."""
+        db, upsert = self._put_cash(
+            self._usd_bank(),
+            {"name": "새 이름", "deposit_krw": 1_000_000.0, "deposit_usd": 1_000.0, "manual_amount": 2_420_000.0},
+            snap_amount=2_400_000.0,
+        )
+        assert db.add.call_count == 0
+        upsert.assert_not_called()
+
+    def test_legacy_manual_amount_account_first_deposit_entry(self, override_settings):
+        """예수금 칸 없이 manual_amount만 있던 옛 계좌 — 처음 예수금을 적어도 잔액 전체가 입금이 되지 않는다."""
+        account = self._make_cash_account(uuid.uuid4(), deposit_krw=1_000_000.0)
+        account.deposit_krw = None
+        account.manual_amount = 1_000_000.0
+        db, _ = self._put_cash(account, {"deposit_krw": 1_200_000.0, "deposit_usd": 0.0}, snap_amount=1_000_000.0)
+        tx = db.add.call_args_list[0].args[0]
+        assert tx.transaction_type == "DEPOSIT"
+        assert tx.amount == 200_000.0
+
     def test_first_snapshot_creates_no_transaction(self, override_settings):
         """계좌의 최초 스냅샷(latest_snap is None)은 base 값이므로 거래로 잡지 않는다."""
         user = make_user()
@@ -405,9 +470,10 @@ class TestUpdateAccountManualStockSnapshotConsistency:
     def test_position_value_preserved_when_manual_amount_and_deposit_sent_together(self, override_settings):
         user = make_user()
         account = _make_account(user.id)
-        account.deposit_krw = 1_000_000.0
+        # 예수금을 실제로 고친 저장 — 같은 값 재전송은 스냅샷을 다시 쓰지 않는다(plans/179 A)
+        account.deposit_krw = 900_000.0
         account.deposit_usd = 0.0
-        account.manual_amount = 1_000_000.0
+        account.manual_amount = 900_000.0
         db = make_mock_db()
         db.scalar = AsyncMock(return_value=account)
         db.refresh = AsyncMock(side_effect=lambda obj: None)
@@ -466,8 +532,8 @@ class TestUpdateAccountManualStockSnapshotConsistency:
         assert upsert_calls[0]["amount_krw"] == 150_000.0 + 1_000_000.0 + 0.0
         mock_sync_pos.assert_called_once()
         assert mock_sync_pos.call_args.kwargs["positions"] == [position]
-        # 모달이 같은 예수금을 다시 보낸 저장은 금액 수정이 아니다 — 낙폭 추매 여윳돈 기준 시각(plans/177 A1·178 A1)
-        assert account.manual_updated_at is None
+        # 예수금을 고친 수정이라 기준 시각을 찍는다(plans/177 A1·178 A1)
+        assert account.manual_updated_at is not None
 
     @pytest.mark.parametrize(("new_usd", "stamped"), [(250.0, True), (0.0, False)])
     def test_edited_deposit_usd_stamps_synced_at(self, override_settings, new_usd, stamped):
