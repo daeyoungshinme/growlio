@@ -6,7 +6,7 @@
 
 _공통/입력_
 
-- `useExchangeRate` · `useForm` · `useStockSearch` · `useCurrencyInput` · `useCapsLockWarning` · `useTransactionFormState` · `useUsdAmountInput`(달러 입력, 저장은 항상 원화) · `useTradeDateUsdRate`(수기 해외 매매 환산 — 거래일 종가, 실패 시 현재 환율로 대신하고 안내)
+- `useExchangeRate` · `useForm` · `useStockSearch` · `useCurrencyInput`(수정 모달은 `krwChanged`·`usdChanged`일 때만 예수금 전송 — 연 시점 값을 다시 보내면 동기화 값을 되돌린다) · `useCapsLockWarning` · `useTransactionFormState` · `useUsdAmountInput`(달러 입력, 저장은 항상 원화) · `useTradeDateUsdRate`(수기 해외 매매 환산 — 거래일 종가, 실패 시 현재 환율로 대신하고 안내)
 - `useCollapsible` — `[isOpen, toggle, setIsOpen]`(setter 참조 고정)
 - `useLatestRef` — 한 번 등록하는 네이티브 리스너에서 최신 값 읽기. `useNavigate()`는 경로마다 새 함수라 effect deps에 넣으면 이동마다 재등록됨
 - `useTimeout` — 언마운트 시 해제되는 setTimeout. 상태를 바꾸는 지연 콜백은 맨 `setTimeout` 대신 이것
