@@ -12,6 +12,7 @@ from app.api.v1 import positions as _positions_module
 from app.api.v1._account_deps import get_owned_account as _get_owned_account
 from app.constants import MOCK_CAPABLE_ASSET_TYPES, uses_mock_trading
 from app.core.cache_store import get_cache_store
+from app.core.database import release_read_connection
 from app.exceptions import BadRequestError, ConflictError
 from app.kis.auth import promote_user_token_to_account
 from app.kiwoom.client import KiwoomTokenIssueError
@@ -137,6 +138,22 @@ def _cash_krw_before(before: dict[str, Any], usd_rate: float) -> float:
     if before["deposit_krw"] is None and before["deposit_usd"] is None:
         return float(before["manual_amount"] or 0)
     return float(before["deposit_krw"] or 0) + float(before["deposit_usd"] or 0) * usd_rate
+
+
+async def _live_rate_for_deposit_change(db: AsyncSession, account: AssetAccount, req: AssetAccountUpdate) -> float:
+    """달러가 걸린 예수금 변경이면 실환율(없으면 503), 아니면 1.0 — 계좌를 바꾸기 전에 부른다.
+
+    커밋 뒤에 받다 503이 나면 예수금만 저장되고 스냅샷·입출금은 빠진다. 같은 값으로 다시 저장하면 "그대로"라
+    처리하지 않으므로 그 입출금은 끝내 기록되지 않고, 다음 동기화가 잔액 변화를 수익으로 잡는다(plans/180 A).
+    """
+    changing = (req.deposit_krw is not None and _money_changed(account.deposit_krw, req.deposit_krw)) or (
+        req.deposit_usd is not None and _money_changed(account.deposit_usd, req.deposit_usd)
+    )
+    usd_after = req.deposit_usd if req.deposit_usd is not None else account.deposit_usd
+    if not changing or not (usd_after or account.deposit_usd):
+        return 1.0
+    await release_read_connection(db)  # 외부 환율 조회 동안 커넥션을 쥐지 않는다(변경 전이라 반납해도 안전)
+    return await require_live_usd_krw(await get_cache_store())
 
 
 def _calc_manual_snap_amount(account: AssetAccount) -> float:
@@ -332,6 +349,9 @@ async def update_account(
     if req.is_active is False:
         raise BadRequestError("계좌를 비활성화하려면 삭제 기능을 사용해주세요")
 
+    # 계좌를 바꾸기 **전에** 받는다 — 503이면 아무것도 저장되지 않아야 다시 저장할 때 처리된다(plans/180 A)
+    usd_rate = await _live_rate_for_deposit_change(db, account, req)
+
     update_fields = req.model_dump(exclude_none=True, exclude=CREDENTIAL_FIELDS | {"is_active"})
     balance_before = {f: getattr(account, f) for f in _BALANCE_FIELDS}
     for field, value in update_fields.items():
@@ -389,10 +409,7 @@ async def update_account(
         )
         await db.commit()
     if deposit_trigger:
-        cache = await get_cache_store()
-        # 현금 계좌는 아래에서 차액이 영구 입출금 행이 된다 — 달러 잔액을 fallback 환율로 환산해 기록하면 되돌릴 수 없다
-        has_usd = bool(account.deposit_usd) or bool(balance_before["deposit_usd"])
-        usd_rate = await require_live_usd_krw(cache) if has_usd else 1.0
+        # usd_rate는 위에서 받은 실환율 — 아래 차액이 영구 입출금 행이 되므로 fallback 환율로 쓰지 않는다
         await write_manual_deposit_snapshot(db, account, latest_snap=latest_snap, positions=pos_list, usd_rate=usd_rate)
         if latest_snap is not None and account.asset_type in _CASH_ASSET_TYPES:
             # 현금성 계좌는 시장가 변동이 없으므로 잔액 변화 = 순수 입출금.

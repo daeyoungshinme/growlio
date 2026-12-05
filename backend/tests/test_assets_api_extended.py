@@ -349,9 +349,10 @@ class TestUpdateAccountCashTransaction:
         app = setup_app(user, db)
         latest_snap = SimpleNamespace(amount_krw=snap_amount, invested_amount=None, unrealized_pnl=None)
         upsert = AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4()))
+        self.rate_mock = AsyncMock(return_value=rate)
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
-            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=rate)),
+            patch("app.api.v1.assets.require_live_usd_krw", self.rate_mock),
             patch("app.api.v1.assets.get_latest_snapshot_with_positions", AsyncMock(return_value=(latest_snap, []))),
             patch("app.services.accounts.snapshot_service.upsert_snapshot", upsert),
             patch("app.api.v1.assets.upsert_snapshot", upsert),
@@ -403,6 +404,52 @@ class TestUpdateAccountCashTransaction:
         tx = db.add.call_args_list[0].args[0]
         assert tx.transaction_type == "DEPOSIT"
         assert tx.amount == 200_000.0
+
+    def test_rate_failure_saves_nothing_and_retry_records_flow(self, override_settings):
+        """plans/180 A: 실환율 실패는 계좌를 바꾸기 전 503 — 같은 값으로 다시 저장하면 입출금이 기록된다."""
+        from app.exceptions import ServiceUnavailableError
+
+        account = self._usd_bank()
+        user = make_user()
+        account.user_id = user.id
+        db = make_mock_db()
+        db.scalar = AsyncMock(return_value=account)
+        app = setup_app(user, db)
+        payload = {"deposit_krw": 900_000.0, "deposit_usd": 1_000.0}
+        with (
+            patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
+            patch(
+                "app.api.v1.assets.require_live_usd_krw",
+                AsyncMock(side_effect=ServiceUnavailableError("환율을 확인할 수 없어요")),
+            ),
+            TestClient(app, raise_server_exceptions=False) as client,
+        ):
+            resp = client.put(f"/api/v1/assets/{account.id}", json=payload)
+        assert resp.status_code == 503
+        db.commit.assert_not_called()
+        assert account.deposit_krw == 1_000_000.0
+        assert account.manual_updated_at is None
+
+        db2, _ = self._put_cash(account, payload, snap_amount=2_400_000.0)
+        tx = db2.add.call_args_list[0].args[0]
+        assert tx.transaction_type == "WITHDRAWAL"
+        assert tx.amount == 100_000.0
+
+    def test_krw_only_account_does_not_fetch_rate(self, override_settings):
+        account = self._make_cash_account(uuid.uuid4(), deposit_krw=1_000_000.0)
+        db, _ = self._put_cash(account, {"deposit_krw": 900_000.0}, snap_amount=1_000_000.0)
+        assert db.add.call_args_list[0].args[0].amount == 100_000.0
+        self.rate_mock.assert_not_called()
+
+    def test_usd_to_zero_fetches_rate(self, override_settings):
+        """달러를 0으로 바꾸는 수정도 수정 전 달러를 환산해야 하므로 실환율을 받는다."""
+        db, _ = self._put_cash(
+            self._usd_bank(), {"deposit_krw": 1_000_000.0, "deposit_usd": 0.0}, snap_amount=2_400_000.0
+        )
+        self.rate_mock.assert_awaited_once()
+        tx = db.add.call_args_list[0].args[0]
+        assert tx.transaction_type == "WITHDRAWAL"
+        assert tx.amount == 1_420_000.0
 
     def test_first_snapshot_creates_no_transaction(self, override_settings):
         """계좌의 최초 스냅샷(latest_snap is None)은 base 값이므로 거래로 잡지 않는다."""
