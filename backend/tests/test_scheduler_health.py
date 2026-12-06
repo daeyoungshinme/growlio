@@ -136,11 +136,24 @@ def test_state_keys_separate_non_production(monkeypatch):
     monkeypatch.setattr(svc.settings, "app_env", "production")
     assert svc.state_keys() == ("scheduler:heartbeat", "scheduler:outages")
     monkeypatch.setattr(svc.settings, "app_env", "development")
+    monkeypatch.setattr(svc.settings, "scheduler_scope", "all")
     assert svc.state_keys() == ("scheduler:heartbeat:development", "scheduler:outages:development")
 
 
-@pytest.mark.parametrize(("app_env", "expected"), [("production", True), ("development", False)])
-def test_automation_health_endpoint(override_settings, monkeypatch, app_env, expected):
+@pytest.mark.parametrize("scope", ["broker", "off"])
+def test_local_server_without_heartbeat_reads_production_record(monkeypatch, scope):
+    """하트비트를 쓰지 않는 로컬 서버가 제 키를 읽으면 마지막 기록이 끝없이 오래돼 "중단"이 상시 뜬다(plans/182 A)."""
+    monkeypatch.setattr(svc.settings, "app_env", "development")
+    monkeypatch.setattr(svc.settings, "scheduler_scope", scope)
+    assert svc.state_keys() == ("scheduler:heartbeat", "scheduler:outages")
+    assert svc.reads_production_record() is True
+
+
+@pytest.mark.parametrize(
+    ("app_env", "scope", "expected"),
+    [("production", "all", True), ("development", "all", False), ("development", "broker", True)],
+)
+def test_automation_health_endpoint(override_settings, monkeypatch, app_env, scope, expected):
     from app.api.deps import get_current_user
     from app.core.database import get_db
 
@@ -155,6 +168,7 @@ def test_automation_health_endpoint(override_settings, monkeypatch, app_env, exp
     )
     app = setup_app(make_user(), make_mock_db())
     monkeypatch.setattr(svc.settings, "app_env", app_env)
+    monkeypatch.setattr(svc.settings, "scheduler_scope", scope)
     try:
         with (
             patch("app.api.v1.settings.get_scheduler_health", new=AsyncMock(return_value=health)),

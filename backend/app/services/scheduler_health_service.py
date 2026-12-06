@@ -31,9 +31,19 @@ HEARTBEAT_KEY = "scheduler:heartbeat"
 OUTAGES_KEY = "scheduler:outages"
 
 
+def reads_production_record() -> bool:
+    """이 서버가 보여 주는 하트비트·중단 기록이 운영 서버의 것인지.
+
+    운영 + 하트비트를 쓰지 않는 로컬 서버(`SCHEDULER_SCOPE` broker·off)는 운영 기록을 읽는다. 환경별 키는 공유 DB를
+    가리키는 로컬이 **하트비트를 쓸 때** 운영 슬립을 가리지 않으려는 것 — 쓰지 않는 로컬이 제 키를 읽으면 마지막 기록이
+    끝없이 오래돼 로컬 화면에 "자동 실행 중단"이 상시 뜬다.
+    """
+    return settings.app_env == "production" or settings.scheduler_scope != "all"
+
+
 def state_keys() -> tuple[str, str]:
-    """(하트비트 키, 중단 구간 키). 운영은 접미사 없는 키 — 이미 배포된 기록을 그대로 잇는다."""
-    if settings.app_env == "production":
+    """(하트비트 키, 중단 구간 키). 운영 기록은 접미사 없는 키 — 이미 배포된 기록을 그대로 잇는다."""
+    if reads_production_record():
         return HEARTBEAT_KEY, OUTAGES_KEY
     return f"{HEARTBEAT_KEY}:{settings.app_env}", f"{OUTAGES_KEY}:{settings.app_env}"
 

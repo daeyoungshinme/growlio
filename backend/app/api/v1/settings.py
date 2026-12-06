@@ -36,7 +36,7 @@ from app.services._settings_queries import get_or_create_settings, get_settings_
 from app.services.accounts.credential_service import encrypt
 from app.services.dart_service import reset_corp_code_failures
 from app.services.goal.goal_age_recommendation_service import age_group_from_birth_year
-from app.services.scheduler_health_service import get_scheduler_health, outside_planned_rest
+from app.services.scheduler_health_service import get_scheduler_health, outside_planned_rest, reads_production_record
 from app.utils.cache_invalidation import (
     invalidate_dividend_caches,
     invalidate_goal_recommendation_caches,
@@ -137,7 +137,8 @@ async def get_automation_health(
 ):
     """서버 자동 점검(AUTO 실행·알림 잡)이 최근 며칠 동안 멈춰 있던 구간(plans/158 A)."""
     health = await get_scheduler_health(db)
-    is_production = settings.app_env == "production"
+    # 운영 서버 기록인지(하트비트를 쓰지 않는 로컬 서버도 운영 기록을 읽는다) — 프론트는 "로컬 서버 기록" 안내에 쓴다
+    is_production = reads_production_record()
     # 운영은 밤·주말에 일부러 재운다(plans/168) — 그 시간까지 중단으로 세면 경고가 매일 떠 있게 된다
     outages = outside_planned_rest(health.outages) if is_production else health.outages
     return AutomationHealthResponse(
