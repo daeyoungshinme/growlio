@@ -87,7 +87,7 @@ growlio/
 - `.github/workflows/` 3개:
   - `ci.yml` (push·PR마다) — lint/test/build, 이미지 빌드 스모크 `docker-build`, 보안 스캔(TruffleHog·bandit·pip-audit·npm audit), 네이티브 변경 시 `android` assembleDebug, PR `coverage-comment`
   - `build-android.yml` (tag push·수동) — 웹 빌드·`cap sync`·Gradle을 한 잡에서 실행해 APK 빌드. 저장소 Variables `VITE_API_DOMAIN`/`VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`/`VITE_REDIRECT_URL` 필수, release는 키스토어 Secrets 필요
-  - `alerts-fallback.yml` (3시간마다 — GitHub 지연이 커서 저녁 창을 놓치지 않으려고) — Render가 죽어도 적립·추매 알림만 직접 보내는 백업, 주문 없음. Secrets `DATABASE_URL`·`RESEND_API_KEY`·`EMAIL_FROM`·`FIREBASE_CREDENTIALS_JSON`, Variable `FRONTEND_URL`. **자격증명 키는 두지 않는다**
+  - `alerts-fallback.yml` (3시간마다 예정 — 실측은 하루 1~2회만 돌고 저녁 창 실행이 보장되지 않는다, `docs/remaining-tasks.md` P2) — Render가 죽어도 적립·추매 알림만 직접 보내는 백업, 주문 없음. Secrets `DATABASE_URL`·`RESEND_API_KEY`·`EMAIL_FROM`·`FIREBASE_CREDENTIALS_JSON`·(선택) `SENTRY_DSN`, Variable `FRONTEND_URL`. **자격증명 키는 두지 않는다**
 - **Render 무료 플랜은 15분 무요청 시 잠들고 스케줄러도 함께 멈춘다** — 깨우기는 `backend/scripts/supabase_keepalive_cron.sql`(공유 Supabase에 수동 적용, 평일 07:20~다음 날 01:00 KST만). `backend/app/jobs/CLAUDE.md` "스케줄러 실행 제약".
 
 ---

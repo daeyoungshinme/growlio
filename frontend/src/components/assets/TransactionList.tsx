@@ -42,7 +42,7 @@ export function TransactionList({
   const isSmUp = useIsSmUp();
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
-  // eslint-disable-next-line react-hooks/incompatible-library
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual은 React Compiler와 호환되지 않음
   const rowVirtualizer = useVirtualizer({
     count: filtered.length,
     getScrollElement: () => tableContainerRef.current,

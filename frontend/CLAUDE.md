@@ -236,7 +236,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 **헤딩 (접근성)**
 
 - 각 페이지 최상위에 `<h1 className="sr-only">{페이지명}</h1>`.
-- 카드/섹션 제목은 `<h2>`/`<h3>`(공용 `CollapsibleCard`·`SectionCard`·`Modal`은 이미 h2). 단 반복 리스트 행(`RebalancingMobileCard` 등)은 헤딩으로 올리지 않는다.
+- 카드/섹션 제목은 `<h2>`/`<h3>`(공용 `CollapsibleCard`·`Modal`과 `settings/shared`의 `SectionCard`는 이미 h2). 단 반복 리스트 행(`RebalancingMobileCard` 등)은 헤딩으로 올리지 않는다.
 
 **콜랩스 기본값**
 

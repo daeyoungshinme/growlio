@@ -89,7 +89,7 @@ function StockHoldingsTable({ positions, dividendMap, divLoading, divError }: Pr
   const isSmUp = useIsSmUp();
   const showMobile = isSmUp !== true;
   const showDesktop = isSmUp !== false;
-  // eslint-disable-next-line react-hooks/incompatible-library
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual은 React Compiler와 호환되지 않음
   const mobileVirtualizer = useVirtualizer({
     count: sorted.length,
     getScrollElement: () => scrollEl,
