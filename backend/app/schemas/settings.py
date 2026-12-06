@@ -206,4 +206,6 @@ class AutomationHealthResponse(BaseModel):
     outage_count: int
     outage_minutes: int
     outages: list[SchedulerOutageOut]  # 최근 것부터 최대 5건
-    is_production: bool  # False면 로컬 등 비운영 서버의 기록(키가 따로다 — scheduler_health_service.state_keys)
+    # 운영 서버 기록인지 — False면 하트비트를 직접 쓰는 비운영 서버(SCHEDULER_SCOPE=all)의 기록(키가 따로다).
+    # broker·off 로컬은 하트비트를 안 써서 운영 기록을 읽으므로 True(scheduler_health_service.reads_production_record)
+    is_production: bool
