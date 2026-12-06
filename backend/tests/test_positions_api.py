@@ -132,6 +132,37 @@ class TestSavePositions:
         assert mock_upsert.await_args.kwargs["amount_krw"] == 1_100_000.0
         assert account.manual_updated_at is None  # 보유종목 저장은 현금 확인이 아니다(plans/177 A1)
 
+    def test_save_positions_rate_failure_before_delete(self, override_settings):
+        """달러 예수금 환율은 포지션을 지우기 전에 받는다 — 503이면 DELETE도 커밋도 없다(행 잠금을 쥔 채 대기 금지)."""
+        from app.exceptions import ServiceUnavailableError
+
+        user = make_user()
+        db = _make_mock_db()
+        account = _make_account(user.id)
+        account.deposit_usd = 100.0
+        db.scalar = AsyncMock(return_value=account)
+        app = setup_app(user, db)
+        with (
+            patch("app.api.v1.positions.get_cache_store", AsyncMock(return_value=AsyncMock())),
+            patch("app.api.v1.positions.inproc_lock") as mock_lock,
+            patch("app.api.v1.positions.release_read_connection", AsyncMock()) as release,
+            patch(
+                "app.api.v1.positions.require_live_usd_krw",
+                AsyncMock(side_effect=ServiceUnavailableError("환율")),
+            ),
+        ):
+            mock_cm = MagicMock()
+            mock_cm.__aenter__ = AsyncMock(return_value=True)
+            mock_cm.__aexit__ = AsyncMock(return_value=None)
+            mock_lock.return_value = mock_cm
+            db.execute.reset_mock()
+            with TestClient(app, raise_server_exceptions=False) as client:
+                resp = client.put(f"/api/v1/assets/{account.id}/positions", json=[])
+        assert resp.status_code == 503
+        release.assert_awaited_once()
+        db.execute.assert_not_called()
+        db.commit.assert_not_called()
+
     def test_save_positions_rejects_synced_account(self, override_settings):
         """plans/117 B6: 증권사 연동 계좌의 오늘 스냅샷을 수동 값으로 덮지 않는다."""
         user = make_user()

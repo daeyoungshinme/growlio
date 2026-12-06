@@ -27,7 +27,7 @@ from app.models.alert import RebalancingAlert
 from app.models.asset import AssetAccount
 from app.models.portfolio import Portfolio
 from app.models.user import User, UserSettings
-from app.services.alerts._dispatch import dispatch_dual_channel_alert
+from app.services.alerts._dispatch import commit_after_send, dispatch_dual_channel_alert
 from app.services.dca_cash_shortfall_service import (
     NOTICE_WINDOW_DAYS,
     find_dca_cash_shortfalls,
@@ -124,8 +124,10 @@ async def _notify(
         push_body=f"{label} {portfolio.name} 자동매수 · {detail}",
         push_type="DCA_CASH_SHORTFALL",
         fcm_token=settings_row.fcm_token if settings_row else None,
+        commit=False,
     )
     if sent:
+        await commit_after_send(db, "dca_cash_shortfall_history_commit_failed", alert_id=str(alert.id))
         logger.info(
             "dca_cash_shortfall_notified",
             alert_id=str(alert.id),

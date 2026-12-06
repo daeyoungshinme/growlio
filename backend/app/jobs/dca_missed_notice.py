@@ -26,7 +26,7 @@ from app.jobs._job_helpers import run_alert_job, within_kst_hours
 from app.models.alert import RebalancingAlert
 from app.models.portfolio import Portfolio
 from app.models.user import User, UserSettings
-from app.services.alerts._dispatch import dispatch_dual_channel_alert
+from app.services.alerts._dispatch import commit_after_send, dispatch_dual_channel_alert
 from app.services.notifications.email_service import send_dca_missed_email
 from app.services.rebalancing.plan_generation import is_dca_amount_mode
 from app.services.scheduler_health_service import (
@@ -127,10 +127,12 @@ async def _notify(
             push_type=ALERT_TYPE,
             fcm_token=fcm_token,
             push_data={"portfolio_id": str(portfolio.id)},
+            commit=False,
         )
     finally:
         if not sent:
             await db.rollback()
             await delete_durable(db, key)
     if sent:
+        await commit_after_send(db, "dca_missed_history_commit_failed", alert_id=str(alert.id))
         logger.info("dca_missed_notified", alert_id=str(alert.id), day=day.isoformat())

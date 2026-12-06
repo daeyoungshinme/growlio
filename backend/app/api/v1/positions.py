@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_db
 from app.api.v1._account_deps import get_owned_account
 from app.core.cache_store import get_cache_store
+from app.core.database import release_read_connection
 from app.enums import DataSource
 from app.kis.constants import OVERSEAS_MARKETS
 from app.limiter import limiter
@@ -143,6 +144,13 @@ async def save_positions(
                 usd_rate=p.usd_rate,
             )
 
+        # 달러 예수금 환산 환율은 지우기 전에 — 지운 뒤 기다리면 포지션 행 잠금과 커넥션을 쥔 채 Yahoo를 기다린다.
+        # 실패(503)면 아무것도 바뀌지 않는다
+        usd_rate = 1.0
+        if account.deposit_usd:
+            await release_read_connection(db)
+            usd_rate = await require_live_usd_krw(cache)
+
         await db.execute(
             sql_delete(Position).where(
                 Position.account_id == account.id,
@@ -152,9 +160,6 @@ async def save_positions(
         for p in positions:
             db.add(_build(p, None))
 
-        usd_rate = 1.0
-        if account.deposit_usd:
-            usd_rate = await require_live_usd_krw(cache)
         amount_krw = _manual_total_krw(account, total_value_dec, usd_rate)
         account.manual_amount = amount_krw
 
