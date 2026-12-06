@@ -143,3 +143,27 @@ async def test_job_skips_outside_notice_hours():
     ):
         await job.run_dca_missed_notice()
     run.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sent_notice_keeps_claim_even_if_history_commit_fails():
+    """발송은 됐는데 이력 커밋이 실패해도 선점을 풀지 않는다 — 풀면 30분 뒤 같은 알림이 또 간다."""
+    rows = [(_dca_alert(), _portfolio(), "a@b.c", None, None)]
+    release = AsyncMock()
+    dispatch = await _run(rows, release=release)
+    assert dispatch.await_args.kwargs["commit"] is False  # 커밋은 commit_after_send가 따로
+    release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_commit_after_send_swallows_commit_failure():
+    from app.services.alerts import _dispatch
+
+    db = MagicMock()
+    db.commit = AsyncMock(side_effect=RuntimeError("connection reset"))
+    db.rollback = AsyncMock()
+    with patch.object(_dispatch, "report_handled_failure") as report:
+        await _dispatch.commit_after_send(db, "x_history_commit_failed", alert_id="a")
+    db.rollback.assert_awaited_once()
+    report.assert_called_once()
+    assert report.call_args.args[0] == "x_history_commit_failed"

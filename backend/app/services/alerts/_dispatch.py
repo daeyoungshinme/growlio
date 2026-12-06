@@ -19,6 +19,17 @@ from app.services.alerts.alert_service import save_alert_history
 logger = structlog.get_logger()
 
 
+async def commit_after_send(db: AsyncSession, failure_event: str, **log_context: str) -> None:
+    """이미 보낸 알림의 이력·플래그를 커밋한다. 실패하면 롤백하고 보고만 한다 — 예외를 올리면 호출부가 "안 보냄"으로
+    보고 발송 전 선점(`claim_durable`)을 풀어 다음 실행이 같은 알림을 또 보낸다. 이력 한 줄보다 중복 발송이 나쁘다.
+    `dispatch_dual_channel_alert(commit=False)`와 짝으로 쓴다."""
+    try:
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        report_handled_failure(failure_event, exc, **log_context)
+
+
 async def send_push_safely(
     user_id: uuid.UUID,
     *,

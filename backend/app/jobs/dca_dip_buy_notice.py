@@ -33,7 +33,7 @@ from app.jobs._job_helpers import within_kst_hours
 from app.jobs.dca_cash_shortfall import run_date_label
 from app.models.dip_buy import DipBuySettings
 from app.models.user import User, UserSettings
-from app.services.alerts._dispatch import dispatch_dual_channel_alert
+from app.services.alerts._dispatch import commit_after_send, dispatch_dual_channel_alert
 from app.services.dip_buy_calculator import INDEX_LABEL, next_notify_date, recovered_above_tiers
 from app.services.dip_buy_service import (
     EtfOption,
@@ -281,8 +281,10 @@ async def _send(
         push_type=ALERT_TYPE,
         fcm_token=fcm_token,
         after_sent=after_sent,
+        commit=False,
     )
     if sent:
+        await commit_after_send(db, "dip_buy_history_commit_failed", user_id=str(user_id), phase=phase)
         logger.info(
             "dip_buy_notified",
             user_id=str(user_id),
