@@ -6,7 +6,7 @@
 
 | 파일 | 주기 (KST) | 비고 |
 |---|---|---|
-| `asset_sync.py` | 평일 07:50 + 15:30 intraday + 18:00 daily | 07:50은 **접수 주문이 마지막 동기화보다 뒤인 계좌만**(`plan_gates.last_accepted_order_at`) — 없으면 밤 체결 계좌의 오전 AUTO가 막힌다. 나머지는 전체 계좌 스냅샷 |
+| `asset_sync.py` | 평일 07:50 / 매일 15:30 intraday·18:00 daily | 07:50은 **접수 주문이 마지막 동기화보다 뒤인 계좌만**(`plan_gates.last_accepted_order_at`) — 없으면 밤 체결 계좌의 오전 AUTO가 막힌다. 나머지는 전체 계좌 스냅샷 |
 | `exchange_rate_alert.py` / `stock_price_alert.py` | 5분 / 10분 | |
 | `rebalancing_alert.py` | 10분(:00·:10…) | 드리프트 알림. 07:30 이전 `notify_time`은 07:30에 발송(`EARLIEST_NOTIFY_TIME`) |
 | `rebalancing_auto_execution.py` | 5분(두 시장이 닫히면 정액 적립만) | AUTO 플랜 생성(실행 안 함). **스케줄 준수**: DRIFT_ONLY/SCHEDULE_ONLY는 `is_auto_schedule_day`일 때만(빠지면 월간 AUTO가 매 거래일 실행). 알림마다 `claim_durable`로 원자적 선점 |
@@ -36,7 +36,7 @@
 
 ## 스케줄러 실행 제약 (운영)
 
-- 잡은 전부 웹 프로세스 안 APScheduler(메모리 jobstore). **Render 무료 플랜은 15분 무요청 시 잠들고, 그동안 AUTO 실행 포함 모든 잡이 멈춘다.** 깨우기는 `scripts/supabase_keepalive_cron.sql`(pg_cron). **평일 07:20~다음 날 01:00 KST만 깨운다**(무료 750시간을 다른 서비스와 나눠 쓴다, plans/168) — 하루 1회 잡은 이 안에 둘 것. 시간대는 SQL·`scheduler_health_service.AWAKE_*`·프론트 `constants/serverSchedule.ts` 세 곳을 함께 바꾼다. 쉬는 시간은 화면 표시에서만 빼고(`outside_planned_rest`) `missed_auto_run_days`에는 그대로 넣는다. NOTIFY 알림의 주말 지정일은 월요일로 미룬다. GitHub Actions 스케줄은 스로틀로 2~9시간 간격이라 깨우기로 못 쓴다.
+- 잡은 전부 웹 프로세스 안 APScheduler(메모리 jobstore). **Render 무료 플랜은 15분 무요청 시 잠들고, 그동안 AUTO 실행 포함 모든 잡이 멈춘다.** 깨우기는 `scripts/supabase_keepalive_cron.sql`(pg_cron). **평일 07:20~다음 날 01:00 KST만 깨운다**(무료 750시간을 다른 서비스와 나눠 쓴다) — 하루 1회 잡은 이 안에 둘 것. 시간대는 SQL·`scheduler_health_service.AWAKE_*`·프론트 `constants/serverSchedule.ts` 세 곳을 함께 바꾼다. 쉬는 시간은 화면 표시에서만 빼고(`outside_planned_rest`) `missed_auto_run_days`에는 그대로 넣는다. NOTIFY 알림의 주말 지정일은 월요일로 미룬다. GitHub Actions 스케줄은 스로틀로 2~9시간 간격이라 깨우기로 못 쓴다.
 - 재시작 사이 놓친 실행은 스케줄러가 복구하지 않는다. 대신 잡이 스스로 보충한다: **정기 적립(정액)만** 지정 시각 뒤 그날 늦게 실행(`is_auto_execution_due` — 시장 조건 없음, 두 시장이 다 닫힌 휴장일 저녁에도 평가: 정액 적립 매수 leg는 그 시장이 닫혀 있거나 대기 중 마감되면 다음 개장까지 기한을 미룬다. 일반 AUTO는 ±4분 창 그대로, 닫힌 시장 leg는 만료), 적립·추매 알림은 시간대 안에서 반복 + 기동 3분 뒤 1회. 중단 구간은 `scheduler_heartbeat`가 기록한다. **`missed_auto_run_days`는 잡과 같은 tick 조건(`_tick_eligible`)** — 실행 창을 바꾸면 함께 고칠 것. `misfire_grace_time`(900초)은 살아 있는 동안의 지연만 커버.
 - **실행 주체가 둘일 수 있다**: Render 스케줄러 + Actions 백업(`jobs/cli.py`, 알림만). 백업 대상 잡의 dedup은 **발송 전 `claim_durable` 선점**(실패 시 `delete_durable`) — get→send→set으로 되돌리면 중복 발송된다. 백업 대상 잡은 밤 발송을 막도록 `within_kst_hours`로 스스로 거른다. `JOB_RUNNER=actions`는 자격증명 키 없이 뜨고 KIS 시세 폴백을 건너뛴다.
-- 단일 인스턴스 전제 — 2개↑(무중단 재배포 겹침 포함)면 선점 키가 없는 잡은 중복 실행된다.
+- 단일 인스턴스 전제 — 2개↑(무중단 재배포 겹침 포함)면 선점 키가 없는 잡은 중복 실행된다. **같은 DB를 쓰는 로컬 서버는 `SCHEDULER_SCOPE=broker`**(키움 실행·동기화 잡만) — 선점 키에 `APP_ENV` 접두사가 붙어 운영과 로컬의 선점은 서로를 막지 못한다. 새 잡이 키움을 부르면 `BROKER_SCOPE_JOB_IDS`에도 넣는다

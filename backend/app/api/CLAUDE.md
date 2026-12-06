@@ -31,7 +31,7 @@ insights.py              인사이트·진단
 market_signals.py        복합 시장 신호
 tactical.py              전술 배분. GET /tactical/market은 **/{portfolio_id}보다 먼저 선언**. POST /{id}/apply는 목표만 저장(**주문 없음**, fraction<1은 분할)
 positions.py             포지션 CRUD + 현재가 sync (/assets/{id}/positions)
-usage.py                 화면 사용 횟수 기록(POST /usage, 화면 키별 일 합산)·요약(GET /usage/summary) — 내부 계측(plans/158 C), 외부 전송 없음
+usage.py                 화면 사용 횟수 기록(POST /usage, 화면 키별 일 합산)·요약(GET /usage/summary) — 내부 계측, 외부 전송 없음
 external.py              자매 앱 nestlio 전용(같은 Supabase JWT, growlio 프론트 미사용). 조회는 services/external_queries.py. POST /external/transactions의 external_ref는 멱등 키(재전송 → duplicate=True). GET /external/goal은 요약 실패 시 그 필드만 None
 _account_deps.py         계좌 소유권 검증(get_owned_account) + get_owned_or_404 재노출
 _alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토리, `count_user_alerts`(생성 상한)

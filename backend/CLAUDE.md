@@ -53,6 +53,7 @@ cd backend && uv run mypy app/
 
 - `APP_ENV=development`여야 `/docs`가 열린다.
 - `KIWOOM_SYNC_ENABLED=false`(운영 `render.yaml`) — 키움은 등록 IP만 허용(8050)하는데 Render는 고정 IP가 없어 **키움은 로컬 PC 서버만 부른다**(동기화·주문·승인·취소·실시간 잔고·키 확인 전부). 판정은 `accounts/broker_api_gate`, 화면엔 계좌 응답 `sync_paused`. 로컬 서버도 같은 DB로 스케줄러를 돌리므로 **키움 AUTO leg와 운영에서 승인한 키움 leg(`APPROVED`)는 로컬 서버가 실행**한다 — 새로 키움을 부르는 경로도 게이트를 거칠 것
+- `SCHEDULER_SCOPE=broker` — **운영 DB를 가리키는 로컬 서버는 반드시**. 기본값 `all`이면 알림·리포트 잡까지 돌아 중복 발송된다(선점 키에 `APP_ENV` 접두사가 붙어 두 서버가 서로를 못 막는다). `broker`는 `scheduler.BROKER_SCOPE_JOB_IDS`만 등록하고 정기 동기화도 키움 계좌만
 - `DATABASE_URL` — Supabase면 **Transaction Pooler(6543)** 권장. Session Pooler(5432)는 프로젝트 전체 동시 연결 15개를 공유해 좀비 `uvicorn --reload` 하나로도 `EMAXCONNSESSION`
 - `MIGRATION_DATABASE_URL` — Supabase 마이그레이션용 (로컬 Docker는 `DATABASE_URL`과 동일)
 - `KIS_CRED_ENCRYPTION_KEY` — 64자 hex. KIS/키움/토스/메리츠 자격증명 AES-256 키
@@ -100,7 +101,7 @@ core/
   config.py     Settings(pydantic-settings)
   database.py   async engine/session. `release_read_connection(db)` — 외부 I/O 직전에 읽기 트랜잭션을 끝내 커넥션 반납(풀 5+2 고갈 방지). 읽기 경로에서만
   request_metrics.py 요청 단위 DB 쿼리 수·시간(ContextVar). 잡에선 no-op
-  sentry_options.py `data_collection` — 쿼리스트링은 끈다(KIS `CANO` 계좌번호가 기본 denylist에 안 걸림). 경로의 이메일 링크 토큰은 `scrub_event`(before_send)·`scrub_span`(before_send_span — 3.0은 트랜잭션 대신 span) + 요청 로그 `redact_url_path`(경로·`token=` 쿼리 — 메일 링크 페이지가 Referer로 실린다, 헤더 span 속성은 리스트). 3.0엔 `before_send_transaction`이 없다. **토큰 경로가 찍히는 로그는 전부 `redact_url_path`로** — uvicorn 접속 로그는 structlog를 안 거쳐 이미지에서 끈다(`--no-access-log`). 프론트는 `Referrer-Policy: strict-origin`으로 토큰이 Referer에 실리는 것 자체를 막는다(plans/161 C) — 마스킹은 이중 방어
+  sentry_options.py `data_collection` — 쿼리스트링은 끈다(KIS `CANO` 계좌번호가 기본 denylist에 안 걸림). 경로의 이메일 링크 토큰은 `scrub_event`(before_send)·`scrub_span`(before_send_span — 3.0은 트랜잭션 대신 span) + 요청 로그 `redact_url_path`(경로·`token=` 쿼리 — 메일 링크 페이지가 Referer로 실린다, 헤더 span 속성은 리스트). 3.0엔 `before_send_transaction`이 없다. **토큰 경로가 찍히는 로그는 전부 `redact_url_path`로** — uvicorn 접속 로그는 structlog를 안 거쳐 이미지에서 끈다(`--no-access-log`). 프론트는 `Referrer-Policy: strict-origin`으로 토큰이 Referer에 실리는 것 자체를 막는다 — 마스킹은 이중 방어
   timing.py     `StepTimer` — 단계 계측은 이것만. 로그 요약은 `scripts/summarize_timing_logs.py`
   job_runner.py report_job_failure · report_handled_failure(스택 없는 capture — 자격증명 지역변수 보호) · run_per_user. **`except`+`logger.error`만으로는 Sentry에 안 간다**(structlog는 stdlib logging 미경유)
   logging.py    structlog 시크릿 redact. **응답·DB·알림에 예외 사유는 str(e) 대신 public_error_message(e)**(계좌번호 유출 방지). 마스킹은 utils/masking.py
