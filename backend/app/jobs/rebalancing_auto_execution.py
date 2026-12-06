@@ -245,9 +245,10 @@ async def _process_one_alert(
     if not isinstance(generated, tuple):
         # 게이트 차단·생성할 주문 없음 — 지정 시각 알림은 다음 tick(±4분 창)에 다시 평가하고, 시각 없는 알림은
         # 그날 평가를 마친 것으로 claim을 유지한다. 수동 실행과의 락 경합은 평가가 아니므로 항상 푼다.
-        # 미동기화도 평가를 마친 게 아니다 — 동기화 후 같은 날 다시 평가할 수 있게 claim을 남기지 않는다(plans/110 A2)
+        # 미동기화·동기화 오래됨도 평가를 마친 게 아니다 — 동기화 후 같은 날 다시 평가할 수 있게 claim을 남기지 않는다.
+        # 정기 적립은 지정일 하루만 대상이라 남기면 안내를 보고 동기화해도 그달 회차가 빠진다(안내는 하루 1회 dedup)
         if not once_per_day or isinstance(
-            generated, PlanGenerationInProgress | UsdRateUnavailable | SyncRequiredAfterExecution
+            generated, PlanGenerationInProgress | UsdRateUnavailable | SyncRequiredAfterExecution | SnapshotTooStale
         ):
             await delete_durable(db, claim_key)
         await _notify_generation_blocked(generated, alert, portfolio, email, fcm_token, db)

@@ -45,9 +45,27 @@ def _on_job_event(event: JobExecutionEvent) -> None:
         sentry_sdk.capture_message(f"scheduler_job_error {event.job_id}: {type(exc).__name__}", level="error")
 
 
+# `SCHEDULER_SCOPE=broker`(운영 DB를 같이 쓰는 로컬 PC 서버)가 돌리는 잡 — 운영이 부르지 못하는 키움의 실행·동기화와
+# 이 프로세스 자신의 캐시·예열뿐. 알림·리포트·플랜 생성·하트비트는 운영만 돈다: 선점 키(`cache_keys._env_prefix`)와
+# 하트비트 키가 환경별로 갈려 두 서버가 서로의 발송·중단 구간을 모른다.
+BROKER_SCOPE_JOB_IDS = frozenset(
+    {
+        "asset_sync_post_execution",
+        "asset_sync_intraday",
+        "asset_sync_daily",
+        "rebalancing_plan_buy_execution",
+        "dca_fx_wait_retry",
+        "cache_sweep",
+        "kosdaq_tickers_refresh",
+        "startup_warmup",
+    }
+)
+
+
 def init_scheduler() -> None:
     from apscheduler.triggers.interval import IntervalTrigger
 
+    from app.core.config import settings
     from app.jobs.app_state_sweep import run_app_state_sweep
     from app.jobs.asset_sync import run_daily_asset_sync, run_intraday_asset_sync, run_post_execution_sync
     from app.jobs.cache_sweep import run_cache_sweep
@@ -124,6 +142,12 @@ def init_scheduler() -> None:
         # 중단 구간 기록(plans/158 A) — 무료 플랜 슬립 동안 AUTO 실행·알림이 멈춘 사실을 화면에 보이기 위함
         (run_scheduler_heartbeat, IntervalTrigger(minutes=HEARTBEAT_INTERVAL_MINUTES), "scheduler_heartbeat"),
     ]
+    scope = settings.scheduler_scope
+    if scope == "off":
+        logger.info("scheduler_disabled", scope=scope)
+        return
+    if scope == "broker":
+        jobs = [job for job in jobs if job[2] in BROKER_SCOPE_JOB_IDS]
     for func, trigger, job_id in jobs:
         scheduler.add_job(func, trigger, id=job_id, replace_existing=True)
     # 기동 직후 1회도 실행 — 07:35까지 비어 있으면 그동안 KOSDAQ 보유종목이 `.KS`로 조회돼 Yahoo 404가 난다
@@ -131,15 +155,21 @@ def init_scheduler() -> None:
     # 기동 직후 1회 — 환율·시장 신호·기술적 신호·JWKS 예열(콜드 스타트 첫 요청의 외부 API 대기 제거)
     scheduler.add_job(run_startup_warmup, id="startup_warmup", next_run_time=now_kst(), replace_existing=True)
 
-    # 슬립에서 깨어난 직후에도 보충한다 — 예열이 끝날 시간을 두고
-    scheduler.modify_job("periodic_catchup", next_run_time=now_kst() + timedelta(minutes=2))
-    # 깨어난 직후 바로 — 잠든 구간을 첫 요청 직후부터 기록해 둔다
-    scheduler.modify_job("scheduler_heartbeat", next_run_time=now_kst())
-    # 적립·추매 알림 보충도 깨어난 직후에 — 다음 정시(최대 30분 뒤)를 기다리면 그 사이 다시 잠들 수 있다.
-    # 하트비트가 중단 구간을 먼저 기록하도록 조금 뒤에 돈다. 시간대 밖이면 잡 함수가 바로 끝난다.
-    for job_id in ("dca_dip_buy_day_notice", "dca_missed_notice", "dca_cash_shortfall_check", "dca_dip_buy_pre_notice"):
-        scheduler.modify_job(job_id, next_run_time=now_kst() + timedelta(minutes=3))
+    if scope == "all":
+        # 슬립에서 깨어난 직후에도 보충한다 — 예열이 끝날 시간을 두고
+        scheduler.modify_job("periodic_catchup", next_run_time=now_kst() + timedelta(minutes=2))
+        # 깨어난 직후 바로 — 잠든 구간을 첫 요청 직후부터 기록해 둔다
+        scheduler.modify_job("scheduler_heartbeat", next_run_time=now_kst())
+        # 적립·추매 알림 보충도 깨어난 직후에 — 다음 정시(최대 30분 뒤)를 기다리면 그 사이 다시 잠들 수 있다.
+        # 하트비트가 중단 구간을 먼저 기록하도록 조금 뒤에 돈다. 시간대 밖이면 잡 함수가 바로 끝난다.
+        for job_id in (
+            "dca_dip_buy_day_notice",
+            "dca_missed_notice",
+            "dca_cash_shortfall_check",
+            "dca_dip_buy_pre_notice",
+        ):
+            scheduler.modify_job(job_id, next_run_time=now_kst() + timedelta(minutes=3))
 
     scheduler.add_listener(_on_job_event, EVENT_JOB_ERROR | EVENT_JOB_MISSED)
     scheduler.start()
-    logger.info("scheduler_started", jobs=len(scheduler.get_jobs()))
+    logger.info("scheduler_started", scope=scope, jobs=len(scheduler.get_jobs()))

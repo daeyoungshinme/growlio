@@ -1,5 +1,6 @@
 import re
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -18,6 +19,11 @@ class Settings(BaseSettings):
     # "actions"면 GitHub Actions 백업 알림 실행(`app/jobs/cli.py`, plans/163 C) — 주문·브로커 조회를 하지 않으므로
     # 자격증명 키와 Supabase 인증 값 없이도 뜬다. 웹 서버(Render)에는 설정하지 않는다.
     job_runner: str = ""
+
+    # 이 서버가 돌릴 스케줄러 잡(`scheduler.init_scheduler`). all=운영. broker=운영 DB를 같이 쓰는 로컬 PC 서버 —
+    # 운영이 부르지 못하는 키움의 실행·동기화 잡만(알림·리포트까지 돌면 선점 키의 환경 접두사가 달라 중복 발송된다).
+    # off=스케줄러를 띄우지 않는다
+    scheduler_scope: Literal["all", "broker", "off"] = "all"
 
     allowed_origins: str = "http://localhost:5173"
 

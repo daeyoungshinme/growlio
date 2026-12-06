@@ -50,6 +50,7 @@ from app.services.dip_buy_calculator import (
 )
 from app.services.dip_buy_reserve import (
     ReserveResolution,
+    live_usd_rate_for_stored_reserve,
     load_reserve_accounts,
     reserve_source,
     resolve_from_accounts,
@@ -382,7 +383,13 @@ def _rebase_cycles(rules: list[DipBuyRule], reserve_krw: float) -> None:
 async def _current_reserve(
     db: AsyncSession, cache: Any, user_id: uuid.UUID, settings: DipBuySettings | None, rules: list[DipBuyRule]
 ) -> float:
-    return (await resolve_reserve(db, cache, user_id, settings, [r.completed for r in rules])).reserve_krw
+    """사이클 기준액을 다시 잡을 여윳돈 — 저장되는 값이라 계좌 달러는 실환율로만(없으면 503, 커밋 전이라 롤백)."""
+    usd_rate = None
+    if settings is not None and reserve_source(settings) == "ACCOUNTS":
+        usd_rate = await live_usd_rate_for_stored_reserve(db, cache, user_id, selected_account_ids(settings))
+    return (
+        await resolve_reserve(db, cache, user_id, settings, [r.completed for r in rules], usd_rate=usd_rate)
+    ).reserve_krw
 
 
 def _reserve_config(settings: DipBuySettings) -> tuple:
@@ -614,7 +621,10 @@ async def mark_completed(
     preview = await get_settings(db, user_id)
     loaded = None
     if preview is not None and reserve_source(preview) == "ACCOUNTS":
-        loaded = await load_reserve_accounts(db, cache, user_id, selected_account_ids(preview))
+        # 기준액·완료 금액이 저장되므로 계좌 달러는 실환율로만(폴백 1300이면 기준액이 사이클 내내 틀린다)
+        ids = selected_account_ids(preview)
+        rate = await live_usd_rate_for_stored_reserve(db, cache, user_id, ids)
+        loaded = await load_reserve_accounts(db, cache, user_id, ids, usd_rate=rate)
     settings = await get_settings(db, user_id, for_update=True)
     rules = await list_rules(db, user_id, for_update=True)
     rule = next((r for r in rules if r.id == rule_id), None)
@@ -622,7 +632,9 @@ async def mark_completed(
         raise NotFoundError("추매 규칙을 찾을 수 없습니다")
     from_accounts = reserve_source(settings) == "ACCOUNTS"
     if from_accounts and loaded is None:  # 잠그는 사이 출처를 바꾼 요청 — 드물어서 잠근 채 DB만 읽는다
-        loaded = await load_reserve_accounts(db, cache, user_id, selected_account_ids(settings))
+        ids = selected_account_ids(settings)
+        rate = await live_usd_rate_for_stored_reserve(db, cache, user_id, ids, release_connection=False)
+        loaded = await load_reserve_accounts(db, cache, user_id, ids, usd_rate=rate)
     picked = _picked_account(selected_account_ids(settings), account_id) if from_accounts else None
     reset_if_recovered(rule, drawdowns.get(rule.index_ticker))
     if not settings.is_active or not rule.is_active:

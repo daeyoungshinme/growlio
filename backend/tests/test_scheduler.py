@@ -157,3 +157,46 @@ def test_rebalancing_alert_check_ticks_on_every_notify_time(registered_jobs):
     for notify_time in ("06:00", "08:30", "13:30", "22:00"):
         hits = [t for t in ticks if is_alert_execution_time(notify_time, now=t)]
         assert len(hits) == 1, (notify_time, hits)
+
+
+def _init_with_scope(monkeypatch, scope: str) -> set[str]:
+    from app.core.config import settings
+
+    sched = scheduler_module.scheduler
+    monkeypatch.setattr(sched, "start", lambda *a, **kw: None)
+    monkeypatch.setattr(settings, "scheduler_scope", scope)
+    sched.remove_all_jobs()
+    try:
+        scheduler_module.init_scheduler()
+        return {job.id for job in sched.get_jobs()}
+    finally:
+        sched.remove_all_jobs()
+
+
+def test_broker_scope_registers_only_broker_jobs(monkeypatch):
+    # 운영 DB를 같이 쓰는 로컬 PC 서버 — 알림·리포트·플랜 생성·하트비트가 돌면 선점 키 환경 접두사가 달라 중복 발송된다
+    ids = _init_with_scope(monkeypatch, "broker")
+    assert ids == set(scheduler_module.BROKER_SCOPE_JOB_IDS)
+    assert scheduler_module.BROKER_SCOPE_JOB_IDS <= EXPECTED_JOB_IDS
+    for notify_job in ("dca_dip_buy_day_notice", "monthly_report_job", "scheduler_heartbeat", "periodic_catchup"):
+        assert notify_job not in ids
+    assert "rebalancing_auto_execution_intraday" not in ids
+
+
+def test_off_scope_registers_nothing(monkeypatch):
+    assert _init_with_scope(monkeypatch, "off") == set()
+
+
+def test_all_scope_is_default(monkeypatch):
+    assert _init_with_scope(monkeypatch, "all") == EXPECTED_JOB_IDS
+
+
+def test_scheduled_sync_sources_broker_scope_only_local_only_brokers(monkeypatch):
+    from app.constants import BROKER_API_DATA_SOURCES
+    from app.core.config import settings
+    from app.services.accounts.broker_api_gate import scheduled_sync_data_sources
+
+    monkeypatch.setattr(settings, "scheduler_scope", "broker")
+    assert scheduled_sync_data_sources(BROKER_API_DATA_SOURCES) == {"KIWOOM_API"}
+    monkeypatch.setattr(settings, "scheduler_scope", "all")
+    assert scheduled_sync_data_sources(BROKER_API_DATA_SOURCES) == BROKER_API_DATA_SOURCES

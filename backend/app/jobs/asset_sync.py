@@ -3,8 +3,10 @@ from sqlalchemy import select
 
 from app.constants import BROKER_API_DATA_SOURCES
 from app.core.database import AsyncSessionLocal
+from app.enums import DataSource
 from app.jobs._job_helpers import peak_rss_mb
 from app.models.asset import AssetAccount
+from app.services.accounts.broker_api_gate import scheduled_sync_data_sources
 from app.services.accounts.sync_all_service import sync_accounts
 from app.services.rebalancing.plan_gates import last_accepted_order_at, needs_sync_after_order
 
@@ -14,7 +16,10 @@ logger = structlog.get_logger()
 async def run_daily_asset_sync() -> None:
     """매일 18:00 KST — 모든 활성 계좌의 스냅샷을 저장."""
     async with AsyncSessionLocal() as db:
-        result = await db.execute(select(AssetAccount).where(AssetAccount.is_active == True))
+        sources = scheduled_sync_data_sources(DataSource)
+        result = await db.execute(
+            select(AssetAccount).where(AssetAccount.is_active == True, AssetAccount.data_source.in_(sources))
+        )
         accounts = result.scalars().all()
 
     logger.info("daily_asset_sync_start", account_count=len(accounts), peak_rss_mb=peak_rss_mb())
@@ -32,7 +37,7 @@ async def run_post_execution_sync() -> None:
         result = await db.execute(
             select(AssetAccount).where(
                 AssetAccount.is_active == True,
-                AssetAccount.data_source.in_(BROKER_API_DATA_SOURCES),
+                AssetAccount.data_source.in_(scheduled_sync_data_sources(BROKER_API_DATA_SOURCES)),
             )
         )
         accounts = result.scalars().all()
@@ -51,7 +56,7 @@ async def run_intraday_asset_sync() -> None:
         result = await db.execute(
             select(AssetAccount).where(
                 AssetAccount.is_active == True,
-                AssetAccount.data_source.in_(BROKER_API_DATA_SOURCES),
+                AssetAccount.data_source.in_(scheduled_sync_data_sources(BROKER_API_DATA_SOURCES)),
             )
         )
         accounts = result.scalars().all()
