@@ -1426,6 +1426,24 @@ class TestOncePerDayEvaluation:
             await _run_auto_execution()
         release.assert_awaited_once()
 
+    @pytest.mark.asyncio
+    async def test_stale_snapshot_releases_claim_so_sync_can_retry_same_day(self):
+        """동기화 오래됨으로 막힌 평가는 끝난 게 아니다 — 정기 적립은 지정일 하루만 대상이라 claim을 남기면 사용자가
+        안내를 보고 동기화해도 그달 회차가 빠진다."""
+        from app.services.rebalancing.plan_service import SnapshotTooStale
+
+        with (
+            self._run(
+                _make_mock_db(), _make_alert(), build_result=SnapshotTooStale(account_name="키움", days_since_sync=6)
+            ) as (_build, _claim, release),
+            patch("app.jobs.rebalancing_auto_execution.notify_stale_snapshot_blocked", new=AsyncMock()) as notify,
+        ):
+            from app.jobs.rebalancing_auto_execution import _run_auto_execution
+
+            await _run_auto_execution()
+        release.assert_awaited_once()
+        notify.assert_awaited_once()
+
 
 class TestDcaLateExecution:
     """plans/163 A1 — 정기 적립(정액·매수만)은 지정 시각을 놓쳐도 그날 장중에 늦게 실행한다."""

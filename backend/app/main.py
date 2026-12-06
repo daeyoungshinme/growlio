@@ -67,7 +67,7 @@ async def lifespan(app: FastAPI):
         logger.warning("metrics_token_unset", message="/metrics 엔드포인트가 차단됩니다. METRICS_TOKEN을 설정하세요.")
 
     init_scheduler()
-    logger.info("app_started", env=settings.app_env)
+    logger.info("app_started", env=settings.app_env, scheduler_scope=settings.scheduler_scope)
     yield
     scheduler.shutdown()
     await close_http_client()

@@ -13,9 +13,11 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import httpx
 import structlog
 
 from app.exceptions import ProviderCredentialError
+from app.providers.http_client import MaxRetriesExceededError
 from app.toss.client import TossApiError, toss_request
 from app.toss.constants import (
     ACCOUNT_HEADER,
@@ -84,9 +86,11 @@ def _price_components(price: dict[str, Any] | None) -> dict[str, float]:
 async def _get_buying_power(access_token: str, account_seq: str, currency: str) -> float | None:
     """통화별 현금 매수가능금액(예수금).
 
-    오류 봉투는 "그 통화 계좌 없음"만이 아니라 일시 오류도 같은 `TossApiError`로 온다 — 0으로 폴백하면
-    그날 스냅샷에서 현금이 통째로 빠진다(plans/156 A2). 원화는 실패를 그대로 올려 동기화 실패로 두고,
-    달러는 None(미확인 → 기존 `deposit_usd` 유지, `BalanceResult.deposit_foreign` 계약)으로 돌려준다.
+    "그 통화 계좌 없음"과 일시 오류를 구분할 수 없다 — 0으로 폴백하면 그날 스냅샷에서 현금이 통째로 빠진다.
+    원화는 실패를 그대로 올려 동기화 실패로 두고, 달러는 None(미확인 → 기존 `deposit_usd` 유지,
+    `BalanceResult.deposit_foreign` 계약)으로 돌려준다. 오류는 200 오류 봉투면 `TossApiError`, HTTP 4xx/5xx면
+    `broker_request`가 `httpx.HTTPStatusError`(rate limit 소진은 `MaxRetriesExceededError`)로 던진다 — 셋 다 받는다.
+    토큰 만료(`TossTokenExpiredError`)는 재발급 경로로 올린다.
     """
     try:
         resp = await toss_request(
@@ -95,8 +99,10 @@ async def _get_buying_power(access_token: str, account_seq: str, currency: str) 
             headers=_auth_headers(access_token, account_seq),
             params={"currency": currency},
         )
-    except TossApiError as e:
-        logger.warning("toss_buying_power_unavailable", currency=currency, code=e.code)
+    except (TossApiError, httpx.HTTPStatusError, MaxRetriesExceededError) as e:
+        code = e.code if isinstance(e, TossApiError) else type(e).__name__
+        status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else None
+        logger.warning("toss_buying_power_unavailable", currency=currency, code=code, status=status)
         if currency == "KRW":
             raise
         return None

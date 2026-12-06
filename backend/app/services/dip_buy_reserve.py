@@ -160,6 +160,44 @@ async def _usd_rate(cache: Any) -> tuple[float, bool]:
         return float(app_settings.usd_krw_fallback_rate), False
 
 
+async def live_usd_rate_for_stored_reserve(
+    db: AsyncSession,
+    cache: Any,
+    user_id: uuid.UUID,
+    account_ids: Sequence[uuid.UUID],
+    *,
+    release_connection: bool = True,
+) -> tuple[float, bool] | None:
+    """사이클 기준액(`cycle_base_krw`)·완료 금액처럼 **저장되는** 값을 계좌 여윳돈으로 계산할 때 쓸 환율.
+
+    고른 계좌에 달러가 있으면 실환율을 받고 없으면 503 — 폴백(1300)으로 계산한 기준액은 설정이 다시 바뀔 때까지
+    남는다(같은 값 재저장은 다시 잡지 않는다). 달러가 없으면 None(환율 불필요). 세션을 바꾸기 **전에** 부른다:
+    외부 조회 동안 커넥션을 쥐지 않게 읽기 트랜잭션을 끝낸다 — `FOR UPDATE`를 쥔 뒤라면 `release_connection=False`
+    (끝내면 잠금이 풀린다).
+    """
+    from app.core.database import release_read_connection
+    from app.utils.currency import require_live_usd_krw
+
+    if not account_ids:
+        return None
+    has_usd = await db.scalar(
+        select(AssetAccount.id)
+        .where(
+            AssetAccount.user_id == user_id,
+            AssetAccount.is_active == True,
+            AssetAccount.id.in_(list(account_ids)),
+            AssetAccount.asset_type.in_(ELIGIBLE_RESERVE_ASSET_TYPES - CASH_EQUIVALENT_ACCOUNT_TYPES),
+            AssetAccount.deposit_usd > 0,
+        )
+        .limit(1)
+    )
+    if has_usd is None:
+        return None
+    if release_connection:
+        await release_read_connection(db)
+    return await require_live_usd_krw(cache), True
+
+
 async def load_reserve_accounts(
     db: AsyncSession,
     cache: Any,
@@ -248,13 +286,17 @@ async def resolve_reserve(
     user_id: uuid.UUID,
     settings: Any,
     completed_lists: Iterable[Sequence[dict] | None],
+    *,
+    usd_rate: tuple[float, bool] | None = None,
 ) -> ReserveResolution:
-    """설정의 출처대로 지금 여윳돈. MANUAL이면 저장값 그대로(DB·시세 조회 없음)."""
+    """설정의 출처대로 지금 여윳돈. MANUAL이면 저장값 그대로(DB·시세 조회 없음).
+
+    `usd_rate`를 넘기면 그 환율로 계산한다(저장값 계산은 `live_usd_rate_for_stored_reserve`)."""
     if settings is None:
         return ReserveResolution(source="MANUAL", reserve_krw=0.0)
     if reserve_source(settings) != "ACCOUNTS":
         return ReserveResolution(source="MANUAL", reserve_krw=float(settings.reserve_krw or 0))
-    loaded = await load_reserve_accounts(db, cache, user_id, selected_account_ids(settings))
+    loaded = await load_reserve_accounts(db, cache, user_id, selected_account_ids(settings), usd_rate=usd_rate)
     return resolve_from_accounts(settings, loaded, completed_lists)
 
 

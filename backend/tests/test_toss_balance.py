@@ -192,6 +192,33 @@ class TestGetBalance:
         assert result["deposit_usd"] is None
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [400, 503])
+    async def test_usd_buying_power_http_error_is_unknown(self, cache, status):
+        """토스 오류가 HTTP 4xx/5xx로 오면 `broker_request`는 `TossApiError`가 아니라 `HTTPStatusError`를 던진다 —
+        실제 공통 헬퍼를 거쳐도 달러는 미확인(None)이고 원화·보유종목은 저장돼야 한다."""
+        import httpx
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            path = request.url.path
+            if path.endswith(toss_balance.TOSS_ACCOUNTS_PATH):
+                return httpx.Response(200, json={"result": [{"accountNo": "1", "accountSeq": 7}]})
+            if path.endswith(toss_balance.TOSS_HOLDINGS_PATH):
+                return httpx.Response(200, json={"result": {"items": []}})
+            if request.url.params.get("currency") == "USD":
+                return httpx.Response(status, json={"error": {"code": "internal-error", "message": "temporary"}})
+            return httpx.Response(200, json={"result": {"currency": "KRW", "cashBuyingPower": 100}})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        with (
+            patch("app.providers.http_client._get_client", return_value=client),
+            patch("app.providers.http_client.asyncio.sleep", new=AsyncMock()),
+        ):
+            result = await toss_balance.get_balance("t", account_id="a", account_no="1", cache=cache)
+
+        assert result["deposit_krw"] == 100.0
+        assert result["deposit_usd"] is None
+
+    @pytest.mark.asyncio
     async def test_krw_buying_power_failure_fails_sync(self, cache):
         """원화 조회 실패를 0으로 저장하면 그날 스냅샷 현금이 통째로 빠진다 — 동기화 실패로 올린다."""
         from app.toss.client import TossApiError

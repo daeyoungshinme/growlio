@@ -284,6 +284,7 @@ async def test_upsert_settings_accounts_rebases_cycle_with_computed_reserve(mock
     with (
         patch.object(svc, "validate_reserve_accounts", AsyncMock()),
         patch.object(svc, "resolve_reserve", AsyncMock(return_value=SimpleNamespace(reserve_krw=8e6))) as resolve,
+        patch.object(svc, "live_usd_rate_for_stored_reserve", AsyncMock(return_value=None)),
     ):
         await svc.upsert_settings(
             mock_db,
@@ -336,14 +337,79 @@ async def test_upsert_settings_back_to_manual_keeps_selected_accounts(mock_db):
     assert settings.reserve_account_ids == [str(A1), str(A2)]
 
 
-async def _complete(mock_db, settings, rule, account_id=None, loaded=None, amount=None):
+async def _complete(mock_db, settings, rule, account_id=None, loaded=None, amount=None, rate=None):
     _db_with(mock_db, settings, [rule])
     with (
         patch.object(svc, "index_drawdowns", AsyncMock(return_value={"QQQ": -12.0})),
+        patch.object(svc, "live_usd_rate_for_stored_reserve", AsyncMock(return_value=rate)),
         patch.object(svc, "load_reserve_accounts", AsyncMock(return_value=loaded)) as load,
     ):
         await svc.mark_completed(mock_db, None, USER, rule.id, amount, account_id)
     return load
+
+
+async def test_mark_completed_uses_live_rate_for_stored_base(mock_db):
+    """기준액·완료 금액이 저장되므로 계좌 달러는 실환율로 계산한다(폴백 1300이면 사이클 내내 틀린다)."""
+    settings, rule = _settings(), _rule()
+    load = await _complete(mock_db, settings, rule, A2, _loaded((6e6, T0), (5e6, T0)), rate=(1450.0, True))
+    assert load.await_args.kwargs["usd_rate"] == (1450.0, True)
+
+
+async def test_mark_completed_rate_unavailable_changes_nothing(mock_db):
+    from app.exceptions import ServiceUnavailableError
+
+    settings, rule = _settings(), _rule()
+    _db_with(mock_db, settings, [rule])
+    with (
+        patch.object(svc, "index_drawdowns", AsyncMock(return_value={"QQQ": -12.0})),
+        patch.object(svc, "live_usd_rate_for_stored_reserve", AsyncMock(side_effect=ServiceUnavailableError("환율"))),
+        pytest.raises(ServiceUnavailableError),
+    ):
+        await svc.mark_completed(mock_db, None, USER, rule.id, None, A2)
+    assert rule.completed == []
+    assert rule.cycle_base_krw is None
+    mock_db.commit.assert_not_awaited()
+
+
+async def test_current_reserve_passes_live_rate_in_account_mode(mock_db):
+    settings = _settings()
+    with (
+        patch.object(svc, "live_usd_rate_for_stored_reserve", AsyncMock(return_value=(1450.0, True))) as live,
+        patch.object(svc, "resolve_reserve", AsyncMock(return_value=SimpleNamespace(reserve_krw=1e6))) as resolve,
+    ):
+        assert await svc._current_reserve(mock_db, None, USER, settings, []) == 1e6
+    live.assert_awaited_once()
+    assert resolve.await_args.kwargs["usd_rate"] == (1450.0, True)
+
+
+async def test_current_reserve_manual_mode_needs_no_rate(mock_db):
+    with (
+        patch.object(svc, "live_usd_rate_for_stored_reserve", AsyncMock()) as live,
+        patch.object(svc, "resolve_reserve", AsyncMock(return_value=SimpleNamespace(reserve_krw=2e6))),
+    ):
+        await svc._current_reserve(mock_db, None, USER, _settings(reserve_source="MANUAL"), [])
+    live.assert_not_awaited()
+
+
+async def test_live_rate_for_stored_reserve_without_usd_skips_rate(mock_db):
+    mock_db.scalar = AsyncMock(return_value=None)
+    with patch("app.utils.currency.require_live_usd_krw", AsyncMock()) as require:
+        assert await reserve_mod.live_usd_rate_for_stored_reserve(mock_db, None, USER, [A1]) is None
+    require.assert_not_awaited()
+    assert await reserve_mod.live_usd_rate_for_stored_reserve(mock_db, None, USER, []) is None
+
+
+async def test_live_rate_for_stored_reserve_with_usd_requires_live(mock_db):
+    mock_db.scalar = AsyncMock(return_value=A1)
+    with (
+        patch("app.utils.currency.require_live_usd_krw", AsyncMock(return_value=1450.0)),
+        patch("app.core.database.release_read_connection", AsyncMock()) as release,
+    ):
+        assert await reserve_mod.live_usd_rate_for_stored_reserve(mock_db, None, USER, [A1]) == (1450.0, True)
+        release.assert_awaited_once()
+        release.reset_mock()
+        await reserve_mod.live_usd_rate_for_stored_reserve(mock_db, None, USER, [A1], release_connection=False)
+        release.assert_not_awaited()  # FOR UPDATE를 쥔 뒤엔 커밋하면 잠금이 풀린다
 
 
 async def test_mark_completed_accounts_keeps_reserve_and_records_account(mock_db):

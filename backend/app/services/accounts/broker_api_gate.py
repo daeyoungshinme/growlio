@@ -22,8 +22,19 @@ BROKER_QUERY_PAUSED_MESSAGE = "이 서버에서는 키움 계좌를 조회할 �
 BROKER_VERIFY_PAUSED_MESSAGE = "이 서버에서는 키움 키를 확인할 수 없어요(IP 미등록). 로컬 PC에서 확인해 주세요."
 
 
+# 운영이 부르지 않아 로컬 PC 서버가 맡는 연동 방식 — `SCHEDULER_SCOPE=broker` 서버의 정기 동기화 대상
+LOCAL_ONLY_DATA_SOURCES = frozenset({"KIWOOM_API"})
+
+
 def _paused_data_sources() -> frozenset[str]:
-    return frozenset() if settings.kiwoom_sync_enabled else frozenset({"KIWOOM_API"})
+    return frozenset() if settings.kiwoom_sync_enabled else LOCAL_ONLY_DATA_SOURCES
+
+
+def scheduled_sync_data_sources(sources: Iterable[str]) -> frozenset[str]:
+    """정기 동기화 잡이 이 서버에서 동기화할 연동 방식. `broker` 범위(로컬 PC)는 운영이 못 부르는 것만 —
+    나머지는 운영이 이미 동기화한다(같은 계좌를 두 서버가 동기화하면 토큰 발급·스냅샷 쓰기만 겹친다)."""
+    allowed = frozenset(sources)
+    return allowed & LOCAL_ONLY_DATA_SOURCES if settings.scheduler_scope == "broker" else allowed
 
 
 def broker_api_pause_active() -> bool:
