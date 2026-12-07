@@ -85,6 +85,34 @@ describe("useTransactionFormState", () => {
     expect(result.current.tickerQuery).toBe("005930");
   });
 
+  it("startEdit은 종목명이 있으면 검색 칸에 이름을 보이고, 직접 고치면 이름을 비운다", () => {
+    const { result } = renderHook(() => useTransactionFormState("acc-1"), {
+      wrapper: createWrapper(),
+    });
+    act(() => {
+      result.current.startEdit({
+        id: "tx-2",
+        account_id: "acc-1",
+        transaction_type: "DIVIDEND",
+        amount: 1000,
+        fee: null,
+        transaction_date: "2024-01-15",
+        ticker: "005930",
+        ticker_name: "삼성전자",
+        notes: null,
+        created_at: "2024-01-15T00:00:00Z",
+      });
+    });
+    expect(result.current.tickerQuery).toBe("삼성전자");
+    expect(result.current.form.ticker).toBe("005930");
+    expect(result.current.form.ticker_name).toBe("삼성전자");
+    act(() => {
+      result.current.handleTickerQueryChange("SK하이닉스");
+    });
+    expect(result.current.form.ticker).toBe("SK하이닉스");
+    expect(result.current.form.ticker_name).toBe("");
+  });
+
   it("startEdit이 ticker 없는 트랜잭션을 처리한다", () => {
     const { result } = renderHook(() => useTransactionFormState("acc-1"), {
       wrapper: createWrapper(),

@@ -141,6 +141,10 @@ export default function TransactionModal({
     const payload = {
       ...form,
       ticker: form.transaction_type === "DIVIDEND" && form.ticker ? form.ticker : undefined,
+      ticker_name:
+        form.transaction_type === "DIVIDEND" && form.ticker && form.ticker_name
+          ? form.ticker_name
+          : undefined,
       notes: form.notes || undefined,
     };
     if (editingTx) {
@@ -151,6 +155,7 @@ export default function TransactionModal({
           ...payload,
           fee: form.fee ?? null,
           ticker: payload.ticker ?? null,
+          ticker_name: payload.ticker_name ?? null,
           notes: payload.notes ?? null,
         },
       });

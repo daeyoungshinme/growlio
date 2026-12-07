@@ -12,6 +12,7 @@ const makeEmptyForm = (accountId: string): TransactionCreate => ({
   amount: 0,
   transaction_date: localToday(),
   ticker: "",
+  ticker_name: "",
   notes: "",
 });
 
@@ -53,10 +54,11 @@ export function useTransactionFormState(accountId: string) {
       amount: tx.amount,
       transaction_date: tx.transaction_date,
       ticker: tx.ticker ?? "",
+      ticker_name: tx.ticker_name ?? "",
       notes: tx.notes ?? "",
     });
     setTickerDirect(!!tx.ticker);
-    setTickerQuery(tx.ticker ?? "");
+    setTickerQuery(tx.ticker_name || tx.ticker || "");
     usd.reset();
     clearTickerSuggestions();
     setShowTickerSuggestions(false);
@@ -79,7 +81,9 @@ export function useTransactionFormState(accountId: string) {
 
   const handleTickerQueryChange = (v: string) => {
     setTickerQuery(v);
+    // 직접 친 값은 코드인지 이름인지 모른다 — 서버가 보유 종목과 맞춰 코드로 바꾼다
     set("ticker", v);
+    set("ticker_name", "");
     setShowTickerSuggestions(true);
     if (!v.trim()) {
       clearTickerSuggestions();

@@ -3,7 +3,13 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Pencil, Trash2 } from "lucide-react";
 import { Transaction, TransactionCreate } from "@/api/transactions";
 import { fmtKrw } from "@/utils/format";
-import { TX_LABELS, TX_COLORS, txDeleteConfirmMessage, txRowLabel } from "@/constants/transaction";
+import {
+  TX_LABELS,
+  TX_COLORS,
+  txDeleteConfirmMessage,
+  txRowLabel,
+  txTickerLabel,
+} from "@/constants/transaction";
 import { TOUCH_HEIGHT_MIN, TOUCH_TARGET_MIN } from "@/constants/uiSizes";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import { useIsSmUp } from "@/hooks/useMediaQuery";
@@ -98,7 +104,9 @@ export function TransactionList({
                       {TX_LABELS[tx.transaction_type]}
                     </span>
                     {tx.ticker && (
-                      <span className="text-xs text-gray-400 dark:text-gray-500">{tx.ticker}</span>
+                      <span className="text-xs text-gray-400 dark:text-gray-500">
+                        {txTickerLabel(tx)}
+                      </span>
                     )}
                   </div>
                   <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
@@ -193,7 +201,7 @@ export function TransactionList({
                       <span>{TX_LABELS[tx.transaction_type]}</span>
                       {tx.ticker && (
                         <span className="block text-xs text-gray-400 dark:text-gray-500 font-normal mt-0.5">
-                          {tx.ticker}
+                          {txTickerLabel(tx)}
                         </span>
                       )}
                     </td>

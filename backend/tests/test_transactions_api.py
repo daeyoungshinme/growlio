@@ -38,6 +38,7 @@ def _make_tx(user_id=None, tx_id=None):
         amount=1_000_000,
         transaction_date=date(2026, 1, 1),
         ticker=None,
+        ticker_name=None,
         notes="테스트",
         fee=0,
         created_at="2026-01-01T00:00:00",
@@ -443,3 +444,74 @@ async def test_tx_change_invalidates_insights():
     ):
         await tx_api._invalidate_tx_caches(user_id, None)
     assert insights_key(user_id) in inv.call_args.args
+
+
+class TestDividendTickerNormalization:
+    """배당 종목은 코드로 저장하고 이름은 ticker_name에 — 수정 시 이름 처리(plans/186)."""
+
+    def _put(self, user, db, tx, body):
+        app = setup_app(user, db)
+        try:
+            with (
+                patch(
+                    "app.api.v1.transactions.get_cache_store",
+                    new_callable=AsyncMock,
+                    return_value=AsyncMock(
+                        delete=AsyncMock(), scan=AsyncMock(return_value=(0, [])), unlink=AsyncMock()
+                    ),
+                ),
+                patch(
+                    "app.api.v1.transactions.resolve_dividend_ticker",
+                    new=AsyncMock(side_effect=lambda _db, _u, _a, t, n: (t, n)),
+                ) as resolve,
+                TestClient(app, raise_server_exceptions=False) as client,
+            ):
+                resp = client.put(f"/api/v1/transactions/{tx.id}", json=body, headers={"Authorization": "Bearer fake"})
+            return resp, resolve
+        finally:
+            _cleanup_app()
+
+    def _dividend_tx(self, user):
+        tx = _make_tx(user_id=user.id)
+        tx.transaction_type = "DIVIDEND"
+        tx.ticker = "005930"
+        tx.ticker_name = "삼성전자"
+        return tx
+
+    def test_same_ticker_without_name_keeps_stored_name(self, override_settings):
+        """이름을 안 보내는 구버전 앱이 같은 종목을 다시 보내도 저장된 이름(판 종목 포함)이 지워지지 않는다."""
+        user = make_user()
+        db = _make_mock_db()
+        tx = self._dividend_tx(user)
+        db.scalar = AsyncMock(return_value=tx)
+        resp, resolve = self._put(user, db, tx, {"ticker": "005930"})
+        assert resp.status_code == 200
+        assert resolve.await_args.args[3:] == ("005930", "삼성전자")
+        assert (tx.ticker, tx.ticker_name) == ("005930", "삼성전자")
+
+    def test_changed_ticker_without_name_drops_old_name(self, override_settings):
+        user = make_user()
+        db = _make_mock_db()
+        tx = self._dividend_tx(user)
+        db.scalar = AsyncMock(return_value=tx)
+        resp, resolve = self._put(user, db, tx, {"ticker": "000660"})
+        assert resp.status_code == 200
+        assert resolve.await_args.args[3:] == ("000660", None)
+
+    def test_clearing_ticker_clears_name(self, override_settings):
+        user = make_user()
+        db = _make_mock_db()
+        tx = self._dividend_tx(user)
+        db.scalar = AsyncMock(return_value=tx)
+        resp, _ = self._put(user, db, tx, {"ticker": None, "ticker_name": None})
+        assert resp.status_code == 200
+        assert (tx.ticker, tx.ticker_name) == (None, None)
+
+    def test_non_dividend_skips_resolution(self, override_settings):
+        user = make_user()
+        db = _make_mock_db()
+        tx = _make_tx(user_id=user.id)
+        db.scalar = AsyncMock(return_value=tx)
+        resp, resolve = self._put(user, db, tx, {"ticker": "메모성 값"})
+        assert resp.status_code == 200
+        resolve.assert_not_awaited()

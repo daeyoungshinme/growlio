@@ -32,6 +32,7 @@ const makeEmptyForm = (): TransactionCreate => ({
   fee: undefined,
   transaction_date: localToday(),
   ticker: "",
+  ticker_name: "",
   notes: "",
 });
 
@@ -54,11 +55,17 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
         fee: editingTx.fee ?? undefined,
         transaction_date: editingTx.transaction_date,
         ticker: editingTx.ticker ?? "",
+        ticker_name: editingTx.ticker_name ?? "",
         notes: editingTx.notes ?? "",
       }
     : makeEmptyForm();
 
   const { form, set: setField } = useForm<TransactionCreate>(initial);
+  // 종목코드와 표시용 이름은 함께 바꾼다 — 코드만 바꾸면 옛 이름이 다른 종목에 붙는다
+  const setTicker = (ticker: string, name = "") => {
+    setField("ticker", ticker);
+    setField("ticker_name", name);
+  };
   const { currency, amountUsd, usdRate, switchCurrency, changeUsd, reset, conversionError } =
     useUsdAmountInput(form.amount, (krw) => setField("amount", krw));
   const [fieldErrors, setFieldErrors] = useState<
@@ -124,6 +131,10 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
       ...form,
       account_id: form.account_id || undefined,
       ticker: form.transaction_type === "DIVIDEND" && form.ticker ? form.ticker : undefined,
+      ticker_name:
+        form.transaction_type === "DIVIDEND" && form.ticker && form.ticker_name
+          ? form.ticker_name
+          : undefined,
       notes: form.notes || undefined,
     };
     if (editingTx) {
@@ -135,6 +146,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
           account_id: undefined,
           fee: form.fee ?? null,
           ticker: payload.ticker ?? null,
+          ticker_name: payload.ticker_name ?? null,
           notes: payload.notes ?? null,
         },
       });
@@ -161,7 +173,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
               aria-pressed={form.transaction_type === t}
               onClick={() => {
                 setField("transaction_type", t);
-                setField("ticker", "");
+                setTicker("");
                 reset();
               }}
               className={`flex-1 py-3 text-sm font-medium rounded-lg border transition-colors ${
@@ -185,7 +197,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
               disabled={editingTx !== null}
               onChange={(e) => {
                 setField("account_id", e.target.value);
-                setField("ticker", "");
+                setTicker("");
               }}
               className={inputCls}
             >
@@ -289,8 +301,8 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
               key={`${form.account_id}-${form.transaction_type}`}
               accountPositions={accountPositions}
               ticker={form.ticker || ""}
-              initialQuery={editingTx?.ticker ?? ""}
-              onTickerChange={(t) => setField("ticker", t)}
+              initialQuery={editingTx?.ticker_name || editingTx?.ticker || ""}
+              onTickerChange={setTicker}
             />
           ) : (
             <FormInput
@@ -358,7 +370,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
               <button
                 key={p.ticker}
                 type="button"
-                onClick={() => setField("ticker", p.ticker)}
+                onClick={() => setTicker(p.ticker, p.name)}
                 className="w-full flex items-center justify-between gap-2 py-2 text-left hover:bg-white dark:hover:bg-gray-700 transition-colors"
               >
                 <div>
@@ -388,7 +400,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
                   <tr
                     key={p.ticker}
                     className="border-t border-gray-100 dark:border-gray-700 cursor-pointer hover:bg-white dark:hover:bg-gray-700 transition-colors"
-                    onClick={() => setField("ticker", p.ticker)}
+                    onClick={() => setTicker(p.ticker, p.name)}
                   >
                     <td className="py-1.5 text-blue-600 dark:text-blue-400 font-medium">
                       <button
@@ -396,7 +408,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
                         aria-label={`${p.name} 선택`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          setField("ticker", p.ticker);
+                          setTicker(p.ticker, p.name);
                         }}
                         className="font-medium text-left rounded-sm"
                       >
