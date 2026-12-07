@@ -16,6 +16,7 @@ from app.limiter import limiter
 from app.models.asset import Transaction
 from app.models.user import User
 from app.schemas.transaction import TransactionCreate, TransactionResponse, TransactionTotal, TransactionUpdate
+from app.services.dividend.ticker_label import resolve_dividend_ticker
 from app.utils.cache_invalidation import (
     invalidate_dividend_caches,
     invalidate_tax_action_items_cache,
@@ -98,13 +99,17 @@ async def create_transaction(
 ):
     if req.account_id is not None:
         await get_owned_account(req.account_id, current_user.id, db)
+    ticker, ticker_name = req.ticker, req.ticker_name
+    if req.transaction_type == "DIVIDEND":
+        ticker, ticker_name = await resolve_dividend_ticker(db, current_user.id, req.account_id, ticker, ticker_name)
     tx = Transaction(
         user_id=current_user.id,
         account_id=req.account_id,
         transaction_type=req.transaction_type,
         amount=req.amount,
         transaction_date=req.transaction_date,
-        ticker=req.ticker,
+        ticker=ticker,
+        ticker_name=ticker_name,
         notes=req.notes,
         fee=req.fee,
     )
@@ -133,9 +138,22 @@ async def update_transaction(
     if req.transaction_date is not None:
         tx.transaction_date = req.transaction_date
     # 선택 항목은 보낸 값 그대로 반영한다 — null은 "지움"이고, 안 보낸 항목(구버전 APK 포함)만 유지한다
-    for field in ("ticker", "notes", "fee"):
+    for field in ("notes", "fee"):
         if field in req.model_fields_set:
             setattr(tx, field, getattr(req, field))
+    fields_set = req.model_fields_set
+    if "ticker" in fields_set or "ticker_name" in fields_set:
+        new_ticker = req.ticker if "ticker" in fields_set else tx.ticker
+        # 이름을 안 보낸 구버전 앱이 같은 종목을 다시 보내면 저장된 이름을 지키고, 종목을 바꾸면 새로 찾는다
+        if "ticker_name" in fields_set:
+            new_name = req.ticker_name
+        else:
+            new_name = tx.ticker_name if new_ticker == tx.ticker else None
+        if tx.transaction_type == "DIVIDEND":
+            new_ticker, new_name = await resolve_dividend_ticker(
+                db, current_user.id, tx.account_id, new_ticker, new_name
+            )
+        tx.ticker, tx.ticker_name = new_ticker, new_name
     await db.commit()
     await db.refresh(tx)
     await _invalidate_tx_caches(current_user.id, old_year, _tx_year(tx))

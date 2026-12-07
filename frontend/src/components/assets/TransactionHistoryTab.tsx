@@ -22,6 +22,7 @@ import { STOCK_TYPES } from "@/constants";
 import {
   TX_LABELS,
   txRowLabel,
+  txTickerLabel,
   TX_COLORS,
   TX_TYPES,
   isValidTxType,
@@ -305,7 +306,7 @@ export default function TransactionHistoryTab({ accounts }: Props) {
                           </span>
                           {tx.ticker && (
                             <span className="text-xs text-gray-400 dark:text-gray-500">
-                              {tx.ticker}
+                              {txTickerLabel(tx)}
                             </span>
                           )}
                         </div>
@@ -407,7 +408,7 @@ export default function TransactionHistoryTab({ accounts }: Props) {
                             <span>{TX_LABELS[tx.transaction_type]}</span>
                             {tx.ticker && (
                               <span className="block text-xs text-gray-400 dark:text-gray-500 font-normal mt-0.5">
-                                {tx.ticker}
+                                {txTickerLabel(tx)}
                               </span>
                             )}
                           </td>

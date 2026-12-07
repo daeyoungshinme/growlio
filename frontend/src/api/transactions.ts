@@ -10,6 +10,8 @@ export interface Transaction {
   fee: number | null;
   transaction_date: string;
   ticker: string | null;
+  /** 배당 종목명(표시용) — ticker는 종목코드. 예전 기록·판 종목은 null일 수 있다 */
+  ticker_name?: string | null;
   notes: string | null;
   created_at: string;
 }
@@ -21,6 +23,7 @@ export interface TransactionCreate {
   fee?: number;
   transaction_date: string;
   ticker?: string;
+  ticker_name?: string;
   notes?: string;
 }
 
@@ -53,9 +56,12 @@ export const createTransaction = (data: TransactionCreate) =>
   apiPost<Transaction>("/transactions", data);
 
 /** 수정 — null은 "지움"이다(undefined는 전송되지 않아 기존 값 유지) */
-export type TransactionUpdate = Partial<Omit<TransactionCreate, "fee" | "ticker" | "notes">> & {
+export type TransactionUpdate = Partial<
+  Omit<TransactionCreate, "fee" | "ticker" | "ticker_name" | "notes">
+> & {
   fee?: number | null;
   ticker?: string | null;
+  ticker_name?: string | null;
   notes?: string | null;
 };
 

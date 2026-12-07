@@ -228,3 +228,13 @@ describe("relativeThresholdOptions", () => {
     expect(relativeThresholdOptions(30)[4]).toEqual({ value: "30", label: "30%" });
   });
 });
+
+describe("txTickerLabel", () => {
+  it("이름이 있으면 '이름 (코드)', 없거나 같으면 저장값 그대로", async () => {
+    const { txTickerLabel } = await import("@/constants/transaction");
+    expect(txTickerLabel({ ticker: "005930", ticker_name: "삼성전자" })).toBe("삼성전자 (005930)");
+    expect(txTickerLabel({ ticker: "삼성전자", ticker_name: null })).toBe("삼성전자");
+    expect(txTickerLabel({ ticker: "SCHD", ticker_name: "SCHD" })).toBe("SCHD");
+    expect(txTickerLabel({ ticker: null, ticker_name: "이름" })).toBe("");
+  });
+});

@@ -14,7 +14,8 @@ interface Props {
   accountPositions: Position[];
   ticker: string;
   initialQuery?: string;
-  onTickerChange: (ticker: string) => void;
+  /** 종목코드와 표시용 이름(직접 친 값은 이름 없이 — 서버가 보유 종목과 맞춰 코드로 바꾼다) */
+  onTickerChange: (ticker: string, name?: string) => void;
 }
 
 export function TickerSearchField({
@@ -32,7 +33,7 @@ export function TickerSearchField({
 
   const handleSelect = (name: string, code: string) => {
     setQuery(name);
-    onTickerChange(code);
+    onTickerChange(code, name);
     clearSuggestions();
     setShowSuggestions(false);
   };
@@ -59,7 +60,8 @@ export function TickerSearchField({
               setDirectInput(true);
               onTickerChange("");
             } else {
-              onTickerChange(e.target.value);
+              const picked = accountPositions.find((p) => p.ticker === e.target.value);
+              onTickerChange(e.target.value, picked?.name);
             }
           }}
           className={INPUT_MD}

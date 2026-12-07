@@ -13,6 +13,8 @@ class TransactionCreate(BaseModel):
     amount: PositiveAmount
     transaction_date: NotFutureDate
     ticker: str | None = Field(default=None, max_length=50)
+    # 배당 종목명(표시용). ticker는 종목코드 — 종목명을 ticker로 보내도 보유 종목이면 서버가 코드로 바꾼다
+    ticker_name: str | None = Field(default=None, max_length=200)
     notes: str | None = Field(default=None, max_length=2000)
     fee: NonNegativeAmount | None = None
 
@@ -22,6 +24,8 @@ class TransactionUpdate(BaseModel):
     amount: PositiveAmount | None = None
     transaction_date: NotFutureDate | None = None
     ticker: str | None = Field(default=None, max_length=50)
+    # 배당 종목명(표시용). ticker는 종목코드 — 종목명을 ticker로 보내도 보유 종목이면 서버가 코드로 바꾼다
+    ticker_name: str | None = Field(default=None, max_length=200)
     notes: str | None = Field(default=None, max_length=2000)
     fee: NonNegativeAmount | None = None
 
@@ -34,6 +38,7 @@ class TransactionResponse(BaseModel):
     fee: float | None
     transaction_date: date
     ticker: str | None
+    ticker_name: str | None = None
     notes: str | None
     created_at: datetime
 

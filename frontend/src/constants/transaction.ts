@@ -26,6 +26,13 @@ export function txRowLabel(tx: {
   return `${tx.transaction_date} ${TX_LABELS[tx.transaction_type] ?? tx.transaction_type} ${fmtKrw(tx.amount)}`;
 }
 
+/** 배당 종목 표시 — 이름이 있으면 "삼성전자 (005930)", 예전 기록·판 종목은 저장된 값 그대로 */
+export function txTickerLabel(tx: { ticker: string | null; ticker_name?: string | null }): string {
+  if (!tx.ticker) return "";
+  if (tx.ticker_name && tx.ticker_name !== tx.ticker) return `${tx.ticker_name} (${tx.ticker})`;
+  return tx.ticker;
+}
+
 export function txDeleteConfirmMessage(tx: {
   transaction_date: string;
   transaction_type: string;

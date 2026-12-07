@@ -208,6 +208,8 @@ class Transaction(Base):
     amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
     transaction_date: Mapped[date] = mapped_column(Date, nullable=False)
     ticker: Mapped[str | None] = mapped_column(String(50))
+    # 배당 종목명(표시용) — ticker는 종목코드. 판 종목도 이름이 남게 입력 당시 이름을 저장한다(plans/186)
+    ticker_name: Mapped[str | None] = mapped_column(String(200))
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

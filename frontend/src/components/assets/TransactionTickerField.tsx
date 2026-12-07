@@ -55,12 +55,15 @@ export default function TransactionTickerField({
   const hiddenHoldings = accountPositions.length - visibleHoldings.length;
   const selectSuggestion = (s: StockSuggestion) => {
     onTickerQueryChange(s.name);
-    set("ticker", s.name);
+    // 종목코드를 저장하고 이름은 표시용으로 따로 — 이름만 저장하면 집계·중복 방지가 코드 기록과 갈린다(plans/186)
+    set("ticker", s.ticker);
+    set("ticker_name", s.name);
     clearTickerSuggestions();
     setShowTickerSuggestions(false);
   };
   const pickHolding = (p: AccountPosition) => {
-    set("ticker", p.name);
+    set("ticker", p.ticker);
+    set("ticker_name", p.name);
     setTickerDirect(false);
     onTickerQueryChange("");
   };
@@ -82,14 +85,17 @@ export default function TransactionTickerField({
               if (e.target.value === "__direct__") {
                 setTickerDirect(true);
                 set("ticker", "");
+                set("ticker_name", "");
               } else {
+                const picked = accountPositions.find((p) => p.ticker === e.target.value);
                 set("ticker", e.target.value);
+                set("ticker_name", picked?.name ?? "");
               }
             }}
           >
             <option value="">종목 선택</option>
             {accountPositions.map((p) => (
-              <option key={p.ticker} value={p.name}>
+              <option key={p.ticker} value={p.ticker}>
                 {p.name}
               </option>
             ))}
@@ -152,7 +158,6 @@ export default function TransactionTickerField({
                 type="button"
                 onClick={() => {
                   setTickerDirect(false);
-                  set("ticker", "");
                   onTickerQueryChange("");
                 }}
                 className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} shrink-0 px-2 text-xs text-blue-500 hover:text-blue-700 whitespace-nowrap`}
