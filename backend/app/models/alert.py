@@ -161,6 +161,8 @@ class StockPriceAlert(_AlertMixin, Base):
     market: Mapped[str] = mapped_column(String(20), nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     target_price: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    # target_price의 통화 — 미국 종목은 USD(현지 시세와 바로 비교, 환율 무관), 국내와 옛 해외 알림은 KRW(plans/189)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="KRW", server_default="KRW")
     direction: Mapped[str] = mapped_column(Enum("BELOW", "ABOVE", name="stock_alert_direction_enum"), nullable=False)
     max_trigger_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     trigger_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

@@ -351,11 +351,12 @@ async def send_stock_price_alert(
     target_price: float,
     current_price: float,
     direction: str,
+    currency: str = "KRW",
 ) -> bool:
     """주가 목표가 도달 알림 이메일 발송. 발송 성공 시 True, 이메일 미설정/실패 시 False 반환."""
     return await _send_templated(
         to_email,
-        lambda: stock_price_alert_template(ticker, name, target_price, current_price, direction),
+        lambda: stock_price_alert_template(ticker, name, target_price, current_price, direction, currency),
         event="stock_price_alert",
         ticker=ticker,
         current_price=current_price,

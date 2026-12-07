@@ -54,7 +54,7 @@
 - `pension_contribution_service.py` · `isa_service.py`(일반계좌 대비 절세액 — 국내상장 해외·채권형 ETF 평가이익은 과세(`is_taxable_domestic_listed_etf`), 시장 코드만 보면 KOSPI라 비과세로 샌다)
 
 **알림 (`alerts/`)**
-- `alert_service.py` — 공통 저장·조회·격리 루프(rollback 뒤 행 객체는 refresh 후 사용), `already_sent_alert_today`. 한 채널이라도 성공해야 발동 기록. 주가 알림 목표가는 **원화** — 해외는 `fetch_prices_batch_krw(require_live_rate=True)`(실환율 없으면 판정 건너뜀). 체크 함수 re-export 없음
+- `alert_service.py` — 공통 저장·조회·격리 루프(rollback 뒤 행 객체는 refresh 후 사용), `already_sent_alert_today`. 한 채널이라도 성공해야 발동 기록. 주가 알림 목표가는 `currency`대로 — 미국 종목 새 알림은 **USD**(원시가 `fetch_prices_batch`, 환율 무관), 국내·옛 해외 알림은 KRW(해외는 `fetch_prices_batch_krw(require_live_rate=True)`, 실환율 없으면 판정 건너뜀). 통화를 안 보내는 구버전 앱은 KRW. 체크 함수 re-export 없음
 - `exchange_rate_service.py` · `stock_price_service.py` · `calculator.py`(조건 판단)
 - `market_signal_alert_service.py` — 등급 전환 즉시 알림 + 08:30 요약. `check_composite_signal`을 alert_check·diagnosis와 공유
 - `_dispatch.py` — 이메일+푸시 2채널, 하나라도 성공하면 AlertHistory 저장. 단독 푸시는 `send_push_safely`(예외 로깅 후 삼킴). 발송 전 `claim_durable`로 선점하는 잡은 `commit=False` + `commit_after_send` — 커밋 실패가 예외로 올라가면 "안 보냄"으로 보고 선점을 풀어 재발송된다

@@ -19,6 +19,7 @@ def _make_alert(
     trigger_count: int = 0,
     max_trigger_count: int = 1,
     triggered_at=None,
+    currency: str = "KRW",
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=uuid.uuid4(),
@@ -27,6 +28,7 @@ def _make_alert(
         market=market,
         name=name,
         target_price=target_price,
+        currency=currency,
         direction=direction,
         trigger_count=trigger_count,
         max_trigger_count=max_trigger_count,
@@ -265,3 +267,89 @@ async def test_overseas_alert_skipped_without_live_rate(mock_db, mock_cache):
 
     assert alert.trigger_count == 0
     email.assert_not_called()
+
+
+class TestUsdTargetAlerts:
+    """미국 종목 달러 목표가 — 현지 시세와 바로 비교, 환율 무관(plans/189)."""
+
+    @pytest.mark.asyncio
+    async def test_usd_alert_compares_usd_price_without_fx(self, mock_db, mock_cache):
+        alert = _make_alert(ticker="SCHD", market="NYSE", target_price=27.5, currency="USD", direction="BELOW")
+        mock_db.execute.return_value.all.return_value = [_make_row(alert)]
+        rate = AsyncMock(return_value=(None, False))
+        push = AsyncMock()
+        email = AsyncMock(return_value=True)
+        with (
+            patch(
+                "app.services.market_data.price_service.fetch_prices_batch",
+                new_callable=AsyncMock,
+                return_value={"SCHD": 27.2},
+            ),
+            # 실환율이 없어도 달러 알림은 판정된다
+            patch("app.services.market_data.price_service.get_live_or_cached_usd_krw", new=rate),
+            patch("app.services.notifications.email_service.send_stock_price_alert", new=email),
+            patch("app.services.notifications.push_service.send_push_to_user", new=push),
+            patch("app.services.alerts.alert_service.save_alert_history", new_callable=AsyncMock) as hist,
+        ):
+            from app.services.alerts.stock_price_service import check_and_trigger_stock_price_alerts
+
+            await check_and_trigger_stock_price_alerts(mock_db, mock_cache)
+
+        assert alert.trigger_count == 1
+        rate.assert_not_awaited()
+        assert email.await_args.kwargs["currency"] == "USD"
+        message = str(hist.await_args)
+        assert "$27.20" in message
+        assert "$27.50" in message
+
+    @pytest.mark.asyncio
+    async def test_small_usd_target_is_not_treated_as_suspect_unit(self, mock_db, mock_cache):
+        """달러 목표가 27은 '원화 칸에 달러 숫자' 의심 대상이 아니다."""
+        alert = _make_alert(ticker="SCHD", market="NYSE", target_price=27.0, currency="USD", direction="ABOVE")
+        mock_db.execute.return_value.all.return_value = [_make_row(alert)]
+        with (
+            patch(
+                "app.services.market_data.price_service.fetch_prices_batch",
+                new_callable=AsyncMock,
+                return_value={"SCHD": 26.0},
+            ),
+            patch("app.services.notifications.email_service.send_stock_price_alert", new_callable=AsyncMock),
+            patch("app.services.notifications.push_service.send_push_to_user", new_callable=AsyncMock),
+            patch("app.services.alerts.alert_service.save_alert_history", new_callable=AsyncMock),
+        ):
+            from app.services.alerts.stock_price_service import check_and_trigger_stock_price_alerts
+
+            await check_and_trigger_stock_price_alerts(mock_db, mock_cache)
+
+        assert alert.trigger_count == 0  # 26 < 27 — ABOVE 미충족(의심 단위로 건너뛴 게 아니라 판정해서 안 울림)
+
+
+def test_usd_schema_and_response():
+    from datetime import UTC, datetime
+
+    from pydantic import ValidationError
+
+    from app.schemas.alert import StockPriceAlertCreate, StockPriceAlertResponse
+
+    base = {"ticker": "SCHD", "name": "SCHD", "target_price": 27.5, "direction": "BELOW"}
+    assert StockPriceAlertCreate(**base, market="NYSE", currency="USD").currency == "USD"
+    # 통화를 안 보내는 구버전 앱은 KRW
+    assert StockPriceAlertCreate(**base, market="NYSE").currency == "KRW"
+    with pytest.raises(ValidationError):
+        StockPriceAlertCreate(**base, market="KOSPI", currency="USD")
+
+    resp = {
+        "id": uuid.uuid4(),
+        "ticker": "SCHD",
+        "market": "NYSE",
+        "name": "SCHD",
+        "target_price": 27.0,
+        "direction": "BELOW",
+        "is_active": True,
+        "max_trigger_count": 1,
+        "trigger_count": 0,
+        "triggered_at": None,
+        "created_at": datetime.now(UTC),
+    }
+    assert StockPriceAlertResponse(**resp, currency="USD").needs_reentry is False
+    assert StockPriceAlertResponse(**resp).needs_reentry is True  # 옛 KRW 알림

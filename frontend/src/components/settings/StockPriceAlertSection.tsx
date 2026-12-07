@@ -28,6 +28,13 @@ import { invalidateStockPriceAlertData } from "@/utils/queryInvalidation";
 import { SectionCard, DeleteIcon } from "./shared";
 import { FORM_INPUT_SM, LABEL_MD } from "@/constants/inputStyles";
 
+/** 저장된 통화대로 — 달러 알림은 "$27.50", 원화 알림은 "30,000원" */
+function alertTargetLabel(alert: StockPriceAlert): string {
+  return alert.currency === "USD"
+    ? fmtUsdPrice(Number(alert.target_price))
+    : fmtKrwPrice(Number(alert.target_price));
+}
+
 export function StockPriceAlertSection() {
   const qc = useQueryClient();
   const [form, setForm] = useState({
@@ -51,14 +58,12 @@ export function StockPriceAlertSection() {
   const rate = useExchangeRate();
   const idBase = useId();
   const fieldId = (name: string) => `${idBase}-${name}`;
-  // 백엔드는 목표가를 원화로 비교한다 — 해외 종목은 달러로 받아 현재 환율로 환산해 보낸다(plans/118 C6).
-  // 예전엔 "목표가 (원)"에 SCHD 27을 넣으면 27원으로 저장돼 이상(↑) 알림이 즉시, 이하(↓)는 영영 울리지 않았다.
+  // 미국 종목은 달러 그대로 저장해 현지 시세와 비교한다 — 환율이 움직여도 입력한 달러 가격에서 울린다(plans/189).
+  // 예전엔 생성 시점 환율로 원화 환산해 저장해서 환율이 바뀌면 다른 주가에서 울렸다.
   const inUsd = selectedStock ? isOverseasMarket(selectedStock.market) : false;
   // 목표가를 입력한 시점의 단위 — 종목을 다시 고를 때 단위가 바뀌었는지 판단한다
   const targetTypedInUsd = useRef(false);
-  const targetKrw = inUsd
-    ? convertUsdToKrw(Number(form.target_price), rate)
-    : Number(form.target_price);
+  const targetValue = Number(form.target_price);
 
   const [pendingDelete, setPendingDelete] = useState<StockPriceAlert | null>(null);
   const {
@@ -78,14 +83,12 @@ export function StockPriceAlertSection() {
   const createMutation = useMutation({
     mutationFn: () => {
       if (!selectedStock || !form.target_price) throw new Error("입력값 없음");
-      if (inUsd && !rate) {
-        throw new Error("환율 정보를 불러오지 못해 달러 목표가를 원화로 환산할 수 없습니다");
-      }
       return createStockPriceAlert({
         ticker: selectedStock.ticker,
         market: selectedStock.market,
         name: selectedStock.name,
-        target_price: targetKrw,
+        target_price: targetValue,
+        currency: inUsd ? "USD" : "KRW",
         direction: form.direction,
         max_trigger_count: Math.max(1, Number(form.max_trigger_count) || 1),
       });
@@ -110,7 +113,7 @@ export function StockPriceAlertSection() {
     <SectionCard title="주가 목표 알림">
       <p className="text-xs text-gray-500 dark:text-gray-400">
         특정 종목이 목표가에 도달하면 이메일로 알림을 보내드립니다. 국내·미국 상장 종목 모두 설정할
-        수 있어요 — 미국 종목은 달러로 입력하면 현재 환율로 원화 환산해 저장합니다.
+        수 있어요 — 미국 종목은 달러로 입력하고 달러 주가로 판정합니다(환율과 무관).
       </p>
       <div className="space-y-3">
         <div className="relative">
@@ -183,18 +186,13 @@ export function StockPriceAlertSection() {
               min="0"
               step={inUsd ? "0.01" : undefined}
             />
-            {Number(form.target_price) > 0 &&
-              (inUsd ? (
-                <p className="mt-1 text-xs font-medium text-blue-600 dark:text-blue-400">
-                  {rate
-                    ? `${fmtUsdPrice(Number(form.target_price))} ≈ ${fmtKrwPreview(targetKrw)} · 현재 환율로 저장`
-                    : "환율을 불러오는 중이에요"}
-                </p>
-              ) : (
-                <p className="mt-1 text-xs font-medium text-blue-600 dark:text-blue-400">
-                  {fmtKrwPreview(targetKrw)}
-                </p>
-              ))}
+            {targetValue > 0 && (
+              <p className="mt-1 text-xs font-medium text-blue-600 dark:text-blue-400">
+                {inUsd
+                  ? `${fmtUsdPrice(targetValue)}${rate ? ` (지금 환율로 약 ${fmtKrwPreview(convertUsdToKrw(targetValue, rate))})` : ""}`
+                  : fmtKrwPreview(targetValue)}
+              </p>
+            )}
           </div>
           <div>
             <label htmlFor={fieldId("direction")} className={LABEL_MD}>
@@ -230,8 +228,7 @@ export function StockPriceAlertSection() {
         </div>
         <button
           onClick={() => createMutation.mutate()}
-          // 해외는 환율이 아직 없으면 원화 환산값이 0 — 0 이하로 보내면 "0보다 커야" 오류만 보인다(plans/156 B7)
-          disabled={!selectedStock || !(targetKrw > 0) || createMutation.isPending}
+          disabled={!selectedStock || !(targetValue > 0) || createMutation.isPending}
           className={`${TOUCH_TARGET_MIN_MOBILE_ONLY} bg-blue-600 text-white px-5 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors`}
         >
           {createMutation.isPending ? "등록 중..." : "알림 추가"}
@@ -256,8 +253,9 @@ export function StockPriceAlertSection() {
                   {alert.name} ({alert.ticker})
                 </span>
                 <span className="ml-2 text-xs text-gray-400">
-                  {fmtKrwPrice(Number(alert.target_price))}
-                  {isOverseasMarket(alert.market) &&
+                  {alertTargetLabel(alert)}
+                  {alert.currency !== "USD" &&
+                    isOverseasMarket(alert.market) &&
                     !!rate &&
                     !alert.needs_reentry &&
                     ` (약 ${fmtUsdPrice(Number(alert.target_price) / rate)})`}{" "}
@@ -303,7 +301,7 @@ export function StockPriceAlertSection() {
       )}
       {pendingDelete && (
         <ConfirmModal
-          message={`${pendingDelete.name} ${fmtKrwPrice(Number(pendingDelete.target_price))} ${pendingDelete.direction === "BELOW" ? "이하" : "이상"} 알림을 삭제할까요?`}
+          message={`${pendingDelete.name} ${alertTargetLabel(pendingDelete)} ${pendingDelete.direction === "BELOW" ? "이하" : "이상"} 알림을 삭제할까요?`}
           confirmLabel="삭제"
           onConfirm={() => {
             deleteMutation.mutate(pendingDelete.id);

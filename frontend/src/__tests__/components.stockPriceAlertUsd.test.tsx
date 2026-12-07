@@ -37,7 +37,7 @@ describe("StockPriceAlertSection 목표가 단위(plans/118 C6)", () => {
     vi.mocked(createStockPriceAlert).mockClear();
   });
 
-  it("해외 종목은 달러로 입력받아 현재 환율로 원화 환산해 저장한다", async () => {
+  it("해외 종목은 달러로 입력받아 달러 그대로 저장한다(plans/189)", async () => {
     suggestions.list = [
       { ticker: "SCHD", market: "NYSE", name: "Schwab US Dividend", exchange: "NYSE" },
     ];
@@ -45,13 +45,14 @@ describe("StockPriceAlertSection 목표가 단위(plans/118 C6)", () => {
     pick(/Schwab/);
 
     fireEvent.change(screen.getByLabelText("목표가 (USD)"), { target: { value: "27.5" } });
-    expect(screen.getByText(/^\$27\.50 ≈ 38,500원 .* 현재 환율로 저장$/)).toBeInTheDocument();
+    expect(screen.getByText(/^\$27\.50 \(지금 환율로 약 38,500원/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "알림 추가" }));
 
     await waitFor(() => expect(createStockPriceAlert).toHaveBeenCalled());
     expect(vi.mocked(createStockPriceAlert).mock.calls[0]![0]).toMatchObject({
       ticker: "SCHD",
-      target_price: 38_500,
+      target_price: 27.5,
+      currency: "USD",
     });
   });
 
@@ -67,6 +68,7 @@ describe("StockPriceAlertSection 목표가 단위(plans/118 C6)", () => {
     await waitFor(() => expect(createStockPriceAlert).toHaveBeenCalled());
     expect(vi.mocked(createStockPriceAlert).mock.calls[0]![0]).toMatchObject({
       target_price: 70_000,
+      currency: "KRW",
     });
   });
 
@@ -111,7 +113,29 @@ describe("StockPriceAlertSection 목표가 단위(plans/118 C6)", () => {
     expect(screen.queryByRole("button", { name: /애플인터내셔널/ })).not.toBeInTheDocument();
   });
 
-  it("미국 종목 알림은 목록에 현재 환율 기준 달러도 보인다", async () => {
+  it("달러로 저장된 알림은 달러로 보인다(plans/189)", async () => {
+    vi.mocked(fetchStockPriceAlerts).mockResolvedValueOnce([
+      {
+        id: "a3",
+        ticker: "SCHD",
+        market: "NYSE",
+        name: "SCHD",
+        target_price: 27.5,
+        currency: "USD",
+        direction: "ABOVE",
+        is_active: true,
+        max_trigger_count: 1,
+        trigger_count: 0,
+        triggered_at: null,
+        created_at: "2026-11-01T00:00:00Z",
+        needs_reentry: false,
+      },
+    ]);
+    renderWithProviders(<StockPriceAlertSection />);
+    expect(await screen.findByText(/^\$27\.50 이상/)).toBeInTheDocument();
+  });
+
+  it("원화로 저장된 옛 미국 종목 알림은 목록에 현재 환율 기준 달러도 보인다", async () => {
     vi.mocked(fetchStockPriceAlerts).mockResolvedValueOnce([
       {
         id: "a2",
