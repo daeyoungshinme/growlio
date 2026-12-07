@@ -353,6 +353,58 @@ class TestNonStockNetFlowsInvariant:
         assert result["cumulative_return_pct"] == pytest.approx(20.0, abs=0.1)
 
 
+# ── _get_daily_change (DB mock) ─────────────────────────────
+
+
+def _daily_rows(*rows: tuple[date, float, float, float]) -> MagicMock:
+    result = MagicMock()
+    result.all.return_value = [
+        SimpleNamespace(prev_date=d, cur_amount=cur, prev_amount=prev, net_flow=flow) for d, cur, prev, flow in rows
+    ]
+    return result
+
+
+class TestGetDailyChange:
+    @pytest.mark.asyncio
+    async def test_no_comparable_snapshot_returns_none(self, mock_db, override_settings):
+        from app.services.portfolio.asset_aggregator import _get_daily_change
+
+        mock_db.execute = AsyncMock(return_value=_daily_rows())
+        out = await _get_daily_change(uuid.uuid4(), mock_db, 10_000_000.0)
+        assert out == {"daily_change_krw": None, "daily_change_pct": None, "daily_change_base_date": None}
+
+    @pytest.mark.asyncio
+    async def test_recorded_deposit_is_not_counted_as_gain(self, mock_db, override_settings):
+        """증권 +20만(시세)·수기 +100만(입금 기록 100만) → 변동 20만, 분모는 전체 자산 − 변동."""
+        from app.services.portfolio.asset_aggregator import _get_daily_change
+
+        mock_db.execute = AsyncMock(
+            return_value=_daily_rows(
+                (date(2026, 12, 6), 10_200_000.0, 10_000_000.0, 0.0),
+                (date(2026, 12, 6), 3_000_000.0, 2_000_000.0, 1_000_000.0),
+            )
+        )
+        out = await _get_daily_change(uuid.uuid4(), mock_db, 20_200_000.0)
+        assert out["daily_change_krw"] == 200_000
+        assert out["daily_change_pct"] == pytest.approx(1.0)
+        assert out["daily_change_base_date"] == "2026-12-06"
+
+    @pytest.mark.asyncio
+    async def test_base_date_is_latest_prev_and_nonpositive_base_has_no_pct(self, mock_db, override_settings):
+        from app.services.portfolio.asset_aggregator import _get_daily_change
+
+        mock_db.execute = AsyncMock(
+            return_value=_daily_rows(
+                (date(2026, 12, 4), 500.0, 1_000.0, 0.0),
+                (date(2026, 12, 5), 0.0, 0.0, 0.0),
+            )
+        )
+        out = await _get_daily_change(uuid.uuid4(), mock_db, -500.0)
+        assert out["daily_change_krw"] == -500
+        assert out["daily_change_pct"] is None
+        assert out["daily_change_base_date"] == "2026-12-05"
+
+
 # ── get_monthly_trend (DB mock) ─────────────────────────────
 
 

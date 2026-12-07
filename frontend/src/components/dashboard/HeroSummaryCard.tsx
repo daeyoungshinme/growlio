@@ -1,7 +1,15 @@
 import { memo, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Eye, EyeOff, RefreshCw } from "lucide-react";
-import { fmtFxRate, fmtKrw, fmtKrwShort, fmtPct, fmtSigned, relativeTime } from "@/utils/format";
+import {
+  changeBaseLabel,
+  fmtFxRate,
+  fmtKrw,
+  fmtKrwShort,
+  fmtPct,
+  fmtSigned,
+  relativeTime,
+} from "@/utils/format";
 import { pnlColor, PIE_COLORS } from "@/utils/colors";
 import { ASSET_TYPE_LABELS } from "@/constants";
 import { TOUCH_HEIGHT_MIN_MOBILE_ONLY, TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
@@ -123,6 +131,24 @@ export default memo(function HeroSummaryCard({
               <Eye size={16} className="text-gray-400 dark:text-gray-500 shrink-0" />
             )}
           </button>
+          {/* 전일 대비 — 금액은 총액과 함께 숨기고 비율은 항상 보인다(주식 평가손익과 같은 규칙) */}
+          {data.daily_change_krw != null && data.daily_change_base_date && (
+            <p className="text-xs sm:text-sm tabular-nums">
+              <span className="text-gray-500 dark:text-gray-400">
+                {changeBaseLabel(data.daily_change_base_date)}{" "}
+              </span>
+              <span
+                className={`font-semibold ${
+                  data.daily_change_krw === 0
+                    ? "text-gray-400 dark:text-gray-500"
+                    : pnlColor(data.daily_change_krw)
+                }`}
+              >
+                {amountVisible ? fmtSigned(data.daily_change_krw, fmtKrw) : "••••••"}
+                {data.daily_change_pct != null && ` (${fmtPct(data.daily_change_pct)})`}
+              </span>
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-2 sm:gap-4 pt-1.5 sm:pt-2">
             <div>
               {/* 기준을 화면에 표시 — 주식 평가손익률(매입원가)·목표 연수익률(XIRR)과 구분 (67 P1-1) */}
