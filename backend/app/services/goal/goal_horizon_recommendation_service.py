@@ -60,6 +60,7 @@ from app.services.portfolio.portfolio_service import (
     build_portfolio_overview,
     compute_total_assets_krw,
     prefetch_accounts_snapshot_positions,
+    usd_rate_if_needed,
 )
 from app.services.portfolio.position_aggregator import query_latest_position_map
 from app.utils.cache_keys import (
@@ -399,6 +400,7 @@ async def _compute_horizon_recommendations(
     accounts_by_id, snap_by_acc, snap_pos_map, cur_pos_map = await prefetch_accounts_snapshot_positions(
         all_account_ids, db
     )
+    usd_rate = await usd_rate_if_needed(list(accounts_by_id.values()), snap_by_acc, cache)
 
     combos: list[_HorizonCombo] = []
     all_added: list[dict[str, str]] = []
@@ -419,7 +421,7 @@ async def _compute_horizon_recommendations(
                     horizon=horizon.value,
                     tax_type=tax_type.value,
                     account_ids=account_ids,
-                    base_krw=compute_total_assets_krw(combo_accounts, snap_by_acc, snap_pos_map, cur_pos_map),
+                    base_krw=compute_total_assets_krw(combo_accounts, snap_by_acc, snap_pos_map, cur_pos_map, usd_rate),
                     eligible_candidates=eligible_candidates,
                     preference_fallback_note=preference_fallback_note,
                     market_filter=_combo_market_filter(horizon.value, tax_type.value),

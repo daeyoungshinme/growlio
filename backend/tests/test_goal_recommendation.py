@@ -2233,6 +2233,10 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=({account_id: object()}, {}, {}, {})),
             ),
             patch(
+                "app.services.goal.goal_horizon_recommendation_service.usd_rate_if_needed",
+                AsyncMock(return_value=0.0),
+            ),
+            patch(
                 "app.services.goal.goal_horizon_recommendation_service.compute_total_assets_krw",
                 return_value=5_000_000.0,
             ),
@@ -2301,6 +2305,10 @@ class TestGetHorizonRecommendations:
             patch(
                 "app.services.goal.goal_horizon_recommendation_service.prefetch_accounts_snapshot_positions",
                 AsyncMock(return_value=({account_id: object()}, {}, {}, {})),
+            ),
+            patch(
+                "app.services.goal.goal_horizon_recommendation_service.usd_rate_if_needed",
+                AsyncMock(return_value=0.0),
             ),
             patch(
                 "app.services.goal.goal_horizon_recommendation_service.compute_total_assets_krw",
@@ -2429,6 +2437,10 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=({account_id: object()}, {}, {}, {})),
             ),
             patch(
+                "app.services.goal.goal_horizon_recommendation_service.usd_rate_if_needed",
+                AsyncMock(return_value=0.0),
+            ),
+            patch(
                 "app.services.goal.goal_horizon_recommendation_service.compute_total_assets_krw",
                 return_value=5_000_000.0,
             ),
@@ -2513,6 +2525,10 @@ class TestGetHorizonRecommendations:
             patch(
                 "app.services.goal.goal_horizon_recommendation_service.prefetch_accounts_snapshot_positions",
                 AsyncMock(return_value=({account_id: object()}, {}, {}, {})),
+            ),
+            patch(
+                "app.services.goal.goal_horizon_recommendation_service.usd_rate_if_needed",
+                AsyncMock(return_value=0.0),
             ),
             patch(
                 "app.services.goal.goal_horizon_recommendation_service.compute_total_assets_krw",
@@ -2626,6 +2642,10 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=({general_account_id: object(), overseas_account_id: object()}, {}, {}, {})),
             ),
             patch(
+                "app.services.goal.goal_horizon_recommendation_service.usd_rate_if_needed",
+                AsyncMock(return_value=0.0),
+            ),
+            patch(
                 "app.services.goal.goal_horizon_recommendation_service.compute_total_assets_krw",
                 return_value=5_000_000.0,
             ),
@@ -2717,6 +2737,10 @@ class TestGetHorizonRecommendations:
             patch(
                 "app.services.goal.goal_horizon_recommendation_service.prefetch_accounts_snapshot_positions",
                 AsyncMock(return_value=({account_id: object()}, {}, {}, {})),
+            ),
+            patch(
+                "app.services.goal.goal_horizon_recommendation_service.usd_rate_if_needed",
+                AsyncMock(return_value=0.0),
             ),
             patch(
                 "app.services.goal.goal_horizon_recommendation_service.compute_total_assets_krw",
@@ -3667,6 +3691,10 @@ class TestGetHorizonRecommendations:
             patch(
                 "app.services.goal.goal_horizon_recommendation_service.prefetch_accounts_snapshot_positions",
                 AsyncMock(return_value=(accounts_by_id, {}, {}, {})),
+            ),
+            patch(
+                "app.services.goal.goal_horizon_recommendation_service.usd_rate_if_needed",
+                AsyncMock(return_value=0.0),
             ),
             patch(
                 "app.services.goal.goal_horizon_recommendation_service.compute_total_assets_krw",

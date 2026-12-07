@@ -504,6 +504,7 @@ async def test_horizon_snapshot(name, market_signal_level):
             f"{_HOR}.prefetch_accounts_snapshot_positions",
             AsyncMock(return_value=(accounts_by_id, {}, {}, {})),
         ),
+        patch(f"{_HOR}.usd_rate_if_needed", AsyncMock(return_value=0.0)),
         patch(f"{_HOR}.compute_total_assets_krw", side_effect=_total_assets),
         patch(f"{_HOR}.build_portfolio_overview", AsyncMock(return_value={"total_assets_krw": 60_000_000.0})),
     ):

@@ -13,11 +13,9 @@ from app.enums import AssetType
 from app.models.asset import AssetAccount, Position
 from app.services.accounts._account_queries import active_accounts_stmt
 from app.services.accounts._snapshot_queries import latest_snapshot_rows
+from app.services.portfolio.account_valuation import value_account
 from app.utils.cache_keys import CacheStoreType
 from app.utils.currency import fetch_usd_krw
-from app.utils.pnl import calc_net_asset_amount as _calc_net_asset_amount
-from app.utils.pnl import eval_value as _eval_value
-from app.utils.pnl import invested_value as _invested_value
 
 _STOCK_TYPES = POSITION_STOCK_ASSET_TYPES
 
@@ -108,54 +106,24 @@ async def build_asset_totals(
     stock_value = 0.0
     by_type: dict[str, float] = {}
 
-    for snap, acc in rows:
+    # 계좌 한 개의 금액은 account_valuation 한 곳에서만 낸다 — overview와 같은 규칙(plans/193)
+    entries = [(acc, snap, snap_positions.get(snap.id) or current_positions.get(acc.id) or []) for snap, acc in rows]
+    entries += [(acc, None, current_positions.get(acc.id) or []) for acc in no_snap_accounts]
+    for acc, snap, pos_list in entries:
         if not acc.include_in_total:
             continue
-        amount = float(snap.amount_krw)
+        v = value_account(acc, snap, pos_list, usd_rate)
         if acc.asset_type in _STOCK_TYPES:
-            pos_list = snap_positions.get(snap.id) or current_positions.get(acc.id) or []
-            if pos_list:
-                stock_equity = _eval_value(pos_list)
-                inv = float(snap.invested_amount or 0) or _invested_value(pos_list)
-            else:
-                # 종목 미보유 계좌: 잔액 전체가 예수금 — stock_equity를 0으로 처리해야
-                # bank_total + total_invested 로 구성되는 base에서 금액 누락 방지
-                stock_equity = 0.0
-                inv = 0.0
-            cash = amount - stock_equity
-            stock_value += stock_equity
-            total_invested += inv
-            by_type[acc.asset_type] = by_type.get(acc.asset_type, 0) + stock_equity
-            by_type["CASH_STOCK"] = by_type.get("CASH_STOCK", 0) + cash
+            stock_value += v.stock_equity
+            # 홈 주식 수익률은 보유종목 평가액 ÷ 그 매입원가 — 보유종목 행이 없는 계좌의 저장 매입원가를 더하면
+            # 평가액 없는 원가가 생겨 수익률이 떨어진다. 예전 manual 전용 계좌(보유 없음·예수금 없음)만 금액이 원가
+            if v.positions or v.stock_equity:
+                total_invested += v.invested_krw
+            by_type[acc.asset_type] = by_type.get(acc.asset_type, 0) + v.stock_equity
+            by_type["CASH_STOCK"] = by_type.get("CASH_STOCK", 0) + v.cash_krw
         else:
-            by_type[acc.asset_type] = by_type.get(acc.asset_type, 0) + amount
-        total_assets_krw += amount
-
-    for acc in no_snap_accounts:
-        if not acc.include_in_total:
-            continue
-        if acc.asset_type in _STOCK_TYPES:
-            pos_list = current_positions.get(acc.id) or []
-            pos_equity = _eval_value(pos_list) if pos_list else 0.0
-            deposit = float(acc.deposit_krw or 0) + float(acc.deposit_usd or 0) * usd_rate
-            computed = pos_equity + deposit
-            amount = computed if computed > 0 else float(acc.manual_amount or 0)
-            inv = _invested_value(pos_list) if pos_list else (0.0 if computed > 0 else float(acc.manual_amount or 0))
-            # 예수금만 있는 경우(computed>0이지만 pos_equity=0)에는 stock_value에 추가하지 않음
-            stock_value += pos_equity if (pos_list or computed > 0) else amount
-            total_invested += inv
-            if computed > 0:
-                by_type[acc.asset_type] = by_type.get(acc.asset_type, 0) + pos_equity
-                by_type["CASH_STOCK"] = by_type.get("CASH_STOCK", 0) + deposit
-            else:
-                by_type[acc.asset_type] = by_type.get(acc.asset_type, 0) + amount
-        elif acc.asset_type == "REAL_ESTATE":
-            amount = _calc_net_asset_amount(acc.manual_amount, acc.asset_type, acc.real_estate_details)
-            by_type[acc.asset_type] = by_type.get(acc.asset_type, 0) + amount
-        else:
-            amount = float(acc.manual_amount or 0)
-            by_type[acc.asset_type] = by_type.get(acc.asset_type, 0) + amount
-        total_assets_krw += amount
+            by_type[acc.asset_type] = by_type.get(acc.asset_type, 0) + v.amount_krw
+        total_assets_krw += v.amount_krw
 
     timer.log(accounts=len(rows) + len(no_snap_accounts))
     return total_assets_krw, total_invested, stock_value, by_type
