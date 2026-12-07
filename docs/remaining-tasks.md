@@ -38,7 +38,7 @@
 - [x] **계획 133 기간 일별 스냅샷 보정** (135 A2) — 2026-11-27 운영 적용(157). 대상은 수기 해외 계좌 1개, 14행 중 6행(11/2·3·4·11·12·14)이다. 스크립트 판정(현재 `deposit_usd`×1300 일괄 차감)은 맞지 않았다. 과다분이 날마다 달랐고(530만~2,023만 원), 정상인 11/5·13도 OK로 골랐다. 그래서 "현금+투자원금"(입출금 없는 계좌라 매수해도 일정)을 앞뒤 정상일로 선형 보간한 기준선에 맞춰 보정했다. 스크립트와 테스트는 삭제했다
 - [ ] 로그 `fx_plan_timing ms` 전후 비교 (124·127), `http_request duration_ms`로 action-items·analyze·tactical 전후 비교 (125) → 개선이 없으면 125 B3·B4 재검토
 - [ ] 로그 `kiwoom_overseas_fractional_qty` 발생 여부 (131) → 발생하면 P3-B
-- [ ] **로컬 서버 스케줄러 범위** — 로컬 `backend/.env`에 `SCHEDULER_SCOPE=broker` 추가 → 기동 로그 `scheduler_started scope=broker jobs=8`. 켜 둔 채 다음 평일 낙폭 추매·적립 알림이 한 번만 오는지(`alert_history` 중복 없음) (181)
+- [ ] **로컬 서버 스케줄러 범위** — 2026-12-07 로컬 `backend/.env`에 추가함(188 — 그전엔 없어 12-01 월간 리포트가 운영 09:00과 로컬 catch-up 10:30으로 두 번 기록됐다). 남은 것: 로컬 서버를 다시 띄워 기동 로그 `scheduler_started scope=broker jobs=8` 확인, 켜 둔 채 다음 평일 낙폭 추매·적립 알림이 한 번만 오는지(`alert_history` 중복 없음) (181)
 - [x] GitHub 저장소에서 Dependabot alerts가 꺼져 있는지 확인 (109) → 2026-11-27 꺼져 있음 확인(155) → 같은 날 켬. `vulnerability-alerts` 204, 의존성 그래프 패키지 1,052개, 경보 0건. Dependabot security updates(자동 수정 PR)는 꺼진 채로 둔다 (157)
 - [x] 마이그레이션 운영 적용 확인: rb1(136)·rb3(145)·db1(147) — 체인이 rb1→rb2→rb3→db1→db2로 선형이고 db2가 운영 적용됨(152 A10)이라 모두 적용된 상태 (156 E)
 - [x] **마이그레이션 `us1_usage_daily` 운영 적용** (158 C) — 2026-11-29 확인: 공유 Supabase `alembic current`가 `us1_usage_daily (head)` (159)
@@ -51,7 +51,7 @@
 ## P2. 운영·일정 (트리거 대기)
 
 - [x] **서버 깨우기 적용** — pg_cron 5분 적용(2026-12-01). 2026-12-03 13:22 운영 화면에서 마지막 중단이 12.1 06:57~10:27로 48시간 넘게 중단 0 확인 → `keep-alive.yml` 제거. Render 무료 시간(750h)을 같은 계정의 다른 무료 서비스와 나눠 쓰는지는 월말에 Render 대시보드에서 확인 (112·121·128·163 B)
-- [ ] **깨우기 시간대 적용** — 적용 기록이 아직 없다(181 확인, `select schedule, command from cron.job where jobname='growlio-keepalive'`). PR 머지·Render 배포 뒤 공유 Supabase SQL Editor에서 `backend/scripts/supabase_keepalive_cron.sql`을 다시 실행(같은 이름이면 덮어쓴다) → 다음 평일 아침 카드의 새 중단 0과 Render 사용 시간 확인. 01:00~07:20에 맞춘 자동 실행이 있으면 시각을 옮긴다 (168)
+- [x] **깨우기 시간대 적용** — 2026-12-07 확인: `cron.job` 명령에 평일 07:20~01:00 조건이 들어 있고 5분마다 성공 실행 중(188). 남은 것은 Render 사용 시간 월말 확인뿐. 이전 기록: 적용 기록이 아직 없다(181 확인, `select schedule, command from cron.job where jobname='growlio-keepalive'`). PR 머지·Render 배포 뒤 공유 Supabase SQL Editor에서 `backend/scripts/supabase_keepalive_cron.sql`을 다시 실행(같은 이름이면 덮어쓴다) → 다음 평일 아침 카드의 새 중단 0과 Render 사용 시간 확인. 01:00~07:20에 맞춘 자동 실행이 있으면 시각을 옮긴다 (168)
 - [ ] **Actions 백업 알림 중복 확인** — Secrets·Variable 등록과 `alerts-fallback` 수동 실행 성공은 2026-12-01 확인(run 46556313755, 4개 잡 DB 연결·정상 종료). 남은 것: Render가 이미 보낸 날 발송 0건·`alert_history` 중복 없음 (163 C·164)
 - [x] **Actions 백업 실행 시각** — 머지 뒤 3일간 `gh run list --workflow alerts-fallback.yml`로 매일 한 번은 18~21시(KST)에 도는지 확인 → 계속 빠지면 cron 간격을 좁힌다 (169 B)
   - 2026-12-05 실측: 하루 8회 예정 중 1~2회만 실행(KST 12-03 03:31 / 12-04 15:58 / 12-05 03:04·10:01), **18~21시 창 실행 0일**, 12-03은 08~21시 창도 놓침. 대부분 지연이 아니라 누락이다. 사용자 결정: 지금은 유지(Render가 정상이면 Render가 보낸다). 다시 손댈 때 후보 — ① cron을 KST 08~21시에 해당하는 UTC 시각만 매시간(public 저장소라 무료), ② 공유 Supabase pg_cron이 저녁 시각에 GitHub `workflow_dispatch`를 호출(정시 보장, actions:write 토큰을 Supabase에 저장해야 함). 중복 실행은 잡의 `claim_durable`이 막는다
