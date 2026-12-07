@@ -31,7 +31,7 @@
 - `price_sync_sources.py` — 국내 Naver/pykrx 폴백 (Yahoo 클라우드 IP 차단 대비)
 - `stock_search_service.py` — 네이버(한글)/Yahoo(영문·티커) 검색
 - `market_data_fetcher.py` — 팩터·리스크용 배치 수익률 (개별 현재가와 별개)
-- `daily_change.py` — 종목 현황 전일 대비 등락률(국내 Naver `fluctuationsRatio` → Yahoo 5일 마지막 두 종가). **0%도 값**이라 캐시 쓰기를 `if pct:`로 거르지 말 것, 해외는 현지 통화 기준
+- `daily_change.py` — 종목 현황 전일 대비 등락률(국내 Naver `fluctuationsRatio` → Yahoo 5일 마지막 두 종가). **0%도 값**이라 캐시 쓰기를 `if pct:`로 거르지 말 것, 해외는 현지 통화 기준. 못 받는 종목은 미스 표식(`resolve_misses`)으로 건너뛴다 — 없으면 캐시된 종목을 뺀 나머지만 Yahoo로 가 빈 결과가 공용 서킷 실패로 쌓인다
 - `fx_history.py` — 지난 날짜 USD/KRW 종가(그날 이하 최근 거래일, 7일 캐시 — 최근 3일은 일봉이 장중·지연일 수 있어 1시간). 장중값이 아닌 종가라 대략의 환산이다
 
 **리밸런싱 (`rebalancing/`)** · **목표 역산 추천 (`goal/`)** — 각 디렉터리의 `CLAUDE.md`

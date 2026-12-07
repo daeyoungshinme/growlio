@@ -113,6 +113,34 @@ async def test_naver_circuit_open_falls_back_to_yahoo(override_settings):
         assert await fetch_daily_changes([("005930", "KOSPI")]) == {"005930": 2.0}
 
 
+@pytest.mark.asyncio
+async def test_lone_unpriceable_ticker_stops_hitting_yahoo(override_settings):
+    """다른 종목이 캐시된 뒤 못 받는 종목만 남아도 Yahoo를 매번 부르지 않는다 — 두 번 연속 실패면 표식(plans/201)."""
+    from app.services.market_data.daily_change import fetch_daily_changes
+    from app.utils.cache_keys import daily_change_key
+
+    cache = CacheStore()
+    await cache.set(daily_change_key("SPY", "AMEX"), "0.5", ex=600)
+    yahoo = AsyncMock(return_value={})
+    with patch(f"{_MOD}.fetch_yahoo_daily_changes", yahoo):
+        for _ in range(4):
+            assert await fetch_daily_changes([("SPY", "AMEX"), ("GONE", "NASDAQ")], cache) == {"SPY": 0.5}
+    assert yahoo.await_count == 2  # 1회차 의심, 2회차 확정 기록, 이후 건너뜀
+
+
+@pytest.mark.asyncio
+async def test_current_price_miss_marker_is_respected(override_settings):
+    from app.services.market_data.daily_change import fetch_daily_changes
+    from app.utils.cache_keys import price_miss_key
+
+    cache = CacheStore()
+    await cache.set(price_miss_key("DELISTED", "NASDAQ"), "1", ex=600)
+    yahoo = AsyncMock(return_value={})
+    with patch(f"{_MOD}.fetch_yahoo_daily_changes", yahoo):
+        assert await fetch_daily_changes([("DELISTED", "NASDAQ")], cache) == {}
+    yahoo.assert_not_awaited()
+
+
 # ── get_holdings_daily_changes ─────────────────────────────
 
 
@@ -124,6 +152,7 @@ async def test_holdings_query_releases_connection_before_fetch(mock_db, override
     result.all.return_value = [
         SimpleNamespace(ticker="005930", market="KOSPI"),
         SimpleNamespace(ticker="SPY", market="AMEX"),
+        SimpleNamespace(ticker="CASH", market="KRW"),  # 합성 항목 — 외부 조회 대상 아님
     ]
     mock_db.execute = AsyncMock(return_value=result)
     release = AsyncMock()
