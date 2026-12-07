@@ -185,8 +185,8 @@ async def _get_daily_change(user_id: uuid.UUID, db: AsyncSession, total_assets_k
     """홈 "어제보다" — 최근 스냅샷일과 계좌별 직전 스냅샷의 차이에서 그 사이 기록된 입출금을 뺀 값.
 
     가장 최근 스냅샷일(보통 오늘)에 스냅샷이 있는 계좌만 비교한다 — 그날 동기화되지 않은 계좌는 변동 0,
-    직전 스냅샷이 없는 새 계좌는 비교에서 뺀다(추가한 금액이 수익으로 보이지 않게). 증권 계좌의 입출금은
-    거래 기록이 없으면 빼지 못해 그만큼 변동에 섞인다.
+    직전 스냅샷이 없는 새 계좌는 비교에서 뺀다(추가한 금액이 수익으로 보이지 않게). 거래 기록이 없는 입출금
+    (증권 계좌 입금, 수기 계좌 `manual_amount` 수정 — 예수금 수정만 입출금으로 남는다)은 빼지 못해 변동에 섞인다.
     비율의 분모는 전체 자산에서 변동을 뺀 값(어제 자산 + 그 사이 입출금)이다.
     """
     empty: dict[str, Any] = {"daily_change_krw": None, "daily_change_pct": None, "daily_change_base_date": None}
@@ -299,8 +299,6 @@ async def _compute_dashboard_summary(user_id: uuid.UUID, db: AsyncSession, cache
     # 3단계: total_assets_krw에 의존
     xirr_pct, xirr_is_estimated = await _calc_xirr(user_id, total_assets_krw, db)
     timer.mark("xirr")
-    daily_change = await _get_daily_change(user_id, db, total_assets_krw)
-    timer.mark("daily_change")
 
     if (total_invested > 0 or non_stock_first_total > 0) and first_snap_date:
         # 혼합 수익률: 주식은 매입원가(avg_price 기반 total_invested) 기준 실제 손익을,
@@ -377,7 +375,6 @@ async def _compute_dashboard_summary(user_id: uuid.UUID, db: AsyncSession, cache
         "dividend_monthly_breakdown": div_summary["monthly_breakdown"],
         "annual_dividend_goal": annual_dividend_goal,
         "dividend_goal_achievement_pct": dividend_goal_achievement_pct,
-        **daily_change,
     }
     await set_cached_json(cache, dashboard_summary_key(user_id), result, TTL_DASHBOARD_SUMMARY)
     timer.log()
@@ -395,7 +392,14 @@ async def get_home_dashboard(user_id: uuid.UUID, db: AsyncSession, cache: CacheS
     extras: dict[str, Any] | None = await get_cached_json(cache, key)
     if extras is None:
         goal_settings = await get_settings_row(db, user_id) if summary.get("goal_amount") else None
-        extras, ok = await _home_extras(user_id, db, cache, goal_settings, float(summary["investable_assets_krw"]))
+        extras, ok = await _home_extras(
+            user_id,
+            db,
+            cache,
+            goal_settings,
+            float(summary["investable_assets_krw"]),
+            float(summary["total_assets_krw"]),
+        )
         ttl = TTL_DASHBOARD_HOME_EXTRAS if ok else TTL_DASHBOARD_HOME_EXTRAS_FAILED
         await set_cached_json(cache, key, extras, ttl)
     return {**summary, **extras}
@@ -407,12 +411,21 @@ async def _home_extras(
     cache: CacheStoreType,
     goal_settings: UserSettings | None,
     investable_assets_krw: float,
+    total_assets_krw: float,
 ) -> tuple[dict[str, Any], bool]:
     """홈이 따로 받던 두 응답(lite overview의 주식 평가손익, 적립 분석의 달성 예상월) — 홈·부팅 요청을 둘 줄인다
     (plans/151 B1). 주식 평가손익은 자산 탭과 같은 overview 기준(스냅샷의 매입원가·평가손익)이라
-    `stock_return_pct`(포지션 현재가 재평가)와 따로 둔다. 실패해도 요약은 그대로 내보낸다 — (값, 성공 여부)."""
-    extras: dict[str, Any] = {"stock_pnl": None, "goal_expected_month": None}
+    `stock_return_pct`(포지션 현재가 재평가)와 따로 둔다. "어제보다" 변동(plans/197)도 홈에서만 쓰므로 여기 둔다.
+    실패해도 요약은 그대로 내보낸다 — (값, 성공 여부)."""
+    extras: dict[str, Any] = {
+        "stock_pnl": None,
+        "goal_expected_month": None,
+        "daily_change_krw": None,
+        "daily_change_pct": None,
+        "daily_change_base_date": None,
+    }
     try:
+        extras.update(await _get_daily_change(user_id, db, total_assets_krw))
         overview = await build_portfolio_overview(user_id, db, cache=cache, lite=True, exclude_out_of_total=True)
         if overview["total_stock_krw"] > 0:
             extras["stock_pnl"] = {

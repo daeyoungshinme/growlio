@@ -10,6 +10,7 @@ from sqlalchemy.exc import OperationalError
 _AGG = "app.services.portfolio.asset_aggregator"
 
 _OVERVIEW = {"total_stock_krw": 12_000_000.0, "unrealized_pnl_krw": 1_500_000.0, "stock_return_pct": 14.29}
+_NO_DAILY = {"daily_change_krw": None, "daily_change_pct": None, "daily_change_base_date": None}
 
 
 async def _extras(goal_settings=None, overview=None, month="2031-04", **patches):
@@ -21,8 +22,12 @@ async def _extras(goal_settings=None, overview=None, month="2031-04", **patches)
             new=patches.get("overview_mock") or AsyncMock(return_value=overview or _OVERVIEW),
         ) as ov,
         patch(f"{_AGG}.compute_goal_expected_month", new=AsyncMock(return_value=month)) as goal,
+        patch(
+            f"{_AGG}._get_daily_change",
+            new=patches.get("daily_mock") or AsyncMock(return_value=dict(_NO_DAILY)),
+        ),
     ):
-        result, _ok = await _home_extras(uuid.uuid4(), AsyncMock(), None, goal_settings, 50_000_000.0)
+        result, _ok = await _home_extras(uuid.uuid4(), AsyncMock(), None, goal_settings, 50_000_000.0, 60_000_000.0)
     return result, ov, goal
 
 
@@ -58,7 +63,19 @@ async def test_goal_month_only_with_goal_settings(override_settings):
 @pytest.mark.asyncio
 async def test_non_db_failure_is_isolated(override_settings):
     result, _, _ = await _extras(overview_mock=AsyncMock(side_effect=KeyError("total_stock_krw")))
-    assert result == {"stock_pnl": None, "goal_expected_month": None}
+    assert result == {"stock_pnl": None, "goal_expected_month": None, **_NO_DAILY}
+
+
+@pytest.mark.asyncio
+async def test_daily_change_is_home_only_extra_on_total_assets(override_settings):
+    """ "어제보다"는 홈만 쓴다 — 챌린지·인사이트·nestlio·잡이 같이 쓰는 공용 요약이 아니라 부가 필드(plans/198)."""
+    daily = AsyncMock(
+        return_value={"daily_change_krw": -500, "daily_change_pct": -0.5, "daily_change_base_date": "2026-12-04"}
+    )
+    result, _, _ = await _extras(daily_mock=daily)
+    assert result["daily_change_krw"] == -500
+    assert result["daily_change_base_date"] == "2026-12-04"
+    assert daily.await_args.args[2] == 60_000_000.0  # 분모 계산용 전체 자산(부동산 포함)
 
 
 @pytest.mark.asyncio
@@ -97,6 +114,7 @@ async def test_home_dashboard_merges_and_caches_extras(override_settings):
         first, extras = await _home(cache, ok)
     assert first["goal_expected_month"] == "2031-04"
     assert first["total_assets_krw"] == 1.0
+    assert extras.await_args.args[4:] == (50_000_000.0, 1.0)  # 투자 자산·전체 자산
     assert setex.call_args.args[:2] == (dashboard_home_extras_key(uuid.UUID(int=1)), TTL_DASHBOARD_HOME_EXTRAS)
 
     second, extras2 = await _home(cache, ok)
