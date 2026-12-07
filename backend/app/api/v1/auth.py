@@ -15,9 +15,10 @@ from app.models.asset import AssetAccount
 from app.models.user import User, UserSettings
 from app.schemas.auth import (
     AccountDeleteRequest,
+    AccountDeleteResponse,
     UserResponse,
 )
-from app.services.auth_service import supabase_user_exists, verify_password
+from app.services.auth_service import delete_supabase_user, supabase_user_exists, verify_password
 from app.utils.cache_invalidation import invalidate_all_user_caches, invalidate_user_caches
 from app.utils.masking import mask_email
 
@@ -140,7 +141,7 @@ async def password_reset_complete(
     return current_user
 
 
-@router.post("/account/delete", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/account/delete", response_model=AccountDeleteResponse)
 @limiter.limit("3/hour")
 async def delete_account(
     request: Request,
@@ -148,9 +149,10 @@ async def delete_account(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """회원 탈퇴. 비밀번호 재인증 후 growlio 데이터를 전부 삭제한다(Supabase 로그인 계정은 nestlio와 공유라 유지).
+    """회원 탈퇴. 비밀번호 재인증 후 growlio 데이터를 전부 삭제한다.
 
-    로컬 데이터는 user_id FK의 ondelete=CASCADE로 자동 정리된다.
+    Supabase 로그인 계정은 nestlio와 공유라 기본은 유지하고(plans/184 E2), `delete_login_account`면 함께
+    지운다(plans/191). 로컬 데이터는 user_id FK의 ondelete=CASCADE로 자동 정리된다.
     """
     try:
         password_ok = await verify_password(current_user.email, req.password)
@@ -166,8 +168,9 @@ async def delete_account(
     user_email = current_user.email
     account_ids = (await db.execute(select(AssetAccount.id).where(AssetAccount.user_id == user_id))).scalars().all()
 
-    # Supabase Auth 계정은 지우지 않는다 — nestlio와 같은 로그인 계정이라 지우면 nestlio에도 들어갈 수 없다
-    # (plans/184 E2, 사용자 결정). growlio 데이터만 지우고, 같은 계정으로 다시 로그인하면 sync-profile이 새로 만든다
+    # growlio 데이터를 먼저 확정한다. 로그인 계정을 먼저 지우면 로컬 삭제가 실패했을 때 다시 로그인할 수 없어
+    # 자격증명과 잡 대상 데이터가 고아로 남는다. 이 순서면 로그인 계정 삭제가 실패해도 결과는 "growlio만 탈퇴"와
+    # 같고, 다시 로그인(빈 계정)해 한 번 더 탈퇴하면 된다
     try:
         # app_state는 user FK가 없어 CASCADE로 지워지지 않는다 — 만료 없는 키(목표 달성 발송 기록 등)가
         # 탈퇴자 id를 영구히 남기지 않게 키에 user_id가 들어간 행을 함께 지운다(plans/117 B5).
@@ -195,6 +198,20 @@ async def delete_account(
 
     from app.services.notifications.email_service import send_account_deletion_email
 
-    await send_account_deletion_email(user_email)
+    login_account_deleted = False
+    if req.delete_login_account:
+        try:
+            await delete_supabase_user(str(user_id))
+            login_account_deleted = True
+        except httpx.HTTPError as e:
+            report_handled_failure("account_delete_login_failed", e, user_id=str(user_id))
 
-    logger.info("account_deleted", user_id=str(user_id))
+    await send_account_deletion_email(user_email, login_account_deleted=login_account_deleted)
+
+    logger.info(
+        "account_deleted",
+        user_id=str(user_id),
+        login_requested=req.delete_login_account,
+        login_deleted=login_account_deleted,
+    )
+    return AccountDeleteResponse(login_account_deleted=login_account_deleted)

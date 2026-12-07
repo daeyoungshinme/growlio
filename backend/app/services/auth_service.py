@@ -102,3 +102,21 @@ async def supabase_user_exists(user_id: str) -> bool:
         return False
     resp.raise_for_status()
     return True
+
+
+async def delete_supabase_user(user_id: str) -> None:
+    """Supabase Admin API로 로그인 계정을 지운다(nestlio와 공유 — 사용자가 고를 때만, plans/191).
+
+    이미 없으면(404) 성공으로 본다. 그 외 실패는 예외를 전파한다.
+    """
+    async with httpx.AsyncClient(timeout=_SUPABASE_TIMEOUT) as client:
+        resp = await client.delete(
+            f"{settings.supabase_project_url}/auth/v1/admin/users/{user_id}",
+            headers={
+                "apikey": settings.supabase_service_role_key,
+                "Authorization": f"Bearer {settings.supabase_service_role_key}",
+            },
+        )
+    if resp.status_code == 404:
+        return
+    resp.raise_for_status()
