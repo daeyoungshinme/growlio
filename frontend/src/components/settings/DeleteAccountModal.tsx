@@ -20,10 +20,11 @@ interface Props {
 export default function DeleteAccountModal({ onClose }: Props) {
   const logout = useLogout();
   const [password, setPassword] = useState("");
+  const [deleteLogin, setDeleteLogin] = useState(false);
 
   const deleteMutation = useMutation({
-    mutationFn: () => deleteAccount(password),
-    onSuccess: async () => {
+    mutationFn: () => deleteAccount(password, deleteLogin),
+    onSuccess: async (result) => {
       const userId = useAuthStore.getState().userId;
       if (userId) userScopedStorageKeys(userId).forEach(storageRemove);
       // 서버에서 토큰은 계정과 함께 지워졌다 — 로그아웃이 삭제된 계정으로 토큰 삭제를 다시 부르지 않게 한다
@@ -31,7 +32,15 @@ export default function DeleteAccountModal({ onClose }: Props) {
       // 로그아웃과 같은 정리(쿼리·영속 캐시·인증 상태·동기화 상태·Supabase 세션)를 한 경로로 — 예전 사본은
       // 동기화 상태 초기화가 빠져 있었다(plans/117 C5)
       await logout();
-      toast("회원 탈퇴가 완료되었습니다", "success");
+      // 로그인 계정 삭제는 growlio 데이터 삭제 뒤에 한다 — 실패해도 탈퇴는 끝났고, 다시 로그인해 재시도하면 된다
+      if (deleteLogin && !result?.login_account_deleted) {
+        toast(
+          "Growlio 데이터는 삭제됐지만 로그인 계정 삭제에 실패했습니다. 다시 로그인해 탈퇴를 한 번 더 진행해 주세요",
+          "error",
+        );
+      } else {
+        toast("회원 탈퇴가 완료되었습니다", "success");
+      }
       onClose();
     },
     onError: (e) => toast(extractErrorMessage(e), "error"),
@@ -44,8 +53,28 @@ export default function DeleteAccountModal({ onClose }: Props) {
           <TriangleAlert size={18} className="text-red-500 mt-0.5 shrink-0" aria-hidden="true" />
           <p>
             탈퇴 시 계좌·거래내역·포트폴리오·리밸런싱 이력 등 저장된 모든 데이터가 영구적으로
-            삭제되며 되돌릴 수 없습니다. 로그인 계정은 nestlio와 함께 쓰므로 유지되고, 다시
-            로그인하면 빈 상태로 새로 시작합니다.
+            삭제되며 되돌릴 수 없습니다.
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2">
+          <label
+            htmlFor="delete-account-login"
+            className="flex items-start gap-2 text-sm font-medium text-gray-800 dark:text-gray-100"
+          >
+            <input
+              id="delete-account-login"
+              type="checkbox"
+              checked={deleteLogin}
+              onChange={(e) => setDeleteLogin(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            로그인 계정까지 삭제(완전 탈퇴)
+          </label>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {deleteLogin
+              ? "같은 이메일·비밀번호로 Growlio와 nestlio 모두 로그인할 수 없게 됩니다. nestlio에 저장된 데이터는 nestlio에서 따로 정리해야 합니다."
+              : "선택하지 않으면 로그인 계정은 nestlio와 함께 쓰므로 유지되고, 다시 로그인하면 빈 상태로 새로 시작합니다."}
           </p>
         </div>
 

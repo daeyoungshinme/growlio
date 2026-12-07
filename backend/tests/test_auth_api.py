@@ -452,7 +452,8 @@ class TestDeleteAccount:
                 headers={"Authorization": "Bearer faketoken"},
             )
 
-        assert resp.status_code == 204
+        assert resp.status_code == 200
+        assert resp.json() == {"login_account_deleted": False}
         db.delete.assert_called_once_with(user)
         db.commit.assert_called_once()
         # plans/117 B5: FK 없는 app_state의 탈퇴자 키(만료 없는 목표 달성 기록 등)도 지운다
@@ -493,10 +494,86 @@ class TestDeleteAccount:
         app.dependency_overrides.clear()
 
 
-def test_account_delete_keeps_supabase_login():
-    """plans/184 E2 — nestlio와 공유하는 Supabase 로그인 계정은 탈퇴로 지우지 않는다."""
-    from app.api.v1 import auth as auth_api
-    from app.services import auth_service
+def _run_delete(user, db, body, *, supabase_delete):
+    app = setup_app(user, db)
+    cache_mock = AsyncMock()
+    cache_mock.scan = AsyncMock(return_value=(0, []))
+    cache_mock.delete = AsyncMock()
+    send = AsyncMock(return_value=True)
+    with (
+        patch("app.api.v1.auth.verify_password", AsyncMock(return_value=True)),
+        patch("app.api.v1.auth.get_cache_store", AsyncMock(return_value=cache_mock)),
+        patch("app.api.v1.auth.delete_supabase_user", supabase_delete),
+        patch("app.api.v1.auth.report_handled_failure") as report,
+        patch("app.services.notifications.email_service.send_account_deletion_email", send),
+        TestClient(app, raise_server_exceptions=False) as client,
+    ):
+        resp = client.post("/api/v1/auth/account/delete", json=body, headers={"Authorization": "Bearer faketoken"})
+    app.dependency_overrides.clear()
+    return resp, send, report
 
-    assert not hasattr(auth_service, "delete_supabase_user")
-    assert not hasattr(auth_api, "delete_supabase_user")
+
+class TestDeleteLoginAccount:
+    """plans/191 — 로그인 계정 삭제는 사용자가 고를 때만, growlio 데이터 커밋 뒤에."""
+
+    def _db(self):
+        db = _make_mock_db()
+        db.delete = AsyncMock()
+        _configure_empty_execute(db)
+        return db
+
+    def test_default_keeps_supabase_login(self):
+        """plans/184 E2 — 기본 탈퇴는 nestlio와 공유하는 로그인 계정을 지우지 않는다."""
+        supabase_delete = AsyncMock()
+        resp, send, _ = _run_delete(_make_user(), self._db(), {"password": "pw"}, supabase_delete=supabase_delete)
+        assert resp.status_code == 200
+        supabase_delete.assert_not_called()
+        assert send.call_args.kwargs["login_account_deleted"] is False
+
+    def test_deletes_login_after_local_commit(self):
+        user = _make_user()
+        db = self._db()
+        order: list[str] = []
+        db.commit = AsyncMock(side_effect=lambda: order.append("commit"))
+        supabase_delete = AsyncMock(side_effect=lambda uid: order.append(f"supabase:{uid}"))
+        resp, send, _ = _run_delete(
+            user, db, {"password": "pw", "delete_login_account": True}, supabase_delete=supabase_delete
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {"login_account_deleted": True}
+        assert order == ["commit", f"supabase:{user.id}"]
+        assert send.call_args.kwargs["login_account_deleted"] is True
+
+    def test_login_delete_failure_still_completes_growlio_withdrawal(self):
+        """로그인 계정 삭제가 실패해도 growlio 탈퇴는 끝났다 — 결과만 알려 다시 로그인해 재시도하게 한다."""
+        db = self._db()
+        supabase_delete = AsyncMock(side_effect=httpx.ConnectError("down"))
+        resp, send, report = _run_delete(
+            _make_user(), db, {"password": "pw", "delete_login_account": True}, supabase_delete=supabase_delete
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {"login_account_deleted": False}
+        db.commit.assert_awaited()
+        assert report.call_args.args[0] == "account_delete_login_failed"
+        assert send.call_args.kwargs["login_account_deleted"] is False
+
+    def test_local_failure_does_not_touch_login(self):
+        db = self._db()
+        db.commit = AsyncMock(side_effect=RuntimeError("connection lost"))
+        supabase_delete = AsyncMock()
+        resp, _, _ = _run_delete(
+            _make_user(), db, {"password": "pw", "delete_login_account": True}, supabase_delete=supabase_delete
+        )
+        assert resp.status_code == 502
+        supabase_delete.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("deleted", "expected"),
+    [(True, "더 이상 로그인할 수 없습니다"), (False, "다시 로그인하면 빈 상태로")],
+)
+def test_account_deletion_email_reflects_login_result(deleted, expected):
+    from app.services.notifications.email_templates.reports import account_deletion_template
+
+    _, html = account_deletion_template(deleted)
+    assert expected in html

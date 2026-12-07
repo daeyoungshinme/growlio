@@ -432,11 +432,11 @@ async def send_test_email(to_email: str) -> bool:
     return await _send_templated(to_email, test_email_template, event="test")
 
 
-async def send_account_deletion_email(to_email: str) -> bool:
+async def send_account_deletion_email(to_email: str, login_account_deleted: bool = False) -> bool:
     """회원 탈퇴 완료 안내 이메일 발송. 발송 성공 시 True, 이메일 미설정/실패 시 False 반환."""
     return await _send_templated(
         to_email,
-        account_deletion_template,
+        lambda: account_deletion_template(login_account_deleted),
         event="account_deletion",
         not_configured_event="email_not_configured_skip_account_deletion_email",
     )

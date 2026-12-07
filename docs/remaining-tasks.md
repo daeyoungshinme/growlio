@@ -48,6 +48,7 @@
 - [x] **회원 탈퇴 뒤 재로그인** — 2026-12-07 사용자 확인: 같은 이메일·비밀번호로 로그인되고 빈 계정의 "Growlio 시작하기" 화면이 뜬다(의도대로). 탈퇴하면 growlio 데이터만 지우고 Supabase 로그인 계정은 남는다. 같은 계정으로 다시 로그인하면 빈 계정이 생기고 nestlio 로그인은 그대로인지 (184 E2). nestlio에 연결해 둔 growlio 계좌는 탈퇴로 계좌 id가 사라져 연동 조회가 502("growlio 반영 실패")로 보이고 입출금 전송 대기 행은 확정 실패로 끝난다 — 재가입해도 새 계좌라 nestlio에서 다시 연결해야 한다(185)
 - [ ] **사용 기록 4~6주 뒤 확인** (158 C) — `GET /api/v1/usage/summary?days=42` 또는 `usage_daily` 직접 조회로 저사용 화면·도구를 보고 150 E3(저사용 도구 유지)·리밸런싱 5단·백테스트 2벌 정리 여부를 정한다
 - [ ] **계획 151 기준선 로그 수집** — `dashboard_summary_timing`(특히 `dividends_ms`)·`http_request duration_ms`·`db_queries`를 `scripts/summarize_timing_logs.py`로 요약 → P3-F 착수 여부 판단 (151)
+- [ ] **완전 탈퇴(로그인 계정 삭제)** — 테스트 계정으로 탈퇴 창의 "로그인 계정까지 삭제"를 골라 탈퇴 → 같은 이메일로 Growlio·nestlio 로그인이 모두 거부되는지 (191)
 
 ## P2. 운영·일정 (트리거 대기)
 

@@ -148,3 +148,37 @@ class TestCredentialServiceGetKey:
 
         with pytest.raises(ValueError, match="32바이트"):
             cs_mod._get_key()
+
+
+class TestDeleteSupabaseUser:
+    """plans/191 — 사용자가 고를 때만 로그인 계정을 지운다. 이미 없으면(404) 성공."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status_code", [200, 404])
+    async def test_success_or_already_gone(self, monkeypatch, status_code):
+        from app.services.auth_service import delete_supabase_user
+
+        monkeypatch.setattr("app.core.config.settings.supabase_project_url", "https://proj.supabase.co")
+        monkeypatch.setattr("app.core.config.settings.supabase_service_role_key", "svc")
+        seen: list[str] = []
+
+        async def fake_delete(self, url, headers=None, **kwargs):
+            seen.append(url)
+            assert headers["Authorization"] == "Bearer svc"
+            return httpx.Response(status_code, request=httpx.Request("DELETE", url))
+
+        with patch("httpx.AsyncClient.delete", new=fake_delete):
+            await delete_supabase_user("u-1")
+        assert seen == ["https://proj.supabase.co/auth/v1/admin/users/u-1"]
+
+    @pytest.mark.asyncio
+    async def test_raises_on_failure(self, monkeypatch):
+        from app.services.auth_service import delete_supabase_user
+
+        monkeypatch.setattr("app.core.config.settings.supabase_project_url", "https://proj.supabase.co")
+
+        async def fake_delete(self, url, headers=None, **kwargs):
+            return httpx.Response(500, request=httpx.Request("DELETE", url))
+
+        with patch("httpx.AsyncClient.delete", new=fake_delete), pytest.raises(httpx.HTTPStatusError):
+            await delete_supabase_user("u-1")

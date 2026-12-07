@@ -71,7 +71,7 @@ describe("DeleteAccountModal", () => {
   });
 
   it("탈퇴 성공 시 세션을 정리하고 인증 상태를 초기화한다", async () => {
-    vi.mocked(deleteAccount).mockResolvedValue(undefined);
+    vi.mocked(deleteAccount).mockResolvedValue({ login_account_deleted: false });
     localStorage.setItem("growlio:goal-wizard-auto-shown:user-1", "true");
     const { onClose, clearSpy } = renderModal();
 
@@ -81,7 +81,7 @@ describe("DeleteAccountModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /탈퇴하기/ }));
 
     await waitFor(() => {
-      expect(deleteAccount).toHaveBeenCalledWith("correct-password");
+      expect(deleteAccount).toHaveBeenCalledWith("correct-password", false);
     });
     await waitFor(() => {
       expect(useAuthStore.getState().isAuthenticated).toBe(false);
@@ -92,6 +92,38 @@ describe("DeleteAccountModal", () => {
     expect(localStorage.getItem("growlio:goal-wizard-auto-shown:user-1")).toBeNull();
     expect(toast).toHaveBeenCalledWith("회원 탈퇴가 완료되었습니다", "success");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("완전 탈퇴를 고르면 로그인 계정 삭제를 요청하고 경고 문구를 바꾼다 (plans/191)", async () => {
+    vi.mocked(deleteAccount).mockResolvedValue({ login_account_deleted: true });
+    renderModal();
+    expect(screen.getByText(/로그인 계정은 nestlio와 함께 쓰므로 유지/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/로그인 계정까지 삭제/));
+    expect(screen.getByText(/nestlio 모두 로그인할 수 없게/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("비밀번호 확인"), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: /탈퇴하기/ }));
+
+    await waitFor(() => expect(deleteAccount).toHaveBeenCalledWith("pw", true));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith("회원 탈퇴가 완료되었습니다", "success"),
+    );
+  });
+
+  it("로그인 계정 삭제만 실패하면 다시 로그인해 재시도하라고 안내한다", async () => {
+    vi.mocked(deleteAccount).mockResolvedValue({ login_account_deleted: false });
+    renderModal();
+    fireEvent.click(screen.getByLabelText(/로그인 계정까지 삭제/));
+    fireEvent.change(screen.getByLabelText("비밀번호 확인"), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: /탈퇴하기/ }));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.stringContaining("로그인 계정 삭제에 실패"),
+        "error",
+      ),
+    );
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 
   it("탈퇴 실패 시 에러 토스트를 표시하고 로그인 상태를 유지한다", async () => {

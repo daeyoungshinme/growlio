@@ -164,14 +164,18 @@ def goal_achievement_template(
     return subject, html
 
 
-def account_deletion_template() -> tuple[str, str]:
+def account_deletion_template(login_account_deleted: bool = False) -> tuple[str, str]:
     subject = "[Growlio] 회원 탈퇴가 완료되었습니다"
     body = (
         "<p style='color:#374151;margin-top:16px;'>"
         "요청하신 회원 탈퇴가 정상적으로 처리되었습니다.<br>"
         "계좌·거래내역·포트폴리오·리밸런싱 이력 등 모든 데이터가 삭제되었습니다.<br>"
-        "로그인 계정은 nestlio와 함께 쓰므로 유지되며, 다시 로그인하면 빈 상태로 새로 시작합니다.</p>"
-        "<p style='color:#64748b;font-size:13px;margin-top:20px;'>"
+        + (
+            "로그인 계정도 삭제되어 같은 계정으로 Growlio·nestlio에 더 이상 로그인할 수 없습니다.</p>"
+            if login_account_deleted
+            else "로그인 계정은 nestlio와 함께 쓰므로 유지되며, 다시 로그인하면 빈 상태로 새로 시작합니다.</p>"
+        )
+        + "<p style='color:#64748b;font-size:13px;margin-top:20px;'>"
         "본인이 요청하지 않은 경우 즉시 고객센터로 문의해주세요.</p>"
     )
     html = _email_div("회원 탈퇴 완료", "#dc2626", body)
