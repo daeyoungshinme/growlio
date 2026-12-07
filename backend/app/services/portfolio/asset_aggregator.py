@@ -181,6 +181,70 @@ async def _get_scalar_init_data(
     )
 
 
+async def _get_daily_change(user_id: uuid.UUID, db: AsyncSession, total_assets_krw: float) -> dict[str, Any]:
+    """홈 "어제보다" — 최근 스냅샷일과 계좌별 직전 스냅샷의 차이에서 그 사이 기록된 입출금을 뺀 값.
+
+    가장 최근 스냅샷일(보통 오늘)에 스냅샷이 있는 계좌만 비교한다 — 그날 동기화되지 않은 계좌는 변동 0,
+    직전 스냅샷이 없는 새 계좌는 비교에서 뺀다(추가한 금액이 수익으로 보이지 않게). 증권 계좌의 입출금은
+    거래 기록이 없으면 빼지 못해 그만큼 변동에 섞인다.
+    비율의 분모는 전체 자산에서 변동을 뺀 값(어제 자산 + 그 사이 입출금)이다.
+    """
+    empty: dict[str, Any] = {"daily_change_krw": None, "daily_change_pct": None, "daily_change_base_date": None}
+    rows = (
+        await db.execute(
+            text("""
+                WITH
+                  acc AS (
+                    SELECT id FROM asset_accounts
+                    WHERE user_id = :uid AND is_active = TRUE AND include_in_total = TRUE
+                  ),
+                  ref AS (
+                    SELECT MAX(s.snapshot_date) AS d
+                    FROM asset_snapshots s JOIN acc ON acc.id = s.account_id
+                    WHERE s.snapshot_date <= :today
+                  ),
+                  cur AS (
+                    SELECT s.account_id, s.amount_krw
+                    FROM asset_snapshots s JOIN acc ON acc.id = s.account_id, ref
+                    WHERE s.snapshot_date = ref.d
+                  ),
+                  prev AS (
+                    SELECT DISTINCT ON (s.account_id) s.account_id, s.snapshot_date, s.amount_krw
+                    FROM asset_snapshots s JOIN cur ON cur.account_id = s.account_id, ref
+                    WHERE s.snapshot_date < ref.d
+                    ORDER BY s.account_id, s.snapshot_date DESC
+                  ),
+                  flows AS (
+                    SELECT t.account_id, SUM(
+                      CASE WHEN t.transaction_type = 'DEPOSIT' THEN t.amount ELSE -t.amount END
+                    ) AS net
+                    FROM transactions t JOIN prev ON prev.account_id = t.account_id, ref
+                    WHERE t.user_id = :uid
+                      AND t.transaction_type IN ('DEPOSIT', 'WITHDRAWAL')
+                      AND t.transaction_date > prev.snapshot_date AND t.transaction_date <= ref.d
+                    GROUP BY t.account_id
+                  )
+                SELECT prev.snapshot_date AS prev_date, cur.amount_krw AS cur_amount,
+                       prev.amount_krw AS prev_amount, COALESCE(flows.net, 0) AS net_flow
+                FROM cur
+                JOIN prev ON prev.account_id = cur.account_id
+                LEFT JOIN flows ON flows.account_id = cur.account_id
+            """),
+            {"uid": str(user_id), "today": today_kst()},
+        )
+    ).all()
+    if not rows:
+        return empty
+    change = sum(float(r.cur_amount) - float(r.prev_amount) - float(r.net_flow) for r in rows)
+    base = total_assets_krw - change
+    return {
+        "daily_change_krw": round(change),
+        "daily_change_pct": round(change / base * 100, 2) if base > 0 else None,
+        # 계좌마다 직전 스냅샷일이 다를 수 있다 — 화면은 가장 최근 것으로 "어제보다"/"M/D 대비"를 고른다
+        "daily_change_base_date": max(r.prev_date for r in rows).isoformat(),
+    }
+
+
 async def get_net_deposits_for_year(user_id: uuid.UUID, db: AsyncSession, year: int) -> float:
     """`year`의 순입금(입금 − 출금) — 대시보드 `deposit_achievement_pct`와 같은 집계 기준."""
     _, net_deposits, _, _ = await _get_scalar_init_data(user_id, db, year)
@@ -235,6 +299,8 @@ async def _compute_dashboard_summary(user_id: uuid.UUID, db: AsyncSession, cache
     # 3단계: total_assets_krw에 의존
     xirr_pct, xirr_is_estimated = await _calc_xirr(user_id, total_assets_krw, db)
     timer.mark("xirr")
+    daily_change = await _get_daily_change(user_id, db, total_assets_krw)
+    timer.mark("daily_change")
 
     if (total_invested > 0 or non_stock_first_total > 0) and first_snap_date:
         # 혼합 수익률: 주식은 매입원가(avg_price 기반 total_invested) 기준 실제 손익을,
@@ -311,6 +377,7 @@ async def _compute_dashboard_summary(user_id: uuid.UUID, db: AsyncSession, cache
         "dividend_monthly_breakdown": div_summary["monthly_breakdown"],
         "annual_dividend_goal": annual_dividend_goal,
         "dividend_goal_achievement_pct": dividend_goal_achievement_pct,
+        **daily_change,
     }
     await set_cached_json(cache, dashboard_summary_key(user_id), result, TTL_DASHBOARD_SUMMARY)
     timer.log()

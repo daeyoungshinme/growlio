@@ -31,3 +31,7 @@ class DashboardResponse(BaseModel):
     # 홈이 lite overview·적립 분석을 따로 받지 않게(plans/151 B1). 주식이 없거나 목표·적립 설정이 없으면 None
     stock_pnl: DashboardStockPnl | None = None
     goal_expected_month: str | None = None  # "YYYY-MM" — 실적 기준 예상, 없으면 계획 기준
+    # 최근 스냅샷일과 직전 스냅샷의 차이(입출금 기록 제외). 비교할 스냅샷이 없으면 None
+    daily_change_krw: float | None = None
+    daily_change_pct: float | None = None
+    daily_change_base_date: str | None = None  # "YYYY-MM-DD" — 비교 기준(직전 스냅샷일)

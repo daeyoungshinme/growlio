@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  changeBaseLabel,
   fmtMonthDay,
   clampPct,
   daysUntilYmd,
@@ -318,5 +319,20 @@ describe("fmtFxRate (plans/134)", () => {
   it("환율은 소수 1자리까지 — 홈과 환전 계획이 같은 자릿수", () => {
     expect(fmtFxRate(1385.64)).toBe("1,385.6원");
     expect(fmtFxRate(1350)).toBe("1,350원");
+  });
+});
+
+describe("changeBaseLabel", () => {
+  // 2026-12-07 09:00 KST(00:00 UTC)
+  const now = new Date("2026-12-07T00:00:00Z");
+  it("기준일이 KST 어제면 '어제보다'", () => {
+    expect(changeBaseLabel("2026-12-06", now)).toBe("어제보다");
+  });
+  it("주말 뒤 월요일엔 금요일 날짜로", () => {
+    expect(changeBaseLabel("2026-12-04", now)).toBe("12/4 대비");
+  });
+  it("UTC로는 아직 전날인 KST 새벽에도 KST 기준으로 판단한다", () => {
+    // 2026-12-07 01:00 KST = 12-06 16:00 UTC
+    expect(changeBaseLabel("2026-12-06", new Date("2026-12-06T16:00:00Z"))).toBe("어제보다");
   });
 });

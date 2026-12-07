@@ -31,6 +31,11 @@ export interface DashboardData {
   stock_pnl?: DashboardStockPnl | null;
   /** 자산 목표 달성 예상월 "YYYY-MM"(실적 기준 우선) — 목표·적립 설정이 없으면 null */
   goal_expected_month?: string | null;
+  /** 최근 스냅샷일과 직전 스냅샷의 차이(기록된 입출금 제외). 비교할 스냅샷이 없으면 null, 옛 persist 캐시엔 없다 */
+  daily_change_krw?: number | null;
+  daily_change_pct?: number | null;
+  /** 비교 기준(직전 스냅샷일) "YYYY-MM-DD" */
+  daily_change_base_date?: string | null;
 }
 
 export interface DashboardStockPnl {

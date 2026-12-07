@@ -182,6 +182,18 @@ export function fmtPct(n: number | null, digits = 2): string {
 }
 
 /**
+ * 홈 "전일 대비"의 기준 문구 — 기준일(YYYY-MM-DD, KST)이 어제면 "어제보다", 아니면 "M/D 대비"(주말·휴일 뒤)
+ */
+export function changeBaseLabel(baseDate: string, now: Date = new Date()): string {
+  const kstYesterday = new Date(now.getTime() + 9 * 3600_000 - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  if (baseDate === kstYesterday) return "어제보다";
+  const [, m, d] = baseDate.split("-");
+  return `${Number(m)}/${Number(d)} 대비`;
+}
+
+/**
  * 0 이상이면 "+"를 붙여 포맷 (금액 등 fmtPct가 아닌 값)
  * 예: fmtSigned(10000, fmtKrw) → "+1만원"
  */

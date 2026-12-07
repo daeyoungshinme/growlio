@@ -145,4 +145,29 @@ describe("HeroSummaryCard", () => {
     renderWithProviders(<HeroSummaryCard data={baseDashboard} exchangeRate={1350} />);
     expect(screen.getByText("1,350원")).toBeInTheDocument();
   });
+
+  describe("전일 대비", () => {
+    it("금액은 숨김 중 가리고 비율·기준은 보인다, 펼치면 금액도", () => {
+      renderWithProviders(
+        <HeroSummaryCard
+          data={{
+            ...baseDashboard,
+            daily_change_krw: -1_200_000,
+            daily_change_pct: -0.8,
+            daily_change_base_date: "2000-01-03",
+          }}
+          exchangeRate={1350}
+        />,
+      );
+      expect(screen.getByText("1/3 대비")).toBeInTheDocument();
+      expect(screen.getByText(/••••••.*\(-0\.80%\)/)).toHaveClass("text-blue-500");
+      fireEvent.click(screen.getByRole("button", { name: "전체 자산 금액 보기" }));
+      expect(screen.getByText(/-120만원.*\(-0\.80%\)/)).toBeInTheDocument();
+    });
+
+    it("비교할 스냅샷이 없으면(null·옛 캐시) 표시하지 않는다", () => {
+      renderWithProviders(<HeroSummaryCard data={baseDashboard} exchangeRate={1350} />);
+      expect(screen.queryByText(/대비|어제보다/)).toBeNull();
+    });
+  });
 });
