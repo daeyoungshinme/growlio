@@ -149,3 +149,16 @@ describe("monthAgoText / monthBasisText (plans/137 B5)", () => {
     expect(monthBasisText(null)).toBe("");
   });
 });
+
+describe("withMomentum (plans/190)", () => {
+  it("가산이 있으면 사유와 점수를 앞에 붙이고, 없으면 그대로", async () => {
+    const { withMomentum } = await import("@/utils/marketSignalRows");
+    expect(
+      withMomentum("평소 수준", { momentum_points: 2, momentum_reason: "5거래일 새 +35% 급등" }),
+    ).toBe("5거래일 새 +35% 급등(+2점) · 평소 수준");
+    expect(withMomentum("평소 수준", { momentum_points: 0, momentum_reason: null })).toBe(
+      "평소 수준",
+    );
+    expect(withMomentum("평소 수준", {})).toBe("평소 수준");
+  });
+});

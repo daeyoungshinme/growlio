@@ -61,7 +61,7 @@
 - `tax_reminder_service.py` · `recommendation_drift_alert_service.py`(추천 변화 3%p↑ — 프론트와 임계값 동일)
 
 **시장 신호 (`market_signal/`)**
-- `market_signal_service.py` — 8종 지표 복합 점수. `get_confirmed_composite_level()`(hysteresis 2회)은 AUTO 게이트·알림 전용, raw는 배너용. 지표 조회는 `market_signal_indicators.py`, 점수는 `market_signal_scoring.py` — 외부는 `market_signal_service`에서 import. **지표끼리 내부 호출하므로 patch는 `market_signal_indicators.*` 경로**
+- `market_signal_service.py` — 8종 지표 복합 점수. `get_confirmed_composite_level()`(hysteresis 2회)은 AUTO 게이트·알림 전용, raw는 배너용. 지표 조회는 `market_signal_indicators.py`, 점수는 `market_signal_scoring.py` — 외부는 `market_signal_service`에서 import. VIX·하이일드·금리커브는 수준 점수에 속도 가산(`momentum_points`)이 붙고 지표 상한 안에서만 쌓인다 **지표끼리 내부 호출하므로 patch는 `market_signal_indicators.*` 경로**
 - `economic_indicator_service.py`(CPI)
 - `market_outlook.py` — 즉시 매크로 등급 × QQQ·SPY·DIA 추세 폭 종합 판단(`GET /market-signals/outlook`). **표시 전용** — 자동 실행 게이트·전술 국면은 쓰지 않는다
 - `technical_indicators.py`(순수, pandas는 함수 내부 import — 기동 시 로드 방지) · `technical_signal_service.py`(QQQ/SPY/DIA 6h 캐시. **정규장이 끝난 거래일 종가만** — `fetch_close_history`가 장중 일봉을 버리고, 캐시 키에 `last_completed_us_session`이 들어간다)

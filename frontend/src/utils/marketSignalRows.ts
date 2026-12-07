@@ -210,6 +210,15 @@ export function monthBasisText(date: string | null | undefined): string {
   return m?.[1] ? ` · ${Number(m[1])}월 기준` : "";
 }
 
+/** 변화 속도 가산이 있으면 힌트 앞에 사유와 점수를 붙인다(plans/190) */
+export function withMomentum(
+  hint: string,
+  signal: { momentum_points?: number; momentum_reason?: string | null },
+): string {
+  if (!signal.momentum_points || !signal.momentum_reason) return hint;
+  return `${signal.momentum_reason}(+${signal.momentum_points}점) · ${hint}`;
+}
+
 export function buildSignalRows(signals: MarketSignalResponse["signals"]): SignalRowDisplay[] {
   const rows: SignalRowDisplay[] = [];
 
@@ -221,7 +230,7 @@ export function buildSignalRows(signals: MarketSignalResponse["signals"]): Signa
       ? {
           dotColor: dotColorForSubScore(signals.vix.sub_score),
           valueText: `${signals.vix.value.toFixed(1)} · ${VIX_LABEL[signals.vix.level]}${monthAgoText(signals.vix.value, signals.vix.prev_value, 1)}`,
-          hintText: VIX_HINT[signals.vix.level],
+          hintText: withMomentum(VIX_HINT[signals.vix.level], signals.vix),
           subScore: signals.vix.sub_score,
         }
       : null,
@@ -248,7 +257,7 @@ export function buildSignalRows(signals: MarketSignalResponse["signals"]): Signa
           return {
             dotColor: dotColorForSubScore(s.sub_score),
             valueText: parts.join(" · "),
-            hintText: pickWorstHint(ycRank, ycHint, rateRank, rateHint),
+            hintText: withMomentum(pickWorstHint(ycRank, ycHint, rateRank, rateHint), s),
             subScore: s.sub_score,
           };
         })()
@@ -263,7 +272,10 @@ export function buildSignalRows(signals: MarketSignalResponse["signals"]): Signa
       ? {
           dotColor: dotColorForSubScore(signals.high_yield_spread.sub_score),
           valueText: `${signals.high_yield_spread.value.toFixed(2)}% · ${HIGH_YIELD_LABEL[signals.high_yield_spread.level]}${monthAgoText(signals.high_yield_spread.value, signals.high_yield_spread.prev_value, 2, "%")}`,
-          hintText: HIGH_YIELD_HINT[signals.high_yield_spread.level],
+          hintText: withMomentum(
+            HIGH_YIELD_HINT[signals.high_yield_spread.level],
+            signals.high_yield_spread,
+          ),
           subScore: signals.high_yield_spread.sub_score,
         }
       : null,

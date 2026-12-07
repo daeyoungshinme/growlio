@@ -25,6 +25,9 @@ class PortfolioDriftSummary(BaseModel):
     last_rebalanced_at: datetime | None = None  # 주문이 한 건이라도 성공한 마지막 실행
     next_scheduled_date: date | None = None  # 스케줄 알림(SCHEDULE_ONLY·BOTH)의 다음 실행·발송일(KST)
     schedule_type: str | None = None  # next_scheduled_date를 정한 알림의 주기(MONTHLY 등)
+    # 이 판정이 기댄 보유·예수금 기준 — 범위 계좌 중 가장 최근 동기화 시각(수기 계좌만이면 None).
+    # 진단 카드가 화면 분석(지금 시세·실시간 잔고)과 기준 시각을 나란히 보여 준다(plans/190)
+    basis_synced_at: datetime | None = None
     estimated_trade_krw: float = 0.0  # 지금 이탈 항목을 맞출 때 매도 금액 추정
     estimated_cost_krw: float = 0.0  # 수수료 + 해외 양도세 추정(참고용)
     estimated_overseas_gain_krw: float = 0.0  # 해외 매도 실현손익 추정(과세이연 계좌 제외)

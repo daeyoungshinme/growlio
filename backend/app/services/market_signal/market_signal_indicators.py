@@ -12,12 +12,23 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from app.services.market_signal.market_signal_scoring import (
+    CURVE_UNINVERSION_LOOKBACK_OBS,
+    curve_uninversion_points,
+    hy_widening_points,
+    vix_spike_points,
+)
 from app.utils.circuit_breaker import fred_circuit
 
 if TYPE_CHECKING:
     from app.core.cache_store import CacheStore
 
 logger = structlog.get_logger()
+
+# 지표별 sub_score 상한(Tier, market_signal_scoring 주석) — 변화 속도 가산도 이 안에서만(plans/190)
+_VIX_CAP = 4
+_HY_CAP = 4
+_CURVE_CAP = 3
 
 # FRED API 서킷브레이커(VIX·미국 금리 커브 공유)는 app/utils/circuit_breaker.py에서 생성 —
 # 임계값은 config.py의 cb_fred_* 필드로 조정
@@ -49,19 +60,29 @@ async def fetch_vix_signal() -> dict[str, Any] | None:
         level = "HIGH"
         sub_score = 4
 
+    five_back = _value_n_back(obs, 5)
+    momentum = vix_spike_points(value, five_back)
+    reason = f"5거래일 새 {(value / five_back - 1) * 100:+.0f}% 급등" if momentum and five_back else None
+
     return {
         "value": value,
         "level": level,
         "date": _latest_date(obs),
-        "sub_score": sub_score,
-        # 약 1개월(20거래일) 전 값 — 화면 방향 표시용, 점수에는 쓰지 않는다(plans/137 B5)
+        "sub_score": min(_VIX_CAP, sub_score + momentum),
+        "momentum_points": momentum,
+        "momentum_reason": reason,
+        # 약 1개월(20거래일) 전 값 — 화면 방향 표시용(plans/137 B5)
         "prev_value": _value_n_back(obs, _MONTH_BACK_OBS),
     }
 
 
 async def fetch_yield_curve_signal() -> dict[str, Any] | None:
-    """FRED T10Y2Y 시리즈에서 10Y-2Y 스프레드 최신값을 가져와 커브 상태를 판단한다."""
-    obs = await _fred_obs("T10Y2Y", 5, signal="yield_curve")
+    """FRED T10Y2Y 시리즈에서 10Y-2Y 스프레드 최신값을 가져와 커브 상태를 판단한다.
+
+    최근 6개월 안에 역전됐다가 양수로 돌아선 구간(역전 해소)은 가산한다(plans/190).
+    """
+    # 6개월 최저값을 보려면 126거래일 + 결측 여유
+    obs = await _fred_obs("T10Y2Y", CURVE_UNINVERSION_LOOKBACK_OBS + 20, signal="yield_curve")
     if obs is None:
         return None
     value = _latest_value(obs)
@@ -81,11 +102,17 @@ async def fetch_yield_curve_signal() -> dict[str, Any] | None:
         state = "DEEPLY_INVERTED"
         sub_score = 3
 
+    recent = [p["value"] for p in _parse_fred_obs(obs)][-CURVE_UNINVERSION_LOOKBACK_OBS:]
+    recent_min = min(recent) if len(recent) >= CURVE_UNINVERSION_LOOKBACK_OBS // 2 else None
+    momentum = curve_uninversion_points(value, recent_min)
+
     return {
         "value": value,
         "state": state,
         "date": _latest_date(obs),
-        "sub_score": sub_score,
+        "sub_score": min(_CURVE_CAP, sub_score + momentum),
+        "momentum_points": momentum,
+        "momentum_reason": "최근 6개월 안에 역전됐다가 양수로 돌아섬" if momentum else None,
     }
 
 
@@ -111,13 +138,19 @@ async def fetch_high_yield_spread_signal() -> dict[str, Any] | None:
         level = "CRISIS"
         sub_score = 4
 
+    month_back = _value_n_back(obs, _MONTH_BACK_OBS)
+    momentum = hy_widening_points(value, month_back)
+    reason = f"약 1개월 새 {value - month_back:+.2f}%p 확대" if momentum and month_back is not None else None
+
     return {
         "value": value,
         "level": level,
         "date": _latest_date(obs),
-        "sub_score": sub_score,
-        # 약 1개월(20거래일) 전 값 — 화면 방향 표시용, 점수에는 쓰지 않는다(plans/137 B5)
-        "prev_value": _value_n_back(obs, _MONTH_BACK_OBS),
+        "sub_score": min(_HY_CAP, sub_score + momentum),
+        "momentum_points": momentum,
+        "momentum_reason": reason,
+        # 약 1개월(20거래일) 전 값 — 화면 방향 표시용(plans/137 B5)이자 확대 폭 가산 기준(plans/190)
+        "prev_value": month_back,
     }
 
 
@@ -229,6 +262,8 @@ async def fetch_us_rate_curve_signal() -> dict[str, Any] | None:
         "rate_cut_value": rate["value"] if rate else None,
         "rate_cut_level": rate["level"] if rate else None,
         "sub_score": max(yc_sub, rate_sub),
+        "momentum_points": yc.get("momentum_points", 0) if yc else 0,
+        "momentum_reason": yc.get("momentum_reason") if yc else None,
         "date": reference["date"],
     }
 

@@ -11,8 +11,12 @@ export interface VixSignal {
   level: VixLevel;
   date: string;
   sub_score: number;
-  /** 약 1개월(20거래일) 전 값 — 방향 표시용(점수 무관) */
+  /** 약 1개월(20거래일) 전 값 — 방향 표시용 */
   prev_value?: number | null;
+  /** 변화 속도 가산 점수(sub_score에 이미 포함, 지표 상한 안) — plans/190 */
+  momentum_points?: number;
+  /** 가산 사유(예: "5거래일 새 +35% 급등") — 가산이 없으면 null */
+  momentum_reason?: string | null;
 }
 
 /** 장단기금리차(T10Y2Y)+금리인하기대(DGS2-FEDFUNDS) 병합 신호 — 둘 다 "Fed 정책금리 경로 기대"를
@@ -24,6 +28,10 @@ export interface UsRateCurveSignal {
   rate_cut_level: RateCutExpectationLevel | null;
   date: string;
   sub_score: number;
+  /** 변화 속도 가산 점수(sub_score에 이미 포함, 지표 상한 안) — plans/190 */
+  momentum_points?: number;
+  /** 가산 사유(예: "5거래일 새 +35% 급등") — 가산이 없으면 null */
+  momentum_reason?: string | null;
 }
 
 export type HighYieldSpreadLevel = "NORMAL" | "ELEVATED" | "STRESSED" | "CRISIS";
@@ -36,8 +44,12 @@ export interface HighYieldSpreadSignal {
   level: HighYieldSpreadLevel;
   date: string;
   sub_score: number;
-  /** 약 1개월(20거래일) 전 값 — 방향 표시용(점수 무관) */
+  /** 약 1개월(20거래일) 전 값 — 방향 표시용 */
   prev_value?: number | null;
+  /** 변화 속도 가산 점수(sub_score에 이미 포함, 지표 상한 안) — plans/190 */
+  momentum_points?: number;
+  /** 가산 사유(예: "5거래일 새 +35% 급등") — 가산이 없으면 null */
+  momentum_reason?: string | null;
 }
 
 export interface DollarIndexSignal {

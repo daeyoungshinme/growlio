@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import RebalancingDiagnosisCard from "@/components/rebalancing/RebalancingDiagnosisCard";
 import type { RebalancingAnalysis, RebalancingItem } from "@/api/rebalancing";
 import { renderWithProviders } from "@/test/renderWithProviders";
@@ -70,5 +70,31 @@ describe("RebalancingDiagnosisCard — 서버 알림과 같은 이탈 기준 (pl
     );
     expect(await screen.findByText(/^보류 · 1개 항목/)).toBeDefined();
     expect(screen.getByText("리밸런싱 필요")).toBeDefined();
+  });
+});
+
+describe("RebalancingDiagnosisCard — 기준 시각 (plans/190)", () => {
+  it("상태는 화면 분석 시각, 시점 판정은 서버 동기화 시각을 보인다", async () => {
+    const synced = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    vi.mocked(fetchDriftSummary).mockResolvedValue([
+      {
+        portfolio_id: "p1",
+        portfolio_name: "테스트",
+        needs_rebalancing: false,
+        threshold_pct: 5,
+        max_drift_pct: 1,
+        drifted_items_count: 0,
+        timing: "OK",
+        basis_synced_at: synced,
+      },
+    ]);
+    const a = {
+      ...analysis([item("A", 1)]),
+      analyzed_at: new Date().toISOString(),
+    } as RebalancingAnalysis;
+    renderWithProviders(<RebalancingDiagnosisCard analysis={a} alertThreshold={5} />);
+    fireEvent.click(screen.getByRole("button", { name: /이 포트폴리오 진단/ }));
+    expect(await screen.findByText("시점 판정: 서버 · 마지막 동기화 3시간 전 기준")).toBeDefined();
+    expect(screen.getByText("이탈 상태: 화면 분석 · 방금 전")).toBeDefined();
   });
 });

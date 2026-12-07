@@ -7,14 +7,16 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 import structlog
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import release_read_connection
 from app.core.timing import StepTimer
 from app.models.alert import RebalancingAlert
+from app.models.asset import AssetAccount
 from app.schemas.rebalancing import PortfolioDriftSummary
 from app.services._settings_queries import get_settings_row
 from app.services.alerts.calculator import upcoming_schedule_date
@@ -90,6 +92,24 @@ async def _blocked_gate_mode(
     return None
 
 
+async def _last_synced_by_account(db: AsyncSession, user_id: uuid.UUID) -> dict[str, datetime]:
+    """활성 계좌별 마지막 동기화 시각 — 판정 기준 시각 표시용(수기 계좌는 None이라 빠진다)."""
+    rows = await db.execute(
+        select(AssetAccount.id, AssetAccount.last_synced_at).where(
+            AssetAccount.user_id == user_id,
+            AssetAccount.is_active == True,
+            AssetAccount.last_synced_at.is_not(None),
+        )
+    )
+    return {str(acc_id): synced for acc_id, synced in rows.all() if synced is not None}
+
+
+def _basis_synced_at(synced: dict[str, datetime], account_ids: list[str] | None) -> datetime | None:
+    """포트폴리오 범위(없으면 전체) 계좌 중 가장 최근 동기화 시각."""
+    values = [synced[a] for a in account_ids if a in synced] if account_ids else list(synced.values())
+    return max(values) if values else None
+
+
 async def get_drift_summaries(
     user_id: uuid.UUID, db: AsyncSession, cache: CacheStoreType = None
 ) -> list[PortfolioDriftSummary]:
@@ -105,6 +125,11 @@ async def get_drift_summaries(
     except Exception as e:
         logger.warning("drift_summary_last_rebalanced_failed", error=str(e))
         last_rebalanced = {}
+    try:
+        synced_by_account = await _last_synced_by_account(db, user_id)
+    except Exception as e:
+        logger.warning("drift_summary_last_synced_failed", error=str(e))
+        synced_by_account = {}
 
     # 시장상황/리스크는 유저 단위 신호이므로 포트폴리오 루프 밖에서 1회만 조회한다.
     has_composite_signal = False
@@ -151,6 +176,7 @@ async def get_drift_summaries(
             summary.has_alert_configured = bool(alerts)
             summary.last_rebalanced_at = last_rebalanced.get(str(portfolio.id))
             summary.next_scheduled_date, summary.schedule_type = _next_schedule(alerts, today)
+            summary.basis_synced_at = _basis_synced_at(synced_by_account, portfolio_account_ids)
 
             overseas_tax = 0.0
             if summary.needs_rebalancing:
