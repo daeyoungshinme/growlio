@@ -93,6 +93,22 @@ class TestCreateChallenge:
             )
         assert resp.status_code == 422
 
+    def test_rejects_deadline_before_start(self, override_settings):
+        """마감 월이 시작 월보다 이르면 422(plans/184 B5)."""
+        user = _make_user()
+        app = setup_app(user, _make_mock_db())
+        with TestClient(app, raise_server_exceptions=False) as client:
+            resp = client.post(
+                "/api/v1/challenges",
+                json={
+                    "title": "x",
+                    "challenge_type": "DEPOSIT",
+                    "start_month": "2026-06",
+                    "deadline_month": "2026-03",
+                },
+            )
+        assert resp.status_code == 422
+
     def test_creates_deposit_challenge(self, override_settings):
         user = _make_user()
         app = setup_app(user, _make_mock_db())

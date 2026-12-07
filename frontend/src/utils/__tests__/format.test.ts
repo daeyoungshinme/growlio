@@ -32,6 +32,11 @@ describe("fmtUsd / fmtUsdPrice / fmtNativePrice", () => {
   it("fmtUsdPrice는 센트까지 고정", () => {
     expect(fmtUsdPrice(512.3)).toBe("$512.30");
   });
+  it("달러 금액에 천 단위 콤마, 음수는 부호를 기호 앞에 (plans/184 C1)", () => {
+    expect(fmtUsdPrice(12345)).toBe("$12,345.00");
+    expect(fmtUsdPrice(-3.5)).toBe("-$3.50");
+    expect(fmtUsd(-50)).toBe("-$50");
+  });
   it("국내 주문가는 만원 축약 없이 원 단위 (plans/101 A2)", () => {
     expect(fmtNativePrice(54300, "KOSPI")).toBe("54,300원");
     expect(fmtNativePrice(512.3, "NASDAQ")).toBe("$512.30");

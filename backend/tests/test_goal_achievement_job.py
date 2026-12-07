@@ -47,6 +47,7 @@ _MOCK_SUMMARY_ACHIEVED = {
     "goal_achievement_pct": 100.0,
     "deposit_achievement_pct": 100.0,
     "dividend_goal_achievement_pct": 100.0,
+    "annual_dividends_received": 5_000_000.0,
 }
 
 _MOCK_SUMMARY_NOT_ACHIEVED = {
@@ -55,6 +56,7 @@ _MOCK_SUMMARY_NOT_ACHIEVED = {
     "goal_achievement_pct": 50.0,
     "deposit_achievement_pct": 60.0,
     "dividend_goal_achievement_pct": 40.0,
+    "annual_dividends_received": 0.0,
 }
 
 
@@ -271,6 +273,51 @@ class TestRunGoalAchievementCheck:
         push_kwargs = mock_push.call_args.kwargs
         assert push_kwargs["fcm_token"] == "fcm-token-dividend"
         assert push_kwargs["data"] == {"type": "GOAL_DIVIDEND"}
+
+    @pytest.mark.asyncio
+    async def test_dividend_goal_not_sent_when_only_estimate_reaches_goal(self):
+        """예상 연배당만 목표 이상이고 실수령이 모자라면 보내지 않는다(plans/184 E1)."""
+        user = _make_user()
+        settings = _make_settings(annual_dividend_goal=5_000_000, fcm_token="fcm-token-dividend")
+
+        mock_session = AsyncMock()
+        list_result = MagicMock()
+        list_result.all.return_value = [(user, settings)]
+        history_result = MagicMock()
+        history_result.scalar.return_value = None
+
+        call_count = [0]
+
+        async def mock_execute(stmt):
+            call_count[0] += 1
+            if call_count[0] == 1:
+                return list_result
+            return history_result
+
+        mock_session.execute = AsyncMock(side_effect=mock_execute)
+        mock_session.add = MagicMock()
+        mock_session.commit = AsyncMock()
+        mock_session.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session.__aexit__ = AsyncMock(return_value=None)
+
+        with (
+            patch("app.jobs.goal_achievement.AsyncSessionLocal", return_value=mock_session),
+            patch("app.jobs._job_helpers.AsyncSessionLocal", return_value=mock_session),
+            patch("app.jobs._job_helpers.get_cache_store", new_callable=AsyncMock, return_value=AsyncMock()),
+            patch(
+                "app.jobs.goal_achievement.get_dashboard_summary",
+                new_callable=AsyncMock,
+                return_value={**_MOCK_SUMMARY_ACHIEVED, "annual_dividends_received": 1_000_000.0},
+            ),
+            patch("app.jobs.goal_achievement.send_goal_achievement_email", new_callable=AsyncMock) as mock_email,
+            patch("app.services.notifications.push_service.send_push_to_user", new_callable=AsyncMock) as mock_push,
+        ):
+            from app.jobs.goal_achievement import run_goal_achievement_check
+
+            await run_goal_achievement_check()
+
+        assert not mock_email.called
+        assert not mock_push.called
 
     @pytest.mark.asyncio
     async def test_query_filters_by_goal_achievement_alerts_enabled(self):

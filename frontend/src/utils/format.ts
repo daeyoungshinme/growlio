@@ -37,7 +37,9 @@ export function fmtKrwPrice(n: number): string {
  * 달러 금액 — 예: fmtUsd(1234.5) → "$1,234.5", fmtUsd(1234.5, 0) → "$1,235"
  */
 export function fmtUsd(n: number, maxFractionDigits = 2): string {
-  return `$${n.toLocaleString("en-US", { maximumFractionDigits: maxFractionDigits })}`;
+  // 음수는 "-$50" — 부호를 기호 앞에 둔다("$-50"은 손익·차액에서 어색하다)
+  const sign = n < 0 ? "-" : "";
+  return `${sign}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: maxFractionDigits })}`;
 }
 
 /** 달러 금액 정수 — 환전 필요·보유 달러처럼 센트가 의미 없는 금액. 예: 1234.6 → "$1,235" */
@@ -50,9 +52,10 @@ export function fmtFxRate(n: number): string {
   return `${n.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}원`;
 }
 
-/** 달러 주가 — 센트까지 고정 2자리. 예: 512.3 → "$512.30" */
+/** 달러 주가·금액 — 센트까지 고정 2자리, 천 단위 콤마. 예: 512.3 → "$512.30", 12345 → "$12,345.00" */
 export function fmtUsdPrice(n: number): string {
-  return `$${n.toFixed(2)}`;
+  const sign = n < 0 ? "-" : "";
+  return `${sign}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /** 주문가·체결가처럼 시장 통화 그대로인 주가 — 해외는 달러, 국내는 원 단위(만원 축약 없음) */

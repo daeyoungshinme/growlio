@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { screen, waitFor, fireEvent } from "@testing-library/react";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import type { FxExtraNeed } from "@/api/invest";
@@ -72,6 +72,11 @@ const planAlert = (rate: number, over: Partial<ExchangeRateAlert> = {}): Exchang
 });
 
 describe("FxExtraNeedsSection (plans/123)", () => {
+  // 등록 모달은 lazy — 첫 로드가 느린 환경(커버리지)에서 findBy 기본 대기(1초)를 넘겨 가끔 실패했다
+  beforeAll(async () => {
+    await import("@/components/invest/FxExtraNeedModal");
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(fetchExchangeRateAlerts).mockResolvedValue([]);

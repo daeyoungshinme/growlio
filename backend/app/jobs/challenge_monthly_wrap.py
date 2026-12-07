@@ -119,7 +119,7 @@ async def _wrap_one(db, user, settings_row, challenge, to_email: str, prev_month
     if not await claim_durable(db, key, ttl=_DEDUP_TTL, commit=False):
         return
 
-    progress = await challenge_service.compute_progress(challenge, user.id, db)
+    progress = await challenge_service.compute_progress(challenge, user.id, db, as_of_month=prev_month)
     # 이번 달 결산에서 이미 완료로 바뀐 챌린지(알림 재시도) — 그 뒤 수익률이 내려가도 달성은 확정이다
     already_completed = challenge.status == CHALLENGE_COMPLETED
     if already_completed and await get_durable(db, _auto_completed_key(challenge.id, prev_month), commit=False) is None:

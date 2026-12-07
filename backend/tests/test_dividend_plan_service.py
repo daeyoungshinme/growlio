@@ -352,6 +352,8 @@ async def test_yearly_received_excludes_soft_deleted_accounts(user_id, mock_db):
     sql = str(mock_db.execute.call_args[0][0])
     assert "LEFT JOIN asset_accounts a ON a.id = t.account_id" in sql
     assert "t.account_id IS NULL OR a.is_active = TRUE" in sql
+    # plans/184 B3 — 올해 실수령 합계(aggregator)처럼 합산 제외 계좌도 뺀다
+    assert "t.account_id IS NULL OR a.include_in_total = TRUE" in sql
 
 
 class TestAfterTaxAnnual:

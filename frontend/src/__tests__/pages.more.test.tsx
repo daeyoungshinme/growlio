@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import React from "react";
 import { MemoryRouter } from "react-router-dom";
 
@@ -150,6 +150,35 @@ describe("ResetPasswordPage", () => {
     renderWithRouter(<ResetPasswordPage />);
     expect(screen.getByText(/비밀번호 재설정 링크를 확인 중입니다/)).toBeInTheDocument();
     expect(screen.queryByLabelText("새 비밀번호")).not.toBeInTheDocument();
+  });
+
+  it("만료·사용된 링크(#error)는 확인 중에 멈추지 않고 다시 받기를 안내한다(plans/184 C1)", () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/reset-password#error=access_denied&error_code=otp_expired",
+    );
+    try {
+      renderWithRouter(<ResetPasswordPage />);
+      expect(screen.getByRole("alert")).toHaveTextContent(/만료됐거나 이미 사용됐어요/);
+      expect(screen.getByRole("link", { name: "재설정 링크 다시 받기" })).toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("복구 이벤트가 끝내 오지 않으면 시간 제한 뒤 안내로 바꾼다(plans/184 C1)", async () => {
+    vi.useFakeTimers();
+    try {
+      renderWithRouter(<ResetPasswordPage />);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8000);
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(/만료됐거나 이미 사용됐어요/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the form when recovery was detected before the page subscribed", async () => {

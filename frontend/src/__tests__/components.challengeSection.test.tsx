@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { renderWithProviders as renderWithProvidersBase } from "@/test/renderWithProviders";
@@ -68,6 +68,11 @@ beforeEach(() => {
 });
 
 describe("ChallengeSection", () => {
+  // 폼 모달은 lazy — 느린 환경에서도 열자마자 찾도록 미리 받아 둔다
+  beforeAll(async () => {
+    await import("@/components/invest/ChallengeFormModal");
+  });
+
   it("shows empty state when no challenges", async () => {
     fetchChallenges.mockResolvedValue([]);
     render(<ChallengeSection />);

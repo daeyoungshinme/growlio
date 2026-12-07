@@ -145,6 +145,8 @@ async def _fetch_yearly_received(user_id: uuid.UUID, db: AsyncSession) -> list[d
               AND t.transaction_date >= :start_date
               -- 삭제(soft) 계좌 배당 제외 — 입출금 집계와 같은 기준(plans/95 A4), 세금 집계는 유지
               AND (t.account_id IS NULL OR a.is_active = TRUE)
+              -- 같은 화면의 올해 실수령(aggregator)처럼 총자산 합산 제외 계좌를 뺀다 — 넣으면 올해 막대가 합계보다 크다
+              AND (t.account_id IS NULL OR a.include_in_total = TRUE)
             GROUP BY 1
             ORDER BY 1
         """),

@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Pencil, Trash2 } from "lucide-react";
 import { Transaction, TransactionCreate } from "@/api/transactions";
 import { fmtKrw } from "@/utils/format";
-import { TX_LABELS, TX_COLORS, txDeleteConfirmMessage } from "@/constants/transaction";
+import { TX_LABELS, TX_COLORS, txDeleteConfirmMessage, txRowLabel } from "@/constants/transaction";
 import { TOUCH_HEIGHT_MIN, TOUCH_TARGET_MIN } from "@/constants/uiSizes";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import { useIsSmUp } from "@/hooks/useMediaQuery";
@@ -111,7 +111,7 @@ export function TransactionList({
                   </p>
                   <button
                     onClick={() => onEdit(tx)}
-                    aria-label="수정"
+                    aria-label={`${txRowLabel(tx)} 수정`}
                     className={`${TOUCH_TARGET_MIN} p-1.5 text-gray-300 dark:text-gray-600 hover:text-blue-400 transition-colors`}
                   >
                     <Pencil size={13} />
@@ -119,7 +119,7 @@ export function TransactionList({
                   <button
                     onClick={() => setPendingDelete(tx)}
                     disabled={isDeleting}
-                    aria-label="삭제"
+                    aria-label={`${txRowLabel(tx)} 삭제`}
                     className={`${TOUCH_TARGET_MIN} p-1.5 text-gray-300 dark:text-gray-600 hover:text-red-400 transition-colors`}
                   >
                     <Trash2 size={13} />
@@ -207,7 +207,7 @@ export function TransactionList({
                       <div className="flex justify-end gap-1">
                         <button
                           onClick={() => onEdit(tx)}
-                          aria-label="수정"
+                          aria-label={`${txRowLabel(tx)} 수정`}
                           className={`${TOUCH_TARGET_MIN} p-1.5 text-gray-300 dark:text-gray-600 hover:text-blue-400 transition-colors`}
                         >
                           <Pencil size={13} />
@@ -215,7 +215,7 @@ export function TransactionList({
                         <button
                           onClick={() => setPendingDelete(tx)}
                           disabled={isDeleting}
-                          aria-label="삭제"
+                          aria-label={`${txRowLabel(tx)} 삭제`}
                           className={`${TOUCH_TARGET_MIN} p-1.5 text-gray-300 dark:text-gray-600 hover:text-red-400 transition-colors`}
                         >
                           <Trash2 size={13} />

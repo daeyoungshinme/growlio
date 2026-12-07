@@ -156,7 +156,8 @@ def sync_fdr_etf_dividend_info(ticker: str) -> dict:
         return {"dps": dps, "dividend_yield": yield_decimal}
     except Exception as exc:
         logger.warning("fdr_etf_dividend_failed", ticker=ticker, error=str(exc))
-        return _zero_div()
+        # 예외는 "배당 없음"이 아니다 — 실패 표식이 있어야 호출부가 0 결과를 짧게만 기억한다
+        return _failed_div()
 
 
 def fetch_naver_etf_analysis(ticker: str) -> dict:

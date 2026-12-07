@@ -175,7 +175,8 @@ export function usePushNotifications() {
       // 앱 포그라운드 상태에서 알림 수신
       const h2 = await PushNotifications.addListener("pushNotificationReceived", (notification) => {
         if (cancelled) return;
-        toast(notification.body ?? notification.title ?? "새 알림이 도착했습니다");
+        // 기본 type은 "error"라 일반 알림이 빨간 토스트·오류 진동으로 보였다
+        toast(notification.body ?? notification.title ?? "새 알림이 도착했습니다", "info");
       });
 
       // 알림 탭(백그라운드/종료 상태에서 열람) → 관련 화면으로 딥링크 이동

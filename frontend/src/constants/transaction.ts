@@ -17,6 +17,15 @@ export const TX_LABELS: Record<string, string> = {
 };
 
 /** 입출금·배당 기록 삭제 확인 문구 — 어떤 기록이 지워지는지 날짜·유형·금액으로 보여준다. */
+/** 행 버튼 이름("… 수정"/"… 삭제") — "수정"만이면 스크린리더가 어느 거래인지 구분하지 못한다 */
+export function txRowLabel(tx: {
+  transaction_date: string;
+  transaction_type: string;
+  amount: number;
+}): string {
+  return `${tx.transaction_date} ${TX_LABELS[tx.transaction_type] ?? tx.transaction_type} ${fmtKrw(tx.amount)}`;
+}
+
 export function txDeleteConfirmMessage(tx: {
   transaction_date: string;
   transaction_type: string;

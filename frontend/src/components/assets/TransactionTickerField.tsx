@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { StockSuggestion } from "@/api/assets";
 import type { TransactionCreate } from "@/api/transactions";
 import { SEARCH_DROPDOWN_HIDE_DELAY } from "@/constants/timers";
@@ -28,6 +28,9 @@ interface Props {
   onTickerQueryChange: (v: string) => void;
 }
 
+// 보유 종목 참고 목록은 처음 몇 개만 — 페이지 안 중첩 스크롤 대신 "N개 더 보기"
+const HOLDINGS_PREVIEW_COUNT = 5;
+
 // 배당 거래 전용 종목 선택 — 보유종목 드롭다운 또는 직접 검색
 export default function TransactionTickerField({
   set,
@@ -45,6 +48,22 @@ export default function TransactionTickerField({
 }: Props) {
   const uid = useId();
   const scheduleTimeout = useTimeout();
+  const [showAllHoldings, setShowAllHoldings] = useState(false);
+  const visibleHoldings = showAllHoldings
+    ? accountPositions
+    : accountPositions.slice(0, HOLDINGS_PREVIEW_COUNT);
+  const hiddenHoldings = accountPositions.length - visibleHoldings.length;
+  const selectSuggestion = (s: StockSuggestion) => {
+    onTickerQueryChange(s.name);
+    set("ticker", s.name);
+    clearTickerSuggestions();
+    setShowTickerSuggestions(false);
+  };
+  const pickHolding = (p: AccountPosition) => {
+    set("ticker", p.name);
+    setTickerDirect(false);
+    onTickerQueryChange("");
+  };
   return (
     <>
       <div>
@@ -96,16 +115,24 @@ export default function TransactionTickerField({
                 </span>
               )}
               {showTickerSuggestions && tickerSuggestions.length > 0 && (
-                <ul className="absolute z-20 left-0 right-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg mt-0.5 max-h-40 overflow-y-auto">
+                <ul
+                  role="listbox"
+                  aria-label="종목 검색 결과"
+                  className="absolute z-20 left-0 right-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg mt-0.5 max-h-40 overflow-y-auto"
+                >
                   {tickerSuggestions.map((s) => (
                     <li
                       key={s.ticker}
-                      className="px-3 py-2 hover:bg-blue-50 dark:hover:bg-blue-950 cursor-pointer text-sm flex items-center gap-2"
-                      onMouseDown={() => {
-                        onTickerQueryChange(s.name);
-                        set("ticker", s.name);
-                        clearTickerSuggestions();
-                        setShowTickerSuggestions(false);
+                      role="option"
+                      aria-selected={false}
+                      tabIndex={0}
+                      className="px-3 py-2 hover:bg-blue-50 dark:hover:bg-blue-950 cursor-pointer text-sm flex items-center gap-2 focus:bg-blue-50 dark:focus:bg-blue-950 focus:outline-hidden"
+                      onMouseDown={() => selectSuggestion(s)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          selectSuggestion(s);
+                        }
                       }}
                     >
                       <span className="font-medium text-blue-700 dark:text-blue-400">
@@ -144,16 +171,12 @@ export default function TransactionTickerField({
             보유 종목 참고
           </p>
           {/* 모바일 카드 뷰 */}
-          <div className="sm:hidden max-h-28 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700">
-            {accountPositions.map((p) => (
+          <div className="sm:hidden divide-y divide-gray-100 dark:divide-gray-700">
+            {visibleHoldings.map((p) => (
               <button
                 key={p.ticker}
                 type="button"
-                onClick={() => {
-                  set("ticker", p.name);
-                  setTickerDirect(false);
-                  onTickerQueryChange("");
-                }}
+                onClick={() => pickHolding(p)}
                 className="w-full flex items-center justify-between gap-2 py-1.5 text-left hover:bg-white dark:hover:bg-gray-700 transition-colors"
               >
                 <span className="text-xs text-gray-700 dark:text-gray-300">{p.name}</span>
@@ -165,7 +188,7 @@ export default function TransactionTickerField({
           </div>
 
           {/* 데스크탑 테이블 뷰 */}
-          <div className="hidden sm:block max-h-28 overflow-y-auto">
+          <div className="hidden sm:block">
             <table className="w-full text-xs">
               <thead>
                 <tr className="text-gray-400 dark:text-gray-500">
@@ -174,17 +197,25 @@ export default function TransactionTickerField({
                 </tr>
               </thead>
               <tbody>
-                {accountPositions.map((p) => (
+                {visibleHoldings.map((p) => (
+                  // 행 전체 클릭은 마우스 편의, 키보드는 종목명 셀의 버튼으로
                   <tr
                     key={p.ticker}
                     className="border-t border-gray-100 dark:border-gray-700 cursor-pointer hover:bg-white dark:hover:bg-gray-700 transition-colors"
-                    onClick={() => {
-                      set("ticker", p.name);
-                      setTickerDirect(false);
-                      onTickerQueryChange("");
-                    }}
+                    onClick={() => pickHolding(p)}
                   >
-                    <td className="py-1 text-gray-700 dark:text-gray-300">{p.name}</td>
+                    <td className="py-1 text-gray-700 dark:text-gray-300">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          pickHolding(p);
+                        }}
+                        className="text-left rounded-sm"
+                      >
+                        {p.name}
+                      </button>
+                    </td>
                     <td className="py-1 text-right text-gray-500 dark:text-gray-400">
                       {p.qty?.toLocaleString("ko-KR") ?? "—"}
                     </td>
@@ -193,6 +224,15 @@ export default function TransactionTickerField({
               </tbody>
             </table>
           </div>
+          {hiddenHoldings > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowAllHoldings(true)}
+              className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} mt-1 text-xs text-blue-600 dark:text-blue-400 hover:underline`}
+            >
+              {hiddenHoldings}개 더 보기
+            </button>
+          )}
         </div>
       )}
     </>

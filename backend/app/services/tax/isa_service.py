@@ -234,12 +234,14 @@ async def _calc_unrealized_by_account_and_market(
 async def _calc_dividend_total_by_account(
     user_id: uuid.UUID, account_ids: list[uuid.UUID], db: AsyncSession
 ) -> dict[uuid.UUID, float]:
+    """계좌별 배당+이자 합계 — 일반계좌라면 둘 다 15.4%라 같이 센다. 이자를 빼면 ISA 안의 RP·예금 이자가
+    누적손익·한도 초과분·절세액에서 빠진다(안내 문구도 "배당/이자 내역 합산")."""
     result = await db.execute(
         select(Transaction.account_id, func.sum(Transaction.amount))
         .where(
             Transaction.user_id == user_id,
             Transaction.account_id.in_(account_ids),
-            Transaction.transaction_type == "DIVIDEND",
+            Transaction.transaction_type.in_(("DIVIDEND", "INTEREST")),
         )
         .group_by(Transaction.account_id)
     )

@@ -395,9 +395,11 @@ async def _compute_overseas_realized_summary(
         if overseas_positions is not None
         else await get_overseas_positions_detail(user_id, db, account_id)
     )
-    holding_account_ids = {p["account_id"] for p in positions}
-
     today = today_kst()
+    # 지금 보유는 올해 판정에만 쓴다 — 지난 연도는 그해 스냅샷에 해외 종목이 있었던 계좌(`traded_overseas`)로만 본다.
+    # 지금 보유로 보면 그해엔 해외 거래가 없던 계좌까지 "미지원"으로 떠 출처가 PARTIAL이 된다
+    holding_account_ids = {p["account_id"] for p in positions} if year == today.year else set()
+
     start = date(year, 1, 1)
     end = min(date(year, 12, 31), today)
 

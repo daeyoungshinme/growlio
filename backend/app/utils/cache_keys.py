@@ -61,6 +61,7 @@ TTL_MARKET_SIGNAL_DEGRADED = 60  # 일부/전체 신호 조회 실패(PARTIAL·S
 TTL_FACTOR_ANALYSIS = 3600  # 팩터 분석 1시간
 TTL_PORTFOLIO_OPTIMIZER = 3600  # 포트폴리오 최적화 1시간
 TTL_RISK_ANALYSIS = 3600  # 위험 분석 1시간
+TTL_RISK_ANALYSIS_DEGRADED = 300  # 시세 부족·지수 분류 실패 결과 — 일시 장애를 1시간 굳히지 않게
 TTL_INSIGHTS = 3600  # 스마트 인사이트 & 포트폴리오 진단 1시간
 TTL_INSIGHTS_DEGRADED = 60  # 체커 일부가 실패·조회 실패로 빠진 인사이트 목록은 1분만 — 빠진 채 1시간 고정 방지
 TTL_REBALANCING_STRATEGY = 3600  # 리밸런싱 전략 1시간

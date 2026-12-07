@@ -275,3 +275,25 @@ class TestOverseasRealized:
             resp = client.get("/api/v1/tax/summary")
         assert resp.status_code == 200
         assert summary_mock.call_args.kwargs["overseas_realized_krw"] == 1_000_000.0
+
+
+class TestAccountFilterOwnership:
+    """plans/184 B6 — 남의·없는 계좌 id로 거르면 빈 결과 대신 404, 서비스·캐시는 건드리지 않는다."""
+
+    def test_unknown_account_returns_404(self, override_settings):
+        import uuid
+
+        user = make_user()
+        db = _make_mock_db()  # scalar → None: 내 활성 계좌 아님
+        app = setup_app(user, db)
+        summary = AsyncMock(return_value=_MOCK_TAX_SUMMARY)
+        with (
+            patch("app.api.v1.tax.get_tax_summary", summary),
+            TestClient(app, raise_server_exceptions=False) as client,
+        ):
+            resp = client.get(f"/api/v1/tax/summary?account_id={uuid.uuid4()}")
+            resp2 = client.get(f"/api/v1/dividends/summary?account_id={uuid.uuid4()}")
+        assert resp.status_code == 404
+        assert resp2.status_code == 404
+        summary.assert_not_called()
+        app.dependency_overrides.clear()

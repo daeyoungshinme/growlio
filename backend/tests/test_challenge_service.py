@@ -227,6 +227,18 @@ class TestDeadlineMonth:
         assert progress.progress_pct is None
         totals.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_wrap_month_target_value_still_computes_progress(self):
+        """다음 달 1일 결산은 지난달 기준으로 만료를 판정한다 — 마감월 달성이 결산에서 완료로 잡혀야 한다."""
+        challenge = _ns(challenge_type="TARGET_VALUE", target_amount=100_000_000.0, deadline_month="2026-11")
+        with (
+            patch.object(cs, "today_kst", return_value=date(2026, 12, 1)),
+            patch.object(cs, "build_asset_totals", AsyncMock(return_value=(120_000_000.0, 0, 0, {}))),
+        ):
+            progress = await cs.compute_progress(challenge, challenge.user_id, AsyncMock(), as_of_month="2026-11")
+        assert progress.is_expired is False
+        assert progress.progress_pct == 120.0
+
     def test_not_expired_clause_sql(self):
         sql = str(cs.not_expired_clause("2026-04").compile(compile_kwargs={"literal_binds": True}))
         assert "deadline_month IS NULL" in sql
@@ -446,3 +458,17 @@ class TestCrud:
         await cs.update_challenge(challenge, db, ChallengeUpdate(status="ACTIVE"), mock_cache)
         assert challenge.status == "ACTIVE"
         assert challenge.completed_at is None
+
+
+class TestUpdateDeadlineOrder:
+    @pytest.mark.asyncio
+    async def test_rejects_deadline_before_start(self):
+        """수정으로 시작 월보다 이른 마감을 넣으면 400 — 진행 월이 비는 챌린지가 남지 않게(plans/184 B5)."""
+        from app.exceptions import BadRequestError
+        from app.schemas.challenge import ChallengeUpdate
+
+        challenge = _ns(start_month="2026-06")
+        db = AsyncMock()
+        with pytest.raises(BadRequestError):
+            await cs.update_challenge(challenge, db, ChallengeUpdate(deadline_month="2026-03"))
+        db.commit.assert_not_called()

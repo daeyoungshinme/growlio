@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,8 +19,9 @@ import { dipBuyQuery } from "@/api/queryOptions";
 import EmptyState from "@/components/common/EmptyState";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import ConfirmModal from "@/components/common/ConfirmModal";
-import DipBuySettingsModal from "@/components/invest/DipBuySettingsModal";
-import DipBuyRuleModal from "@/components/invest/DipBuyRuleModal";
+// 설정·규칙 모달(zod 스키마)은 열 때만 받는다 — 적립 계획 탭 첫 진입에 zod 청크를 끌어오지 않게(plans/184 C3)
+const DipBuySettingsModal = lazy(() => import("@/components/invest/DipBuySettingsModal"));
+const DipBuyRuleModal = lazy(() => import("@/components/invest/DipBuyRuleModal"));
 import { FORM_LABEL, INPUT_SM, SELECT_SM } from "@/constants/inputStyles";
 import { TOUCH_TARGET_MIN, TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
 import { isOverseasMarket } from "@/constants/markets";
@@ -273,19 +274,21 @@ export default function DipBuyCard() {
         );
       })}
 
-      {editingSettings && (
-        <DipBuySettingsModal settings={settings} onClose={() => setEditingSettings(false)} />
-      )}
-      {editingRule && (
-        <DipBuyRuleModal
-          rule={editing}
-          initialIndex={"index" in editingRule ? editingRule.index : undefined}
-          availableIndexes={availableIndexes}
-          otherRules={rules.filter((r) => r.id !== editing?.id)}
-          poolKrw={poolKrw}
-          onClose={() => setEditingRule(null)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {editingSettings && (
+          <DipBuySettingsModal settings={settings} onClose={() => setEditingSettings(false)} />
+        )}
+        {editingRule && (
+          <DipBuyRuleModal
+            rule={editing}
+            initialIndex={"index" in editingRule ? editingRule.index : undefined}
+            availableIndexes={availableIndexes}
+            otherRules={rules.filter((r) => r.id !== editing?.id)}
+            poolKrw={poolKrw}
+            onClose={() => setEditingRule(null)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

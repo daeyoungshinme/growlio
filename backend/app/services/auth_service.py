@@ -102,19 +102,3 @@ async def supabase_user_exists(user_id: str) -> bool:
         return False
     resp.raise_for_status()
     return True
-
-
-async def delete_supabase_user(user_id: str) -> None:
-    """Supabase Admin API로 Auth 유저(이메일/비밀번호 아이덴티티)를 삭제한다.
-
-    실패 시 예외를 그대로 전파 — 호출부에서 로컬 데이터 삭제 여부를 결정한다.
-    """
-    async with httpx.AsyncClient(timeout=_SUPABASE_TIMEOUT) as client:
-        resp = await client.delete(
-            f"{settings.supabase_project_url}/auth/v1/admin/users/{user_id}",
-            headers={
-                "apikey": settings.supabase_service_role_key,
-                "Authorization": f"Bearer {settings.supabase_service_role_key}",
-            },
-        )
-    resp.raise_for_status()

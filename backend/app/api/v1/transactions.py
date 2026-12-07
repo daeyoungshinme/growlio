@@ -25,6 +25,7 @@ from app.utils.cache_keys import (
     challenge_progress_key,
     dashboard_home_extras_key,
     dashboard_summary_key,
+    insights_key,
     monthly_trend_key,
 )
 from app.utils.kst import today_kst
@@ -169,6 +170,8 @@ async def _invalidate_tx_caches(user_id: UUID, *tx_years: int | None) -> None:
         dashboard_home_extras_key(user_id),
         monthly_trend_key(user_id),
         challenge_progress_key(user_id),
+        # 인사이트는 입금으로 계산하는 대시보드 요약(XIRR)을 쓴다 — 빠뜨리면 입출금을 고쳐도 TTL 동안 옛 수익률
+        insights_key(user_id),
     )
     for year in {today_kst().year, *(y for y in tx_years if y is not None)}:
         await invalidate_dividend_caches(cache, user_id, year)

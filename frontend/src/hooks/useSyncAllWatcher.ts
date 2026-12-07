@@ -93,7 +93,12 @@ export function useSyncAllWatcher() {
         }
       } catch {
         consecutiveErrors += 1;
-        if (!cancelled && consecutiveErrors >= MAX_CONSECUTIVE_POLL_ERRORS) finishSyncAll(0);
+        if (!cancelled && consecutiveErrors >= MAX_CONSECUTIVE_POLL_ERRORS) {
+          // idle로 끝날 때와 같이 — 안내 없이 끝나면 사용자는 결과를 모르고, 이미 갱신된 계좌도 화면에 안 보인다
+          finishSyncAll(0);
+          await invalidateSyncData(qc);
+          toast("전체 갱신 진행 상태를 확인할 수 없어 표시를 끝냈어요", "info");
+        }
       } finally {
         inFlight = false;
       }

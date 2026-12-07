@@ -28,6 +28,7 @@ from app.services.dividend.sync_sources import (
     sync_naver_stock_dividend_info,
     sync_yahoo_dividend_info,
 )
+from app.services.market_data.yahoo_price import run_yf_bounded
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yahoo_symbol
 from app.utils.cache_keys import (
     TTL_DIVIDEND_INFO,
@@ -223,7 +224,8 @@ async def _fetch_from_network(
             logger.debug("naver_dividend_used", ticker=ticker)
 
     if dps == 0.0 or yield_decimal == 0.0:
-        info = await loop.run_in_executor(None, partial(sync_yahoo_dividend_info, yahoo_sym))
+        # 공용 yfinance 동시성 슬롯 안에서 — 따로 executor로 부르면 리스크·추천 계산과 겹쳐 Yahoo 동시 호출이 늘어난다
+        info = await run_yf_bounded(sync_yahoo_dividend_info, yahoo_sym)
         answered = answered or not info.get("fetch_failed")
         prev_dps, prev_yield = dps, yield_decimal
         dps, yield_decimal = _merge_source(info, dps, yield_decimal)
@@ -237,7 +239,7 @@ async def _fetch_from_network(
             )
 
         if need_months_fetch:
-            months = await loop.run_in_executor(None, partial(sync_fetch_dividend_months, yahoo_sym))
+            months = await run_yf_bounded(sync_fetch_dividend_months, yahoo_sym)
 
     return yield_decimal, dps, ex_dividend_date, months, need_months_fetch, answered, fallback_failed
 

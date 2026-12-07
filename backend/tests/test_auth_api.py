@@ -375,7 +375,6 @@ class TestSyncProfile:
         db.add.assert_not_called()
 
     def test_sync_profile_503_when_supabase_unreachable(self):
-        import httpx
 
         resp, db = self._post_new_sub(AsyncMock(side_effect=httpx.ConnectError("down")))
         assert resp.status_code == 503
@@ -430,33 +429,6 @@ class TestDeleteAccount:
         db.delete.assert_not_called()
         app.dependency_overrides.clear()
 
-    def test_supabase_delete_failure_returns_502_and_keeps_local_data(self, override_settings):
-        user = _make_user()
-        db = _make_mock_db()
-        db.delete = AsyncMock()
-        _configure_empty_execute(db)
-        app = setup_app(user, db)
-
-        with (
-            patch("app.api.v1.auth.verify_password", AsyncMock(return_value=True)),
-            patch(
-                "app.api.v1.auth.delete_supabase_user",
-                AsyncMock(side_effect=httpx.HTTPStatusError("boom", request=MagicMock(), response=MagicMock())),
-            ),
-            TestClient(app, raise_server_exceptions=False) as client,
-        ):
-            resp = client.post(
-                "/api/v1/auth/account/delete",
-                json={"password": "correct"},
-                headers={"Authorization": "Bearer faketoken"},
-            )
-
-        assert resp.status_code == 502
-        # 로컬 삭제는 flush만 된 상태라 되돌리면 데이터가 그대로다
-        db.rollback.assert_awaited()
-        db.commit.assert_not_called()
-        app.dependency_overrides.clear()
-
     def test_success_deletes_local_user_and_returns_204(self, override_settings):
         user = _make_user()
         db = _make_mock_db()
@@ -470,7 +442,6 @@ class TestDeleteAccount:
 
         with (
             patch("app.api.v1.auth.verify_password", AsyncMock(return_value=True)),
-            patch("app.api.v1.auth.delete_supabase_user", AsyncMock(return_value=None)),
             patch("app.api.v1.auth.get_cache_store", AsyncMock(return_value=cache_mock)),
             patch("app.services.notifications.email_service.send_account_deletion_email", AsyncMock(return_value=True)),
             TestClient(app, raise_server_exceptions=False) as client,
@@ -495,10 +466,7 @@ class TestDeleteAccount:
         app.dependency_overrides.clear()
 
     def test_local_delete_failure_returns_502(self, override_settings):
-        """Supabase 삭제는 성공했지만 로컬 DB 삭제/커밋이 실패하면 502를 반환하고
-
-        고아 발생을 로그로 남긴다 (수동 정리는 sync_profile의 자가 치유가 처리).
-        """
+        """로컬 DB 삭제/커밋이 실패하면 되돌리고 502 — Sentry 보고에는 마스킹한 이메일만."""
         user = _make_user()
         db = _make_mock_db()
         db.delete = AsyncMock()
@@ -508,7 +476,6 @@ class TestDeleteAccount:
 
         with (
             patch("app.api.v1.auth.verify_password", AsyncMock(return_value=True)),
-            patch("app.api.v1.auth.delete_supabase_user", AsyncMock(return_value=None)),
             patch("app.api.v1.auth.report_handled_failure") as report,
             TestClient(app, raise_server_exceptions=False) as client,
         ):
@@ -520,65 +487,16 @@ class TestDeleteAccount:
 
         assert resp.status_code == 502
         db.delete.assert_called_once_with(user)
-        # 고아 데이터는 Sentry로 보고하고, 이메일은 마스킹해서 남긴다
-        assert report.call_args.args[0] == "account_delete_local_cleanup_failed"
+        db.rollback.assert_awaited()
+        assert report.call_args.args[0] == "account_delete_local_failed"
         assert report.call_args.kwargs["email"] != user.email
         app.dependency_overrides.clear()
 
 
-class TestAccountDeleteOrder:
-    """plans/109 C6 — 로컬 삭제가 실패할 수 있으면 Supabase를 지우기 전에 드러나야 한다."""
+def test_account_delete_keeps_supabase_login():
+    """plans/184 E2 — nestlio와 공유하는 Supabase 로그인 계정은 탈퇴로 지우지 않는다."""
+    from app.api.v1 import auth as auth_api
+    from app.services import auth_service
 
-    def test_local_failure_keeps_supabase_user(self, override_settings):
-        user = _make_user()
-        db = _make_mock_db()
-        db.delete = AsyncMock()
-        db.flush = AsyncMock(side_effect=RuntimeError("fk violation"))
-        db.rollback = AsyncMock()
-        _configure_empty_execute(db)
-        app = setup_app(user, db)
-        delete_remote = AsyncMock(return_value=None)
-
-        with (
-            patch("app.api.v1.auth.verify_password", AsyncMock(return_value=True)),
-            patch("app.api.v1.auth.delete_supabase_user", delete_remote),
-            patch("app.api.v1.auth.report_handled_failure"),
-            TestClient(app, raise_server_exceptions=False) as client,
-        ):
-            resp = client.post(
-                "/api/v1/auth/account/delete",
-                json={"password": "correct"},
-                headers={"Authorization": "Bearer faketoken"},
-            )
-
-        assert resp.status_code == 502
-        delete_remote.assert_not_awaited()
-        db.commit.assert_not_awaited()
-        app.dependency_overrides.clear()
-
-    def test_supabase_failure_rolls_back_local_delete(self, override_settings):
-        user = _make_user()
-        db = _make_mock_db()
-        db.delete = AsyncMock()
-        db.flush = AsyncMock()
-        db.rollback = AsyncMock()
-        _configure_empty_execute(db)
-        app = setup_app(user, db)
-        error = httpx.ConnectError("down")
-
-        with (
-            patch("app.api.v1.auth.verify_password", AsyncMock(return_value=True)),
-            patch("app.api.v1.auth.delete_supabase_user", AsyncMock(side_effect=error)),
-            patch("app.api.v1.auth.report_handled_failure"),
-            TestClient(app, raise_server_exceptions=False) as client,
-        ):
-            resp = client.post(
-                "/api/v1/auth/account/delete",
-                json={"password": "correct"},
-                headers={"Authorization": "Bearer faketoken"},
-            )
-
-        assert resp.status_code == 502
-        db.rollback.assert_awaited()
-        db.commit.assert_not_awaited()
-        app.dependency_overrides.clear()
+    assert not hasattr(auth_service, "delete_supabase_user")
+    assert not hasattr(auth_api, "delete_supabase_user")

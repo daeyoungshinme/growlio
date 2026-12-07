@@ -10,6 +10,25 @@ import { toast } from "@/utils/toast";
 import { TOUCH_HEIGHT_MIN, TOUCH_TARGET_MIN } from "@/constants/uiSizes";
 
 import AuthLayout from "@/components/layout/AuthLayout";
+
+// PASSWORD_RECOVERY 이벤트가 오지 않으면(만료·이미 쓴 링크, 다른 기기에서 연 링크) "확인 중"에 멈추지 않게
+const RECOVERY_TIMEOUT_MS = 8000;
+
+/** Supabase가 링크 오류를 쿼리(PKCE) 또는 해시(implicit)에 붙여 돌려보낸다 — 둘 다 본다 */
+function hasRecoveryLinkError(): boolean {
+  const hash = window.location.hash.startsWith("#")
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  const hashParams = new URLSearchParams(hash);
+  const searchParams = new URLSearchParams(window.location.search);
+  return Boolean(
+    searchParams.get("error") ??
+    hashParams.get("error") ??
+    searchParams.get("error_code") ??
+    hashParams.get("error_code"),
+  );
+}
+
 export default function ResetPasswordPage() {
   const navigate = useNavigate();
 
@@ -19,11 +38,19 @@ export default function ResetPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [sessionReady, setSessionReady] = useState(false);
+  // 링크 오류는 마운트 시점 URL에 고정 — lazy 초기값으로 한 번만 읽는다
+  const [linkFailed, setLinkFailed] = useState(hasRecoveryLinkError);
   const resetPassword = useAuthStore((s) => s.resetPassword);
   const { isCapsLockOn: isPasswordCapsLockOn, handleKeyEvent: handlePasswordKeyEvent } =
     useCapsLockWarning();
   const { isCapsLockOn: isConfirmCapsLockOn, handleKeyEvent: handleConfirmKeyEvent } =
     useCapsLockWarning();
+
+  useEffect(() => {
+    if (sessionReady || linkFailed) return;
+    const timer = window.setTimeout(() => setLinkFailed(true), RECOVERY_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [sessionReady, linkFailed]);
 
   useEffect(() => {
     // Supabase가 이메일 링크의 #access_token= 프래그먼트를 감지해 세션 설정
@@ -60,17 +87,25 @@ export default function ResetPasswordPage() {
     return (
       <AuthLayout>
         <div className="w-full max-w-sm bg-white dark:bg-gray-900 rounded-2xl shadow-xs border border-gray-200 dark:border-gray-700 p-6 sm:p-8 text-center">
-          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-            비밀번호 재설정 링크를 확인 중입니다...
-          </p>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            이메일의 재설정 링크를 클릭해 이 페이지에 접근해야 합니다.
-          </p>
+          {linkFailed ? (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400 mb-4">
+              재설정 링크가 만료됐거나 이미 사용됐어요. 비밀번호 찾기에서 링크를 다시 받아 주세요.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+                비밀번호 재설정 링크를 확인 중입니다...
+              </p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                이메일의 재설정 링크를 클릭해 이 페이지에 접근해야 합니다.
+              </p>
+            </>
+          )}
           <Link
             to="/forgot-password"
             className="block mt-4 text-sm text-blue-600 dark:text-blue-400 hover:underline"
           >
-            비밀번호 찾기로 돌아가기
+            {linkFailed ? "재설정 링크 다시 받기" : "비밀번호 찾기로 돌아가기"}
           </Link>
         </div>
       </AuthLayout>

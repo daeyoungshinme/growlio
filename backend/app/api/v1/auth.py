@@ -17,7 +17,7 @@ from app.schemas.auth import (
     AccountDeleteRequest,
     UserResponse,
 )
-from app.services.auth_service import delete_supabase_user, supabase_user_exists, verify_password
+from app.services.auth_service import supabase_user_exists, verify_password
 from app.utils.cache_invalidation import invalidate_all_user_caches, invalidate_user_caches
 from app.utils.masking import mask_email
 
@@ -63,13 +63,15 @@ async def sync_profile(
     if existing:
         return existing
 
-    # 탈퇴 직후 다른 기기에 남은 access token(~1시간 유효, 서명만 검증됨)으로 호출되면 지운 계정이
-    # 이메일과 함께 다시 생긴다 — 새 row를 만들기 전에 Supabase Auth에 실제로 있는 사용자인지 본다(plans/61 A5).
+    # Supabase Auth에서 지워진 사용자(nestlio 쪽 탈퇴 등)의 남은 access token(~1시간 유효, 서명만 검증됨)으로
+    # 계정이 다시 생기지 않게 새 row를 만들기 전에 실제로 있는 사용자인지 본다(plans/61 A5). growlio 탈퇴는
+    # Supabase 계정을 남기므로(plans/184 E2) 같은 계정으로 다시 로그인하면 여기서 빈 계정이 새로 만들어진다.
     if not await _supabase_user_exists_or_503(user_id, event="sync_profile_user_check_failed"):
         logger.warning("sync_profile_deleted_user", user_id=user_id)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="탈퇴했거나 존재하지 않는 계정입니다")
 
-    # 탈퇴 처리 중 Supabase Auth 삭제는 성공했으나 로컬 DB 삭제가 실패해 남은 고아 row 정리.
+    # Supabase Auth에선 지워졌는데 로컬 DB에 남은 고아 row 정리
+    # (예전 탈퇴가 Supabase만 지우고 로컬 삭제에 실패한 경우 등).
     # (같은 이메일로 재가입 시 Supabase가 새 sub를 발급하므로 위 id 조회로는 찾을 수 없음)
     orphan = await db.scalar(select(User).where(User.email == email))
     if orphan:
@@ -146,7 +148,7 @@ async def delete_account(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """회원 탈퇴. 비밀번호 재인증 후 Supabase Auth 유저와 로컬 데이터를 전부 삭제한다.
+    """회원 탈퇴. 비밀번호 재인증 후 growlio 데이터를 전부 삭제한다(Supabase 로그인 계정은 nestlio와 공유라 유지).
 
     로컬 데이터는 user_id FK의 ondelete=CASCADE로 자동 정리된다.
     """
@@ -164,37 +166,17 @@ async def delete_account(
     user_email = current_user.email
     account_ids = (await db.execute(select(AssetAccount.id).where(AssetAccount.user_id == user_id))).scalars().all()
 
-    # 로컬 삭제를 먼저 flush해 실패할 수 있는 건 Supabase 삭제 전에 드러나게 한다 — 반대 순서면 로컬 실패 시
-    # 로그인은 못 하는데 자격증명과 잡 대상 데이터만 남는다. 트랜잭션은 Supabase 삭제가 끝난 뒤 확정한다.
+    # Supabase Auth 계정은 지우지 않는다 — nestlio와 같은 로그인 계정이라 지우면 nestlio에도 들어갈 수 없다
+    # (plans/184 E2, 사용자 결정). growlio 데이터만 지우고, 같은 계정으로 다시 로그인하면 sync-profile이 새로 만든다
     try:
         # app_state는 user FK가 없어 CASCADE로 지워지지 않는다 — 만료 없는 키(목표 달성 발송 기록 등)가
         # 탈퇴자 id를 영구히 남기지 않게 키에 user_id가 들어간 행을 함께 지운다(plans/117 B5).
         await db.execute(delete(AppState).where(AppState.key.contains(str(user_id))))
         await db.delete(current_user)
-        await db.flush()
+        await db.commit()
     except Exception as e:
         await db.rollback()
         report_handled_failure("account_delete_local_failed", e, user_id=str(user_id), email=mask_email(user_email))
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY, detail="탈퇴 처리 중 오류가 발생했습니다. 다시 시도해주세요"
-        ) from e
-
-    try:
-        await delete_supabase_user(str(user_id))
-    except httpx.HTTPError as e:
-        await db.rollback()
-        report_handled_failure("account_delete_supabase_failed", e, user_id=str(user_id))
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY, detail="탈퇴 처리 중 오류가 발생했습니다. 다시 시도해주세요"
-        ) from e
-
-    try:
-        await db.commit()
-    except Exception as e:
-        # Supabase 유저는 이미 삭제됐다 — 로컬 데이터가 고아로 남으므로 Sentry로 알린다
-        report_handled_failure(
-            "account_delete_local_cleanup_failed", e, user_id=str(user_id), email=mask_email(user_email)
-        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY, detail="탈퇴 처리 중 오류가 발생했습니다. 다시 시도해주세요"
         ) from e

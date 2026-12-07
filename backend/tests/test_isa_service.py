@@ -580,3 +580,25 @@ class TestDerivativeDomesticEtfTaxable:
         from app.services.tax.isa_service import is_taxable_domestic_listed_etf
 
         assert is_taxable_domestic_listed_etf("069500", "KOSPI", "KODEX 200") is False
+
+
+@pytest.mark.asyncio
+async def test_dividend_total_includes_interest(mock_db, make_user_id):
+    """plans/184 B4 — ISA 안의 RP·예금 이자(INTEREST)도 배당과 함께 손익에 넣는다."""
+    import uuid
+    from unittest.mock import AsyncMock, MagicMock
+
+    from sqlalchemy.dialects import postgresql
+
+    from app.services.tax.isa_service import _calc_dividend_total_by_account
+
+    result = MagicMock()
+    result.all.return_value = []
+    mock_db.execute = AsyncMock(return_value=result)
+    await _calc_dividend_total_by_account(make_user_id, [uuid.uuid4()], mock_db)
+
+    sql = str(
+        mock_db.execute.call_args.args[0].compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+    )
+    assert "'DIVIDEND'" in sql
+    assert "'INTEREST'" in sql

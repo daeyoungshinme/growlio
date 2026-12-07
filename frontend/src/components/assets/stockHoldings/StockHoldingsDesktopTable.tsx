@@ -176,21 +176,35 @@ export default function StockHoldingsDesktopTable({
             const hasMultiple = agg.sub_positions.length > 1;
             return (
               <Fragment key={key}>
+                {/* 행 전체 클릭은 마우스 편의, 키보드·스크린리더는 이름 셀의 버튼으로(펼칠 계좌가 여럿일 때만) */}
                 <tr
-                  className={`border-t border-gray-100 dark:border-gray-700 cursor-pointer ${
+                  className={`border-t border-gray-100 dark:border-gray-700 ${hasMultiple ? "cursor-pointer" : ""} ${
                     isExpanded
                       ? "bg-blue-50/30 dark:bg-blue-950/20"
                       : "hover:bg-blue-50/20 dark:hover:bg-blue-950/10"
                   }`}
-                  onClick={() => onToggle(key)}
+                  onClick={hasMultiple ? () => onToggle(key) : undefined}
                 >
                   <td className="py-3 px-5 sticky left-0 z-10 bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-700">
                     <div className="flex items-center gap-2">
-                      <span
-                        className={`text-gray-400 dark:text-gray-500 ${hasMultiple ? "visible" : "invisible"}`}
-                      >
-                        {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                      </span>
+                      {hasMultiple ? (
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          aria-label={`${agg.name} 계좌별 보유 ${isExpanded ? "접기" : "펼치기"}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggle(key);
+                          }}
+                          className="text-gray-400 dark:text-gray-500 rounded-sm"
+                        >
+                          {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        </button>
+                      ) : (
+                        <span className="invisible" aria-hidden="true">
+                          <ChevronRight size={14} />
+                        </span>
+                      )}
                       <div>
                         <p className="font-semibold text-sm text-gray-900 dark:text-gray-50">
                           {agg.name}

@@ -179,7 +179,13 @@ async def get_tax_summary(
     dividend_tax = dividend_income * rates["dividend"]
     interest_tax = interest_income * rates["interest"]
 
-    rows = stock_rows if stock_rows is not None else await _latest_stock_rows(user_id, db, account_id)
+    # 보유·미실현 손익·대주주 판정은 최신 스냅샷(지금) 기준이다 — 끝난 해에 섞으면 그해 세액이 지금 시세로
+    # 부풀거나 줄고, 이미 지난 해에 손실수확을 권한다. 지난 연도는 실현분·배당·이자만 본다
+    is_past_year = year < today_kst().year
+    if is_past_year:
+        rows: list[Any] = []
+    else:
+        rows = stock_rows if stock_rows is not None else await _latest_stock_rows(user_id, db, account_id)
     overseas_unrealized = _overseas_unrealized_from_rows(rows)
     realized = overseas_realized_krw or 0.0
     overseas_gain_taxable = max(0.0, realized + overseas_unrealized - rates["overseas_deduction"])
@@ -195,7 +201,15 @@ async def get_tax_summary(
     comprehensive_tax_remaining_krw = max(0.0, COMPREHENSIVE_TAX_THRESHOLD_KRW - total_financial_income)
 
     positions = _overseas_positions_from_rows(rows)
-    harvesting = _build_harvesting_recommendations(positions, overseas_gain_taxable, rates)
+    # 손실수확 관문은 손실 종목을 팔기 전의 과세 이익 — 손실 종목은 팔 후보라 상쇄에 넣지 않는다.
+    # 넣으면 실현 이익 1,000만·미실현 손실 −800만에서 관문이 0이 돼 손실을 실현해 줄일 세금이 있는데도 추천이 사라진다
+    gain_before_harvest = max(
+        0.0,
+        realized
+        + sum(p["unrealized_pnl_krw"] for p in positions if p["unrealized_pnl_krw"] > 0)
+        - rates["overseas_deduction"],
+    )
+    harvesting = _build_harvesting_recommendations(positions, gain_before_harvest, rates)
     health_insurance_estimate = _calc_health_insurance_estimate(total_financial_income, year)
 
     return {
@@ -305,8 +319,8 @@ def _build_harvesting_recommendations(
     """손실 수확(Tax-Loss Harvesting) 추천 목록.
 
     현재 과세 대상 이익이 있을 때, 손실 종목 전량 매도로 절세 가능한 금액을 계산.
-    `current_taxable_gain`은 미실현 이익까지 연내 전부 실현한다는 가정의 값이다 — 올해 실제로 줄어드는 세금은
-    실현 이익 기준으로 `tax_action_service.build_loss_harvest_actions`가 다시 계산한다.
+    `current_taxable_gain`은 손실 종목을 팔기 전, 미실현 이익까지 연내 전부 실현한다는 가정의 값이다 —
+    올해 실제로 줄어드는 세금은 실현 이익 기준으로 `tax_action_service.build_loss_harvest_actions`가 다시 계산한다.
     """
     if current_taxable_gain <= 0:
         return []

@@ -80,6 +80,8 @@ async def _check_user(user: User, settings_row: UserSettings, to_email: str, cac
 
 
 async def _remind_one(db, user, settings_row, challenge, to_email: str, month: str) -> None:
+    if challenge.start_month > month:
+        return  # 아직 시작 전(다음 달부터) — 이번 달 적립을 독려할 대상이 아니다
     progress = await challenge_service.compute_progress(challenge, user.id, db)
     done = progress.this_month_target_met if challenge.target_amount else progress.this_month_satisfied
     if done:

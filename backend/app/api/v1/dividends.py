@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import PaginationDep, get_current_user, get_db
+from app.api.v1._account_deps import check_optional_account
 from app.core.cache_store import CacheStore, get_cache_store
 from app.limiter import limiter
 from app.models.user import User
@@ -34,6 +35,7 @@ async def dividend_summary(
     cache: CacheStore = Depends(get_cache_store),
 ):
     """연간 배당 요약. account_id 미지정 시 전체 계좌 통합 기준."""
+    await check_optional_account(account_id, current_user.id, db)
     return await get_dividend_summary(current_user.id, db, cache, account_id=account_id)
 
 
@@ -48,6 +50,7 @@ async def position_dividend_yields(
     db: AsyncSession = Depends(get_db),
 ):
     """보유 종목별 배당수익률 및 예상 배당금 (yfinance, 비실시간). account_id 미지정 시 전체 계좌 통합 기준."""
+    await check_optional_account(account_id, current_user.id, db)
     cache = await get_cache_store()
     cache_key = dividends_positions_key(current_user.id, str(account_id) if account_id else "all")
     if skip == 0:
@@ -70,6 +73,7 @@ async def ticker_dividend_summary(
     db: AsyncSession = Depends(get_db),
 ):
     """종목별 실수령(올해) + 예상 배당금 통합 (24h 캐시). account_id 미지정 시 전체 계좌 통합 기준."""
+    await check_optional_account(account_id, current_user.id, db)
     result = await get_ticker_dividend_summary(current_user.id, db, account_ids=[account_id] if account_id else None)
     return result[pagination.skip : pagination.skip + pagination.limit]
 

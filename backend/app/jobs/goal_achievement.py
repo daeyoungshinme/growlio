@@ -86,6 +86,9 @@ class _GoalSpec:
     current_from_investable_assets: bool = False
     # True면 연간 목표 — 같은 목표 금액이라도 해마다 한 번씩 알린다
     annual: bool = True
+    # 있으면 달성률을 대시보드 `pct_key` 대신 이 금액 키 ÷ 목표로 판정한다 — 배당은 화면 진행률이 예상 연배당이라
+    # 1월에 받은 배당이 0이어도 "달성"이 나갔다. 알림은 올해 실제로 받은 배당 기준
+    current_key: str | None = None
 
     @property
     def alert_type(self) -> str:
@@ -119,6 +122,7 @@ _GOAL_SPECS: tuple[_GoalSpec, ...] = (
         pct_key="dividend_goal_achievement_pct",
         label="연간 배당 목표",
         push_title="배당 목표 달성",
+        current_key="annual_dividends_received",
     ),
 )
 
@@ -135,11 +139,18 @@ async def _notify_goal(
 
     같은 목표는 한 번만 알린다(연간 목표는 연도별). 목표 금액을 바꾸면 새 목표로 보고 다시 알린다."""
     goal_raw = getattr(settings_row, spec.goal_attr)
-    pct: float | None = summary.get(spec.pct_key)
-    if not goal_raw or pct is None or pct < 100:
+    if not goal_raw:
+        return
+    goal = float(goal_raw)
+    pct: float | None
+    if spec.current_key is not None:
+        received = summary.get(spec.current_key)
+        pct = round(float(received) / goal * 100, 1) if received else None
+    else:
+        pct = summary.get(spec.pct_key)
+    if pct is None or pct < 100:
         return
 
-    goal = float(goal_raw)
     sent_key = goal_achieved_sent_key(user.id, spec.alert_type, _goal_scope(spec, goal, today_kst()))
     sent_ttl = TTL_ANNUAL_GOAL_ACHIEVED_SENT if spec.annual else None
     if await get_durable(db, sent_key) is not None:
@@ -148,9 +159,12 @@ async def _notify_goal(
         await set_durable(db, sent_key, "1", ttl=sent_ttl)
         return
 
-    current = (
-        float(summary.get("investable_assets_krw") or 0) if spec.current_from_investable_assets else goal * pct / 100
-    )
+    if spec.current_key is not None:
+        current = float(summary.get(spec.current_key) or 0)
+    elif spec.current_from_investable_assets:
+        current = float(summary.get("investable_assets_krw") or 0)
+    else:
+        current = goal * pct / 100
     # 메일 HTTP 응답을 기다리는 동안 커넥션을 쥐지 않는다 — 18:45는 18:00 동기화·18:30·18:40 잡과
     # 풀(5+2)을 나눈다(plans/159 D1)
     await release_read_connection(db)

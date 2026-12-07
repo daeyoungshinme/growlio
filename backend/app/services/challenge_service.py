@@ -16,6 +16,7 @@ from sqlalchemy import ColumnElement, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import release_read_connection
+from app.exceptions import BadRequestError
 from app.models.challenge import (
     CHALLENGE_ACTIVE,
     CHALLENGE_DEPOSIT,
@@ -176,14 +177,20 @@ async def compute_progress(
     db: AsyncSession,
     cache: CacheStoreType = None,
     monthly_net: dict[str, float] | None = None,
+    as_of_month: str | None = None,
 ) -> ChallengeProgress:
-    """`monthly_net`(계좌별 월 순입금, 시작월 이전 키가 섞여도 무방)을 넘기면 입금 챌린지 조회를 건너뛴다."""
+    """`monthly_net`(계좌별 월 순입금, 시작월 이전 키가 섞여도 무방)을 넘기면 입금 챌린지 조회를 건너뛴다.
+
+    `as_of_month`(YYYY-MM)는 마감 판정 기준 월 — 다음 달 1일에 지난달을 결산하는 잡이 넘긴다. 없으면 이번 달.
+    오늘 기준으로 판정하면 지난달이 마감인 수익률·목표 금액 챌린지는 이미 만료라 진행률이 비어 결산이 완료를 못 본다.
+    """
     current_month = _month_key(today_kst())
+    expiry_month = as_of_month or current_month
     deadline = challenge.deadline_month
     deadline_fields: dict[str, Any] = {}
     if deadline:
         deadline_fields = {
-            "is_expired": deadline < current_month,
+            "is_expired": deadline < expiry_month,
             "months_left": max(0, _months_between(current_month, deadline)),
         }
 
@@ -339,6 +346,10 @@ async def update_challenge(
     challenge: InvestmentChallenge, db: AsyncSession, payload: ChallengeUpdate, cache: CacheStoreType = None
 ) -> InvestmentChallenge:
     data = payload.model_dump(exclude_unset=True)
+    new_deadline = data.get("deadline_month")
+    if new_deadline is not None and new_deadline < challenge.start_month:
+        # 시작월보다 이른 마감은 진행 월이 비어 진행률 0인 챌린지가 영구히 남는다
+        raise BadRequestError("마감 월은 시작 월보다 빠를 수 없습니다")
     for field in ("title", "target_amount", "target_pct", "target_months", "deadline_month", "reminder_enabled"):
         if field in data:
             setattr(challenge, field, data[field])
@@ -374,6 +385,8 @@ async def get_challenge_summary(user_id: uuid.UUID, db: AsyncSession, cache: Cac
             InvestmentChallenge.status == CHALLENGE_ACTIVE,
             InvestmentChallenge.challenge_type == CHALLENGE_DEPOSIT,
             InvestmentChallenge.reminder_enabled == True,
+            # 아직 시작 전(다음 달부터)인 챌린지에 "이번 달 미완료" 배지를 띄우지 않는다
+            InvestmentChallenge.start_month <= current_month,
             not_expired_clause(current_month),
         )
     )

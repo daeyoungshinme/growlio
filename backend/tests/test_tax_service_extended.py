@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.services.tax.tax_service import get_tax_rates
+from app.utils.kst import today_kst
 
 _RATES_2025 = get_tax_rates(2025)
 
@@ -231,7 +232,7 @@ class TestTaxSummarySnapshotReadOnce:
         rows_mock = AsyncMock(return_value=[_make_snap_acc([pos])])
         p1, p2, p3 = self._patches(rows_mock)
         with p1, p2, p3:
-            result = await get_tax_summary(uuid.uuid4(), 2025, mock_db)
+            result = await get_tax_summary(uuid.uuid4(), today_kst().year, mock_db)
 
         rows_mock.assert_awaited_once()
         assert result["overseas_unrealized_gain_krw"] == -100_000
@@ -244,7 +245,49 @@ class TestTaxSummarySnapshotReadOnce:
         pos = _make_position(market="NASDAQ", avg_price=100_000.0, current_price=90_000.0, qty=10)
         p1, p2, p3 = self._patches(rows_mock)
         with p1, p2, p3:
-            result = await get_tax_summary(uuid.uuid4(), 2025, mock_db, stock_rows=[_make_snap_acc([pos])])
+            result = await get_tax_summary(uuid.uuid4(), today_kst().year, mock_db, stock_rows=[_make_snap_acc([pos])])
 
         rows_mock.assert_not_awaited()
         assert result["overseas_unrealized_gain_krw"] == -100_000
+
+    @pytest.mark.asyncio
+    async def test_past_year_ignores_current_holdings(self, mock_db, override_settings):
+        """지난 연도는 지금 보유의 미실현 손익·손실수확·대주주 경고를 섞지 않는다(plans/184 A2)."""
+        from app.services.tax.tax_service import get_tax_summary
+
+        rows_mock = AsyncMock(return_value=[])
+        gain = _make_position(market="NASDAQ", avg_price=100_000.0, current_price=200_000.0, qty=100)
+        loss = _make_position(market="NASDAQ", avg_price=100_000.0, current_price=50_000.0, qty=10)
+        p1, p2, p3 = self._patches(rows_mock)
+        with p1, p2, p3:
+            result = await get_tax_summary(
+                uuid.uuid4(),
+                today_kst().year - 1,
+                mock_db,
+                overseas_realized_krw=5_000_000.0,
+                stock_rows=[_make_snap_acc([gain, loss])],
+            )
+
+        rows_mock.assert_not_awaited()
+        assert result["overseas_unrealized_gain_krw"] == 0
+        assert result["harvesting_recommendations"] == []
+        assert result["overseas_tax_estimated_krw"] == round((5_000_000 - 2_500_000) * 0.22)
+
+    @pytest.mark.asyncio
+    async def test_harvest_gate_ignores_unrealized_losses(self, mock_db, override_settings):
+        """실현 이익 1,000만·미실현 손실 −800만 — 손실을 실현하면 세금이 줄므로 추천이 나와야 한다(plans/184 A3)."""
+        from app.services.tax.tax_service import get_tax_summary
+
+        loss = _make_position(market="NASDAQ", avg_price=100_000.0, current_price=20_000.0, qty=100)
+        p1, p2, p3 = self._patches(AsyncMock(return_value=[]))
+        with p1, p2, p3:
+            result = await get_tax_summary(
+                uuid.uuid4(),
+                today_kst().year,
+                mock_db,
+                overseas_realized_krw=10_000_000.0,
+                stock_rows=[_make_snap_acc([loss])],
+            )
+
+        assert result["overseas_tax_estimated_krw"] == 0  # 전부 실현 가정 추정은 그대로
+        assert len(result["harvesting_recommendations"]) == 1

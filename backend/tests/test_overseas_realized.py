@@ -137,6 +137,27 @@ class TestGetOverseasRealizedSummary:
         mock_cache.setex.assert_awaited()
 
     @pytest.mark.asyncio
+    async def test_past_year_ignores_current_holdings(self, make_account, mock_cache):
+        """지난 연도는 지금 보유로 "미지원"을 판정하지 않는다 — 그해 해외 이력이 없던 계좌는 빠진다(plans/184 B7)."""
+        kiwoom = _acc(make_account, "키움", asset_type="STOCK_KIWOOM")
+        db = _db_with_accounts([kiwoom])
+        positions = [{"account_id": str(kiwoom.id)}]
+        with (
+            patch(
+                "app.services.tax.overseas_realized_service.get_overseas_positions_detail",
+                new=AsyncMock(return_value=positions),
+            ),
+            patch(
+                "app.services.tax.overseas_realized_service._accounts_with_overseas_history",
+                new=AsyncMock(return_value=set()),
+            ),
+        ):
+            summary = await get_overseas_realized_summary(uuid.uuid4(), TODAY.year - 1, db, cache=mock_cache)
+
+        assert summary["uncovered_accounts"] == []
+        assert summary["source"] == "NONE"
+
+    @pytest.mark.asyncio
     async def test_fetch_failure_is_isolated_and_not_cached(self, make_account, mock_cache):
         ok = _acc(make_account, "A 계좌")
         broken = _acc(make_account, "B 계좌")

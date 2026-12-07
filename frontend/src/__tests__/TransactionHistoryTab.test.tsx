@@ -118,7 +118,7 @@ describe("TransactionHistoryTab", () => {
       virtualCount = 1;
       renderWithProviders(<TransactionHistoryTab accounts={mockAccounts} />);
 
-      const [trash] = await screen.findAllByRole("button", { name: "삭제" });
+      const [trash] = await screen.findAllByRole("button", { name: / 삭제$/ });
       fireEvent.click(trash!);
       const dialog = screen.getByRole("dialog");
       expect(
@@ -137,7 +137,7 @@ describe("TransactionHistoryTab", () => {
       virtualCount = 1;
       renderWithProviders(<TransactionHistoryTab accounts={mockAccounts} />);
 
-      const [trash] = await screen.findAllByRole("button", { name: "삭제" });
+      const [trash] = await screen.findAllByRole("button", { name: / 삭제$/ });
       fireEvent.click(trash!);
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "취소" }));
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
