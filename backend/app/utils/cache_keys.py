@@ -149,6 +149,11 @@ def current_price_key(ticker: str, market: str) -> str:
     return f"{_env_prefix()}price:current:{ticker}:{market}"
 
 
+def daily_change_key(ticker: str, market: str) -> str:
+    """종목 전일 대비 등락률(%) plain float 문자열 캐시(`market_data/daily_change`). 시장은 대문자."""
+    return f"{_env_prefix()}price:daychg:{ticker}:{market}"
+
+
 def price_miss_key(ticker: str, market: str) -> str:
     """Naver·pykrx·Yahoo가 모두 실패한 현재가 표식(값 무관).
 

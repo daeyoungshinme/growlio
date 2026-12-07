@@ -12,6 +12,7 @@ import {
   type AggSortKey,
   type SortState,
 } from "./holdings";
+import DayChange from "./DayChange";
 
 function SortTh({
   k,
@@ -57,6 +58,8 @@ interface Props {
   expanded: Set<string>;
   onToggle: (key: string) => void;
   dividendMap: Record<string, DividendYield>;
+  /** 종목 키 → 전일 대비 등락률(%) */
+  dayChangeMap?: Record<string, number>;
   divLoading: boolean;
   divError: boolean;
 }
@@ -126,6 +129,7 @@ export default function StockHoldingsDesktopTable({
   expanded,
   onToggle,
   dividendMap,
+  dayChangeMap,
   divLoading,
   divError,
 }: Props) {
@@ -223,6 +227,7 @@ export default function StockHoldingsDesktopTable({
                   </td>
                   <td className="py-3 px-4 text-right text-xs font-medium">
                     {fmtKrwPrice(agg.current_price)}
+                    <DayChange pct={dayChangeMap?.[key]} className="block text-[11px]" />
                   </td>
                   <td className="py-3 px-4 text-right text-xs font-semibold">
                     {fmtKrwShort(agg.total_value_krw)}원

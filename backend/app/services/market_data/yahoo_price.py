@@ -146,6 +146,36 @@ def _sync_yahoo_batch(items: list[tuple[str, str]]) -> dict[str, float]:
     return {}
 
 
+def _sync_yahoo_daily_changes(items: list[tuple[str, str]]) -> dict[str, float]:
+    """여러 종목의 전일 대비 등락률(%) {ticker: pct} — 5일 일봉의 마지막 두 종가(장중엔 오늘 봉이 마지막).
+
+    현지 통화 기준이라 해외 종목은 환율 변동을 섞지 않는다. 한 번의 download로 묶는다(`_sync_yahoo_batch`와 같은 패턴).
+    """
+    if not items:
+        return {}
+    sym_map = {to_yf_symbol(t, m): t for t, m in items}
+    try:
+        data = yf_download(list(sym_map), period="5d", auto_adjust=True, progress=False, threads=False)
+    except Exception as e:
+        logger.warning("yahoo_daily_change_failed", error=str(e))
+        return {}
+    close = data.get("Close")
+    if close is None or (hasattr(close, "empty") and close.empty):
+        return {}
+    result: dict[str, float] = {}
+    for sym, orig in sym_map.items():
+        try:
+            col = close[sym].dropna()
+            if len(col) < 2:
+                continue
+            prev, last = float(col.iloc[-2]), float(col.iloc[-1])
+            if prev > 0 and last > 0:
+                result[orig] = round((last / prev - 1) * 100, 2)
+        except (KeyError, IndexError, ValueError) as e:
+            logger.debug("yahoo_daily_change_parse_skip", sym=sym, error=str(e))
+    return result
+
+
 # ── 비동기 진입점 — 모듈 밖에서는 `_sync_*`를 직접 부르지 말고 이것을 쓴다 ──────────────
 # 서킷 브레이커(yahoo_circuit)·동시성 세마포어(_yfinance_sem)를 거쳐 Yahoo 장애 시 요청이 쌓이지 않게 한다.
 # 서킷이 열려 있으면 조회 없이 실패값(0.0 / None / {})을 돌려주므로 호출부 폴백 경로를 그대로 탄다.
@@ -184,6 +214,14 @@ async def fetch_yahoo_batch(items: list[tuple[str, str]]) -> dict[str, float]:
         return {}
     prices: dict[str, float] = await _run_guarded(_sync_yahoo_batch, items, fallback={})
     return prices
+
+
+async def fetch_yahoo_daily_changes(items: list[tuple[str, str]]) -> dict[str, float]:
+    """여러 종목 전일 대비 등락률(%) {ticker: pct}. 실패·서킷 열림이면 빈 dict."""
+    if not items:
+        return {}
+    changes: dict[str, float] = await _run_guarded(_sync_yahoo_daily_changes, items, fallback={})
+    return changes
 
 
 async def fetch_yahoo_returns_batch(items: list[tuple[str, str]], years: int) -> dict[tuple[str, str], dict]:

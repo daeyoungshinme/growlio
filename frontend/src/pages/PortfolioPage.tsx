@@ -41,7 +41,7 @@ import {
   SYNC_PAUSED_MESSAGE,
 } from "@/utils/accounts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { accountsQuery, portfolioOverviewQuery } from "@/api/queryOptions";
+import { accountsQuery, dailyChangesQuery, portfolioOverviewQuery } from "@/api/queryOptions";
 import PageLoadError from "@/components/common/PageLoadError";
 
 const AllocationCard = lazy(() => import("../components/portfolio/AllocationCard"));
@@ -133,6 +133,9 @@ export default function PortfolioPage() {
     placeholderData: keepPreviousData,
     refetchInterval: isNativePlatform() ? false : REFETCH_INTERVAL.PORTFOLIO,
   });
+
+  // 등락률은 외부 시세라 overview와 따로 늦게 — 종목 현황 탭에서만
+  const { data: dayChangeMap } = useQuery({ ...dailyChangesQuery, enabled: tab === "종목 현황" });
 
   const {
     dividendPositions: dividendData,
@@ -397,6 +400,7 @@ export default function PortfolioPage() {
               <StockHoldingsTable
                 positions={data.all_positions}
                 dividendMap={dividendMap}
+                dayChangeMap={dayChangeMap}
                 divLoading={divLoading}
                 divError={divError}
               />

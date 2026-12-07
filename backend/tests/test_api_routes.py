@@ -301,6 +301,28 @@ class TestPortfolioIndexExposureRoutes:
             app.dependency_overrides.pop(get_current_user, None)
 
 
+class TestPortfolioDailyChangesRoute:
+    """GET /api/v1/portfolio/daily-changes — 보유 종목 전일 대비 등락률(plans/200)."""
+
+    def test_returns_items_for_current_user(self, override_settings):
+        from app.api.deps import get_current_user
+
+        app, user, _db = _get_app_with_auth()
+        mock_service = AsyncMock(return_value=[{"ticker": "SPY", "market": "AMEX", "change_pct": -0.64}])
+        try:
+            with (
+                patch("app.api.v1.portfolio_analysis.get_cache_store", new_callable=AsyncMock),
+                patch("app.api.v1.portfolio_analysis.get_holdings_daily_changes", mock_service),
+                TestClient(app, raise_server_exceptions=False) as client,
+            ):
+                resp = client.get("/api/v1/portfolio/daily-changes", headers={"Authorization": "Bearer fake"})
+            assert resp.status_code == 200
+            assert resp.json() == {"items": [{"ticker": "SPY", "market": "AMEX", "change_pct": -0.64}]}
+            assert mock_service.await_args.args[0] == user.id
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+
+
 # ── /api/v1/dividends/summary ─────────────────────────────────
 
 

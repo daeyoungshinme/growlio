@@ -209,3 +209,15 @@ class PortfolioRiskMetrics(BaseModel):
     top_index_exposures: list[RiskIndexExposure] = []
     position_count: int = 0
     note: str | None = None
+
+
+class DailyChangeItem(BaseModel):
+    ticker: str
+    market: str
+    change_pct: float  # 전일 대비 등락률(%) — 해외는 현지 통화 기준
+
+
+class DailyChangesResponse(BaseModel):
+    """종목 현황의 보유 종목 등락률(plans/200). 못 받은 종목은 목록에서 빠진다."""
+
+    items: list[DailyChangeItem]
