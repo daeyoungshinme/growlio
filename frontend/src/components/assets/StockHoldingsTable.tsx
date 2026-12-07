@@ -17,6 +17,8 @@ const MOBILE_CARD_HEIGHT = 64; // 접힌 카드(2줄) 추정 높이 (px) — 실
 interface Props {
   positions: PortfolioPosition[];
   dividendMap: Record<string, DividendYield>;
+  /** 종목 키(`ticker-market`) → 전일 대비 등락률(%). 늦게 오거나 실패하면 비어 있다 */
+  dayChangeMap?: Record<string, number>;
   divLoading: boolean;
   divError: boolean;
 }
@@ -29,7 +31,7 @@ const MOBILE_SORT_OPTIONS: { key: AggSortKey; label: string }[] = [
   { key: "weight_in_stock", label: "비중순" },
 ];
 
-function StockHoldingsTable({ positions, dividendMap, divLoading, divError }: Props) {
+function StockHoldingsTable({ positions, dividendMap, dayChangeMap, divLoading, divError }: Props) {
   const [sort, setSort] = useState<SortState>({ key: "total_value_krw", dir: "desc" });
   // 데스크톱 표는 여러 행을 펼치고, 모바일 카드는 한 장만 펼친다 — 상태를 나눠 뷰포트 전환 시 규칙이 섞이지 않게 한다
   const [expandedSet, setExpandedSet] = useState<Set<string>>(new Set());
@@ -200,6 +202,7 @@ function StockHoldingsTable({ positions, dividendMap, divLoading, divError }: Pr
                             <StockHoldingMobileCard
                               agg={agg}
                               divData={dividendMap[key]}
+                              dayChangePct={dayChangeMap?.[key]}
                               divLoading={divLoading}
                               divError={divError}
                               expanded={expandedCard === key}
@@ -217,6 +220,7 @@ function StockHoldingsTable({ positions, dividendMap, divLoading, divError }: Pr
                           <StockHoldingMobileCard
                             agg={agg}
                             divData={dividendMap[key]}
+                            dayChangePct={dayChangeMap?.[key]}
                             divLoading={divLoading}
                             divError={divError}
                             expanded={expandedCard === key}
@@ -238,6 +242,7 @@ function StockHoldingsTable({ positions, dividendMap, divLoading, divError }: Pr
                   expanded={expandedSet}
                   onToggle={toggle}
                   dividendMap={dividendMap}
+                  dayChangeMap={dayChangeMap}
                   divLoading={divLoading}
                   divError={divError}
                 />

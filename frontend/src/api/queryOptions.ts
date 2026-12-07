@@ -5,10 +5,12 @@ import { fetchAccounts, fetchExchangeRate } from "@/api/assets";
 import { fetchDipBuyStatus } from "@/api/dipBuy";
 import { fetchExchangeRateAlerts, fetchRebalancingAlerts } from "@/api/alerts";
 import {
+  fetchDailyChanges,
   fetchPortfolioOverview,
   fetchPortfolioOverviewForAccounts,
   fetchPortfolioOverviewLite,
   fetchPortfolios,
+  type DailyChange,
 } from "@/api/portfolios";
 import { fetchSettings } from "@/api/settings";
 import { fetchMarketOutlook, fetchMarketSignal } from "@/api/marketSignals";
@@ -133,6 +135,15 @@ export const portfolioOverviewQuery = (accountId: string | null = null) =>
     queryFn: () => fetchPortfolioOverview(accountId),
     staleTime: STALE_TIME.EXCHANGE_RATE,
   });
+
+// 종목 현황 전일 대비 등락률 — 서버 캐시 15분, 화면은 5분마다 다시 받는다
+export const dailyChangesQuery = queryOptions({
+  queryKey: QUERY_KEYS.dailyChanges,
+  queryFn: () => fetchDailyChanges(),
+  staleTime: STALE_TIME.EXCHANGE_RATE,
+  select: (d: { items: DailyChange[] }) =>
+    Object.fromEntries(d.items.map((c) => [`${c.ticker}-${c.market}`, c.change_pct])),
+});
 
 // 편집기 "현재 보유 종목으로 채우기" — 고른 계좌를 한 요청으로(계좌마다 부르면 라우트 한도 10/분에 걸린다,
 // plans/161 A). 지정 조회라 합산 제외 계좌도 포함해 분석 대상과 같다

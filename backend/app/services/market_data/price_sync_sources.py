@@ -66,6 +66,18 @@ def sync_naver_price(ticker: str) -> float | None:
         return None
 
 
+def sync_naver_daily_change(ticker: str) -> float | None:
+    """Naver Finance 모바일 API(basic)의 전일 대비 등락률(%) — 장중엔 오늘, 장 마감·휴장 뒤엔 직전 거래일 기준."""
+    try:
+        raw = naver_get_json(ticker, "basic").get("fluctuationsRatio")
+        if raw is None or raw == "":
+            return None
+        return float(str(raw).replace(",", ""))
+    except NAVER_FAILURES as exc:
+        log_naver_failure("naver_daily_change", ticker, exc)
+        return None
+
+
 def sync_pykrx_price(ticker: str) -> float | None:
     """pykrx로 국내 종목 최근 종가 조회. KRX 로그인 불필요."""
     from datetime import timedelta

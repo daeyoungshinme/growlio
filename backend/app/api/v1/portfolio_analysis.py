@@ -12,8 +12,9 @@ from app.api.v1._account_deps import get_owned_account
 from app.core.cache_store import get_cache_store
 from app.limiter import limiter
 from app.models.user import User
-from app.schemas.portfolio import IndexExposureResponse, PortfolioRiskMetrics
+from app.schemas.portfolio import DailyChangesResponse, IndexExposureResponse, PortfolioRiskMetrics
 from app.services.etf.index_exposure_service import get_index_exposure
+from app.services.market_data.daily_change import get_holdings_daily_changes
 from app.services.portfolio.portfolio_history_service import get_allocation_history
 from app.services.portfolio.portfolio_service import build_portfolio_overview
 from app.services.rebalancing.strategy_service import get_rebalancing_strategy
@@ -70,6 +71,18 @@ async def portfolio_overview(
     return await build_portfolio_overview(
         current_user.id, db, account_ids=account_ids, cache=cache, lite=lite, exclude_out_of_total=True
     )
+
+
+@router.get("/daily-changes", response_model=DailyChangesResponse)
+@limiter.limit("20/minute")
+async def portfolio_daily_changes(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """보유 종목의 전일 대비 등락률 — 종목 현황 화면이 overview와 따로(늦게) 받는다. 대상은 서버가 보유에서 고른다."""
+    cache = await get_cache_store()
+    return {"items": await get_holdings_daily_changes(current_user.id, db, cache)}
 
 
 @router.get("/index-exposure", response_model=IndexExposureResponse)

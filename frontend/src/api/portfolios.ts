@@ -23,6 +23,15 @@ export const fetchIndexExposure = (accountId?: string | null) =>
     accountId ? { params: { account_id: accountId } } : undefined,
   );
 
+/** 보유 종목 전일 대비 등락률(plans/200) — 못 받은 종목은 빠진다 */
+export interface DailyChange {
+  ticker: string;
+  market: string;
+  change_pct: number;
+}
+
+export const fetchDailyChanges = () => apiGet<{ items: DailyChange[] }>("/portfolio/daily-changes");
+
 export interface AllocationTypeItem {
   asset_type: string;
   label: string;

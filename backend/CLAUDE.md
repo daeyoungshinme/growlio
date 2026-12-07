@@ -139,7 +139,7 @@ scheduler.py    init_scheduler()의 jobs 스펙 리스트
 
 ### 횡단 관심사
 
-- **현재가**: `market_data/price_service.fetch_prices_batch` 한 경로만(캐시 15분 → 국내 Naver→pykrx → Yahoo → KIS). 새 시세 조회를 따로 만들지 말 것.
+- **현재가**: `market_data/price_service.fetch_prices_batch` 한 경로만(캐시 15분 → 국내 Naver→pykrx → Yahoo → KIS). 새 시세 조회를 따로 만들지 말 것. 전일 대비 등락률은 `market_data/daily_change.fetch_daily_changes` 한 경로(현재가 캐시는 가격만 담는다).
 - **USD/KRW**: `utils/currency.get_usd_krw_rate(cache)` → 캐시 없으면 `settings.usd_krw_fallback_rate`. KIS 성공 시 `cache_usd_krw_rate()`. 테스트 patch 경로 `app.utils.currency.cache_usd_krw_rate`.
   - **함정**: 새로 조회한 값만 캐시한다(`refresh_usd_krw`) — fallback을 `cache_usd_krw_rate`에 넣으면 모든 경로가 실환율로 믿는다. 스냅샷·거래 행 같은 영구 기록은 `require_live_usd_krw`(없으면 503), 브로커 동기화는 `sync_usd_krw_rate`(달러 자산이 있으면 실패 처리).
   - **함정**: fallback(1300)은 평가액 환산용. 환율로 알림 발동·위치 판정을 하면 `fetch_usd_krw(..., allow_fallback=False)`(없으면 0.0) 또는 `get_live_or_cached_usd_krw`의 실값 여부로 거를 것 — 고정값이 실환율로 쓰이면 BELOW 알림 거짓 발동.

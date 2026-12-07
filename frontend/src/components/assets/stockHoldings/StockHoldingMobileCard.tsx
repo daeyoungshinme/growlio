@@ -7,6 +7,7 @@ import type { DividendYield } from "@/types";
 import { marketLabel } from "@/constants/markets";
 import DividendMonthsChips from "./DividendMonthsChips";
 import { annualDividendLabel, type Agg } from "./holdings";
+import DayChange from "./DayChange";
 
 function DetailItem({
   label,
@@ -31,6 +32,8 @@ function DetailItem({
 interface Props {
   agg: Agg;
   divData: DividendYield | undefined;
+  /** 전일 대비 등락률 — 못 받았으면 undefined */
+  dayChangePct?: number;
   divLoading: boolean;
   divError: boolean;
   expanded: boolean;
@@ -40,6 +43,7 @@ interface Props {
 export default function StockHoldingMobileCard({
   agg,
   divData,
+  dayChangePct,
   divLoading,
   divError,
   expanded,
@@ -60,8 +64,11 @@ export default function StockHoldingMobileCard({
           <p className="min-w-0 font-semibold text-sm text-gray-900 dark:text-gray-50 truncate">
             {agg.name}
           </p>
-          <p className="shrink-0 font-semibold text-base text-gray-900 dark:text-gray-50 tabular-nums leading-tight">
-            {fmtKrwShort(agg.total_value_krw)}원
+          <p className="shrink-0 flex items-baseline gap-1.5 leading-tight">
+            <DayChange pct={dayChangePct} className="text-xs font-medium" />
+            <span className="font-semibold text-base text-gray-900 dark:text-gray-50 tabular-nums">
+              {fmtKrwShort(agg.total_value_krw)}원
+            </span>
           </p>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-3 text-xs">
