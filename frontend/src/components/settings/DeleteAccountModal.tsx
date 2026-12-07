@@ -44,7 +44,8 @@ export default function DeleteAccountModal({ onClose }: Props) {
           <TriangleAlert size={18} className="text-red-500 mt-0.5 shrink-0" aria-hidden="true" />
           <p>
             탈퇴 시 계좌·거래내역·포트폴리오·리밸런싱 이력 등 저장된 모든 데이터가 영구적으로
-            삭제되며 되돌릴 수 없습니다.
+            삭제되며 되돌릴 수 없습니다. 로그인 계정은 nestlio와 함께 쓰므로 유지되고, 다시
+            로그인하면 빈 상태로 새로 시작합니다.
           </p>
         </div>
 

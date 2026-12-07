@@ -113,6 +113,30 @@ class TestDepositReminderJob:
         assert dispatch.call_args.kwargs["alert_type"] == "CHALLENGE_REMINDER"
 
     @pytest.mark.asyncio
+    async def test_does_not_send_before_start_month(self):
+        """다음 달부터 시작하는 챌린지에는 이번 달 독려를 보내지 않는다(plans/184 B5)."""
+        user, settings = _user(), _settings(fcm_token="tok")
+        ch = _challenge(user_id=user.id, start_month="2999-01")
+        session = _session([(user, settings)], [ch])
+        with (
+            patch("app.jobs.challenge_deposit_reminder.AsyncSessionLocal", return_value=session),
+            patch("app.jobs._job_helpers.AsyncSessionLocal", return_value=session),
+            patch("app.jobs._job_helpers.get_cache_store", new_callable=AsyncMock, return_value=AsyncMock()),
+            patch(
+                "app.services.challenge_service.compute_progress",
+                new_callable=AsyncMock,
+                return_value=_progress(this_month_satisfied=False),
+            ),
+            patch(
+                "app.jobs.challenge_deposit_reminder.dispatch_dual_channel_alert", new_callable=AsyncMock
+            ) as dispatch,
+        ):
+            from app.jobs.challenge_deposit_reminder import run_challenge_deposit_reminder
+
+            await run_challenge_deposit_reminder()
+        dispatch.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_does_not_send_when_month_satisfied(self):
         user, settings = _user(), _settings()
         ch = _challenge(user_id=user.id)

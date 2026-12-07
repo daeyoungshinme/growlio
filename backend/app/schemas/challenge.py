@@ -108,6 +108,8 @@ class ChallengeBase(BaseModel):
             target_months=self.target_months,
             account_id=self.account_id,
         )
+        if self.deadline_month is not None and self.deadline_month < self.start_month:
+            raise ValueError("마감 월은 시작 월보다 빠를 수 없습니다")
         return self
 
 

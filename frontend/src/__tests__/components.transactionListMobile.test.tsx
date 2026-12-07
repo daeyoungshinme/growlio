@@ -40,10 +40,10 @@ describe("TransactionList 모바일", () => {
       />,
     );
     expect(container.querySelector("table")).toBeNull();
-    expect(screen.getAllByLabelText("수정")).toHaveLength(50);
+    expect(screen.getAllByLabelText(/ 수정$/)).toHaveLength(50);
 
     fireEvent.click(screen.getByText("더 보기 (70건 남음)"));
-    expect(screen.getAllByLabelText("수정")).toHaveLength(100);
+    expect(screen.getAllByLabelText(/ 수정$/)).toHaveLength(100);
   });
 
   it("데스크톱에선 모바일 카드를 그리지 않는다", () => {

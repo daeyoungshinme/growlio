@@ -23,13 +23,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import is_non_tradable
 from app.core.database import release_read_connection
+from app.core.job_runner import report_handled_failure
 from app.services.accounts._snapshot_queries import latest_snapshot_rows
 from app.services.etf.index_exposure_service import get_index_exposure
 from app.services.market_data.market_data_fetcher import fetch_yf_close_series
 from app.services.market_data.yahoo_price import run_yf_bounded
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yf_symbol
 from app.services.portfolio.portfolio_service import STOCK_TYPES
-from app.utils.cache_keys import TTL_RISK_ANALYSIS, CacheStoreType, get_cached_json, risk_key, set_cached_json
+from app.utils.cache_keys import (
+    TTL_RISK_ANALYSIS,
+    TTL_RISK_ANALYSIS_DEGRADED,
+    CacheStoreType,
+    get_cached_json,
+    risk_key,
+    set_cached_json,
+)
 from app.utils.inproc_lock import single_flight_fetch
 from app.utils.kst import today_kst
 
@@ -257,11 +265,17 @@ def _concentration(pos_map: dict[str, dict], exposure: Any) -> dict[str, Any]:
 
 
 async def _load_positions_and_cash(user_id: uuid.UUID, db: AsyncSession) -> tuple[dict[str, dict], float]:
-    """최신 스냅샷의 종목별 평가액과 증권 계좌 예수금(평가액 − 종목 합)."""
+    """최신 스냅샷의 종목별 평가액과 증권 계좌 예수금(평가액 − 종목 합).
+
+    합산 제외 계좌(배우자 계좌 등)는 뺀다 — 같은 카드의 지수 집중도(`get_index_exposure`)와 자산탭이 빼는 계좌라
+    섞으면 VaR·총액이 부풀고 집중도와 기준이 어긋난다.
+    """
     rows = await latest_snapshot_rows(db, user_id, with_positions=True)
     pos_map: dict[str, dict] = {}
     cash = 0.0
     for snap, acc in rows:
+        if not acc.include_in_total:
+            continue
         positions_value = 0.0
         for pos in snap.position_items or []:
             value = float(pos.value_krw or 0)
@@ -307,7 +321,7 @@ async def get_portfolio_risk_metrics(
             # 지수 분류는 대시보드 overview(DB)를 읽은 뒤 커넥션을 반납한다
             exposure = await get_index_exposure(cache, db, user_id)
         except Exception as e:
-            logger.warning("risk_index_exposure_failed", error=str(e))
+            report_handled_failure("risk_index_exposure_failed", e, user_id=str(user_id))
             exposure = None
         # 1년 일봉 다운로드 동안 커넥션을 쥐지 않게(plans/125 A4)
         await release_read_connection(db)
@@ -326,7 +340,9 @@ async def get_portfolio_risk_metrics(
         result.update(_concentration(pos_map, exposure))
         result["position_count"] = len(pos_map)
 
-        await set_cached_json(cache, cache_key, result, TTL_RISK_ANALYSIS)
+        # 시세 부족·지수 분류 실패는 일시 장애일 수 있다 — 1시간 굳히지 않는다
+        degraded = not result.get("data_available") or exposure is None
+        await set_cached_json(cache, cache_key, result, TTL_RISK_ANALYSIS_DEGRADED if degraded else TTL_RISK_ANALYSIS)
         return result
 
     if cache is None:

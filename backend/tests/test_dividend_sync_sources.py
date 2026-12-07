@@ -218,6 +218,8 @@ class TestSyncFdrEtfDividendInfo:
 
         assert result["dps"] == 0.0
         assert result["dividend_yield"] == 0.0
+        # 조회 실패 — "배당 없음"으로 오래 캐시되지 않게 실패 표식(plans/184 A4)
+        assert result["fetch_failed"] is True
 
     def test_empty_listing_returns_zeros(self, override_settings):
         """ETF 목록에 없는 티커 → 0 반환."""

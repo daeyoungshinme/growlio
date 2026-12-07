@@ -5,6 +5,7 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.api_helpers import make_user, setup_app
@@ -423,3 +424,22 @@ class TestDeleteTransaction:
             assert resp.status_code in (204, 200)
         finally:
             _cleanup_app()
+
+
+@pytest.mark.asyncio
+async def test_tx_change_invalidates_insights():
+    """plans/184 C1 — 입출금 변경은 인사이트(입금으로 계산한 XIRR)도 지운다."""
+    import uuid as _uuid
+
+    from app.api.v1 import transactions as tx_api
+    from app.utils.cache_keys import insights_key
+
+    user_id = _uuid.uuid4()
+    with (
+        patch.object(tx_api, "get_cache_store", AsyncMock(return_value=object())),
+        patch.object(tx_api, "invalidate_user_caches", AsyncMock()) as inv,
+        patch.object(tx_api, "invalidate_dividend_caches", AsyncMock()),
+        patch.object(tx_api, "invalidate_tax_action_items_cache", AsyncMock()),
+    ):
+        await tx_api._invalidate_tx_caches(user_id, None)
+    assert insights_key(user_id) in inv.call_args.args

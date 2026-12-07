@@ -29,7 +29,11 @@ export default function GoalTimelineCard({ timeline }: Props) {
   // 전체 추천은 무거운 계산이고 기본 접힌 "더 빨리 달성하려면?" 안에서만 쓰인다 — 펼칠 때만 조회한다
   // (이미 캐시돼 있으면 접혀 있어도 그 값을 쓴다). 예전엔 적립 계획 탭을 열 때마다 불렀다.
   // 단축 시나리오가 없으면 섹션 노출 여부 자체가 추천 결과에 달려 있어 그때는 바로 조회한다.
-  const { data: recommendation } = useQuery({
+  const {
+    data: recommendation,
+    isLoading: recommendationLoading,
+    isError: recommendationError,
+  } = useQuery({
     ...goalRecommendationOverallQuery,
     enabled: fasterOpen || acceleration_scenarios.length === 0,
   });
@@ -142,6 +146,17 @@ export default function GoalTimelineCard({ timeline }: Props) {
             buttonClassName={`w-full flex items-center justify-between ${TOUCH_HEIGHT_MIN} text-sm font-semibold text-gray-900 dark:text-gray-50`}
           >
             {/* 추천 탭 수치를 칸으로 반복하지 않고 한 줄 비교 — 배당 계획의 같은 블록과 같은 모양(plans/150 B6) */}
+            {/* 추천은 콜드 계산이 수십 초 — 그동안 시나리오의 달성 가능 판정이 비어 보이므로 상태를 알린다 */}
+            {recommendationLoading && (
+              <p role="status" className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+                추천 비중의 기대수익률을 계산하고 있어요(처음엔 수십 초 걸릴 수 있어요)…
+              </p>
+            )}
+            {recommendationError && !recommendation && (
+              <p className="text-xs text-amber-600 dark:text-amber-400 mb-3">
+                추천 기대수익률을 불러오지 못해 달성 가능 여부는 표시하지 않았어요.
+              </p>
+            )}
             {recommendation?.is_configured && (
               <p className="text-xs text-gray-600 dark:text-gray-300 mb-3">
                 추천 비중의 기대수익률{" "}

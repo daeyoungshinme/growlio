@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { renderWithProviders } from "@/test/renderWithProviders";
@@ -114,6 +114,14 @@ const renderCard = () =>
   );
 
 describe("DipBuyCard", () => {
+  // 설정·규칙 모달은 lazy — 첫 로드가 느린 환경(커버리지)에서도 열자마자 찾도록 미리 받아 둔다
+  beforeAll(async () => {
+    await Promise.all([
+      import("@/components/invest/DipBuySettingsModal"),
+      import("@/components/invest/DipBuyRuleModal"),
+    ]);
+  });
+
   beforeEach(() => vi.clearAllMocks());
 
   it("여윳돈·알림 방식과 규칙별 구간·추매 금액·ETF 대안을 보여준다", async () => {
@@ -273,7 +281,7 @@ describe("DipBuyCard", () => {
     );
     renderCard();
     fireEvent.click(await screen.findByRole("button", { name: "여윳돈 정하기" }));
-    fireEvent.change(screen.getByLabelText("추매용 여윳돈 (원)"), {
+    fireEvent.change(await screen.findByLabelText("추매용 여윳돈 (원)"), {
       target: { value: "10000000" },
     });
     fireEvent.click(screen.getByRole("button", { name: "매달 정한 날" }));
@@ -302,8 +310,8 @@ describe("DipBuyCard", () => {
     vi.mocked(fetchDipBuyStatus).mockResolvedValue(status());
     renderCard();
     fireEvent.click(await screen.findByRole("button", { name: "S&P500 (SPY) 규칙 추가" }));
-    expect(screen.getByText("-8.4%")).toBeInTheDocument();
-    expect(screen.getByLabelText("여윳돈 배분 (%)")).toHaveValue("40");
+    expect(await screen.findByText("-8.4%")).toBeInTheDocument();
+    expect(await screen.findByLabelText("여윳돈 배분 (%)")).toHaveValue("40");
     expect(screen.queryByText(/다른 규칙 배분이 줄어요/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() =>
@@ -326,7 +334,7 @@ describe("DipBuyCard", () => {
     renderCard();
     expect(await screen.findByText("나스닥100 (QQQ)")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "나스닥100 (QQQ) 규칙 추가" }));
-    expect(screen.getByLabelText("여윳돈 배분 (%)")).toHaveValue("50");
+    expect(await screen.findByLabelText("여윳돈 배분 (%)")).toHaveValue("50");
     expect(
       screen.getByText("다른 규칙 배분이 줄어요: S&P500 (SPY) 100% → 50%"),
     ).toBeInTheDocument();
@@ -350,7 +358,7 @@ describe("DipBuyCard", () => {
     );
     renderCard();
     fireEvent.click(await screen.findByRole("button", { name: "나스닥100 (QQQ) 규칙 추가" }));
-    fireEvent.change(screen.getByLabelText("여윳돈 배분 (%)"), { target: { value: "100" } });
+    fireEvent.change(await screen.findByLabelText("여윳돈 배분 (%)"), { target: { value: "100" } });
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("1% 이상 남겨야 해요");
     fireEvent.change(screen.getByLabelText("여윳돈 배분 (%)"), { target: { value: "50" } });

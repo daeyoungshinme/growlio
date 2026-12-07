@@ -237,9 +237,11 @@ class TestConcentration:
 # ── get_portfolio_risk_metrics (DB mock) ──────────────────────
 
 
-def _snapshot_rows(positions: list[SimpleNamespace], amount_krw: float, asset_type: str = "STOCK_KIS"):
+def _snapshot_rows(
+    positions: list[SimpleNamespace], amount_krw: float, asset_type: str = "STOCK_KIS", include_in_total: bool = True
+):
     snap = SimpleNamespace(id=uuid.uuid4(), position_items=positions, amount_krw=amount_krw)
-    acc = SimpleNamespace(id=uuid.uuid4(), is_active=True, asset_type=asset_type)
+    acc = SimpleNamespace(id=uuid.uuid4(), is_active=True, asset_type=asset_type, include_in_total=include_in_total)
     return [(snap, acc)]
 
 
@@ -305,3 +307,35 @@ class TestGetPortfolioRiskMetrics:
             pos_map, cash = await _load_positions_and_cash(uuid.uuid4(), MagicMock())
         assert pos_map == {}
         assert cash == 0.0
+
+    @pytest.mark.asyncio
+    async def test_excludes_out_of_total_accounts(self, mock_db, override_settings):
+        """합산 제외 계좌는 위험 계산에서 뺀다 — 지수 집중도·자산탭과 같은 기준(plans/184 B2)."""
+        from app.services.risk_service import _load_positions_and_cash
+
+        positions = [SimpleNamespace(ticker="AAPL", market="NASDAQ", name="Apple", value_krw=1_000_000)]
+        rows = _snapshot_rows(positions, amount_krw=1_500_000, include_in_total=False)
+        with patch("app.services.risk_service.latest_snapshot_rows", new=AsyncMock(return_value=rows)):
+            pos_map, cash = await _load_positions_and_cash(uuid.uuid4(), MagicMock())
+        assert pos_map == {}
+        assert cash == 0.0
+
+    @pytest.mark.asyncio
+    async def test_exposure_failure_caches_briefly(self, mock_db, override_settings):
+        """지수 분류 실패 결과는 짧은 TTL로만 캐시한다(plans/184 B2)."""
+        from app.services.risk_service import get_portfolio_risk_metrics
+        from app.utils.cache_keys import TTL_RISK_ANALYSIS_DEGRADED
+
+        positions = [SimpleNamespace(ticker="AAPL", market="NASDAQ", name="Apple", value_krw=1_000_000)]
+        rows = _snapshot_rows(positions, amount_krw=1_000_000)
+        set_cached = AsyncMock()
+        with (
+            patch("app.services.risk_service.latest_snapshot_rows", new=AsyncMock(return_value=rows)),
+            patch("app.services.risk_service.get_index_exposure", new=AsyncMock(side_effect=RuntimeError("x"))),
+            patch("app.services.risk_service.run_yf_bounded", new=AsyncMock(return_value={})),
+            patch("app.services.risk_service.set_cached_json", new=set_cached),
+            patch("app.services.risk_service.report_handled_failure") as report,
+        ):
+            await get_portfolio_risk_metrics(uuid.uuid4(), mock_db)
+        assert set_cached.call_args.args[3] == TTL_RISK_ANALYSIS_DEGRADED
+        assert report.call_args.args[0] == "risk_index_exposure_failed"

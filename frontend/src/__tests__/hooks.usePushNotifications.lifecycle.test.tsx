@@ -63,6 +63,26 @@ describe("usePushNotifications lifecycle", () => {
     expect(pushMock.addListener).toHaveBeenCalledTimes(4);
   });
 
+  it("앱을 켠 채 받은 푸시는 오류가 아닌 안내 토스트로 띄운다(plans/184 C1)", async () => {
+    const events: { message: string; type: string }[] = [];
+    const onToast = (e: Event) =>
+      events.push((e as CustomEvent<{ message: string; type: string }>).detail);
+    window.addEventListener("growlio:toast", onToast);
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Harness />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(pushMock.addListener).toHaveBeenCalledTimes(4));
+    const received = pushMock.addListener.mock.calls.find(
+      (c) => (c as unknown[])[0] === "pushNotificationReceived",
+    ) as unknown[] | undefined;
+    const handler = received?.[1] as ((n: { body?: string; title?: string }) => void) | undefined;
+    act(() => handler?.({ body: "적립일이에요" }));
+    window.removeEventListener("growlio:toast", onToast);
+    expect(events).toEqual([expect.objectContaining({ message: "적립일이에요", type: "info" })]);
+  });
+
   it("권한 요청이 throw하면 requesting에 멈추지 않고 error로 바꾼다(plans/115 B4)", async () => {
     pushMock.requestPermissions.mockRejectedValueOnce(new Error("plugin missing"));
     render(

@@ -135,46 +135,6 @@ class TestVerifyPassword:
             await verify_password("user@example.com", "pw")
 
 
-class TestDeleteSupabaseUser:
-    @pytest.mark.asyncio
-    async def test_calls_admin_api_with_service_role_key(self, monkeypatch):
-        """Supabase Admin API를 service role key로 호출한다."""
-        from app.services.auth_service import delete_supabase_user
-
-        monkeypatch.setattr("app.core.config.settings.supabase_project_url", "https://proj.supabase.co")
-        monkeypatch.setattr("app.core.config.settings.supabase_service_role_key", "service-role-key")
-
-        captured = {}
-
-        async def fake_delete(self, url, headers=None, **kwargs):
-            captured["url"] = url
-            captured["headers"] = headers
-            return httpx.Response(200, request=httpx.Request("DELETE", url))
-
-        with patch("httpx.AsyncClient.delete", new=fake_delete):
-            await delete_supabase_user("user-id-123")
-
-        assert captured["url"].endswith("/auth/v1/admin/users/user-id-123")
-        assert captured["headers"]["apikey"] == "service-role-key"
-        assert captured["headers"]["Authorization"] == "Bearer service-role-key"
-
-    @pytest.mark.asyncio
-    async def test_raises_on_error_status(self, monkeypatch):
-        """Admin API가 에러 상태를 반환하면 예외를 전파한다."""
-        from app.services.auth_service import delete_supabase_user
-
-        monkeypatch.setattr("app.core.config.settings.supabase_project_url", "https://proj.supabase.co")
-
-        async def fake_delete(self, url, **kwargs):
-            return httpx.Response(404, request=httpx.Request("DELETE", url))
-
-        with (
-            patch("httpx.AsyncClient.delete", new=fake_delete),
-            pytest.raises(httpx.HTTPStatusError),
-        ):
-            await delete_supabase_user("missing-user")
-
-
 class TestCredentialServiceGetKey:
     def test_raises_if_key_not_32_bytes(self, monkeypatch):
         """decryption 키가 32바이트가 아니면 ValueError 발생."""

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, lazy, Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Archive, Plus } from "lucide-react";
 import type { Challenge, ChallengeCreatePayload } from "@/api/challenges";
@@ -6,7 +6,6 @@ import type { SettingsData } from "@/api/settings";
 import { useChallenges } from "@/hooks/useChallenges";
 import { useChallengeMutations } from "@/hooks/useChallengeMutations";
 import ChallengeCard from "@/components/invest/ChallengeCard";
-import ChallengeFormModal from "@/components/invest/ChallengeFormModal";
 import EmptyState from "@/components/common/EmptyState";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import ConfirmModal from "@/components/common/ConfirmModal";
@@ -14,6 +13,9 @@ import CollapsibleCard from "@/components/common/CollapsibleCard";
 import { useCollapsible } from "@/hooks/useCollapsible";
 import { TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
 import { accountsQuery } from "@/api/queryOptions";
+
+// 폼 모달(zod 스키마)은 열 때만 받는다 — 챌린지 탭 첫 진입에 zod 청크를 끌어오지 않게(plans/184 C3)
+const ChallengeFormModal = lazy(() => import("@/components/invest/ChallengeFormModal"));
 
 interface Props {
   settings?: SettingsData;
@@ -143,14 +145,16 @@ export default function ChallengeSection({ settings }: Props) {
       )}
 
       {formOpen && (
-        <ChallengeFormModal
-          challenge={editing ?? undefined}
-          accounts={accounts ?? []}
-          settings={settings}
-          submitting={create.isPending || update.isPending}
-          onClose={closeForm}
-          onSubmit={handleSubmit}
-        />
+        <Suspense fallback={null}>
+          <ChallengeFormModal
+            challenge={editing ?? undefined}
+            accounts={accounts ?? []}
+            settings={settings}
+            submitting={create.isPending || update.isPending}
+            onClose={closeForm}
+            onSubmit={handleSubmit}
+          />
+        </Suspense>
       )}
 
       {archiveTarget && (

@@ -33,6 +33,6 @@ tactical.py              전술 배분. GET /tactical/market은 **/{portfolio_id
 positions.py             포지션 CRUD + 현재가 sync (/assets/{id}/positions)
 usage.py                 화면 사용 횟수 기록(POST /usage, 화면 키별 일 합산)·요약(GET /usage/summary) — 내부 계측, 외부 전송 없음
 external.py              자매 앱 nestlio 전용(같은 Supabase JWT, growlio 프론트 미사용). 조회는 services/external_queries.py. POST /external/transactions의 external_ref는 멱등 키(재전송 → duplicate=True). GET /external/goal은 요약 실패 시 그 필드만 None
-_account_deps.py         계좌 소유권 검증(get_owned_account) + get_owned_or_404 재노출
+_account_deps.py         계좌 소유권 검증(get_owned_account) + get_owned_or_404 재노출. 선택 `?account_id=` 필터(전체 통합 기본)는 `check_optional_account` — 서비스 SQL이 user_id로 걸러도 빈 결과 대신 404
 _alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토리, `count_user_alerts`(생성 상한)
 ```

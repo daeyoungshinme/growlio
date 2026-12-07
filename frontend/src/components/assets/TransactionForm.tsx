@@ -384,13 +384,24 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
               </thead>
               <tbody>
                 {accountPositions.map((p) => (
+                  // 행 전체 클릭은 마우스 편의, 키보드는 종목코드 셀의 버튼으로
                   <tr
                     key={p.ticker}
                     className="border-t border-gray-100 dark:border-gray-700 cursor-pointer hover:bg-white dark:hover:bg-gray-700 transition-colors"
                     onClick={() => setField("ticker", p.ticker)}
                   >
                     <td className="py-1.5 text-blue-600 dark:text-blue-400 font-medium">
-                      {p.ticker}
+                      <button
+                        type="button"
+                        aria-label={`${p.name} 선택`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setField("ticker", p.ticker);
+                        }}
+                        className="font-medium text-left rounded-sm"
+                      >
+                        {p.ticker}
+                      </button>
                     </td>
                     <td className="py-1.5 text-gray-700 dark:text-gray-300">{p.name}</td>
                     <td className="py-1.5 text-right text-gray-500 dark:text-gray-400">

@@ -204,6 +204,9 @@ describe("useSyncAllWatcher", () => {
       expect(useSyncStore.getState().isSyncingAll).toBe(true);
       await vi.advanceTimersByTimeAsync(SYNC_ALL_POLL_INTERVAL); // 3회
       expect(useSyncStore.getState().isSyncingAll).toBe(false);
+      // plans/184 C1 — 안내 없이 끝내지 않고, 그 사이 갱신된 계좌도 반영한다
+      expect(invalidateSyncData).toHaveBeenCalled();
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("확인할 수 없어"), "info");
     } finally {
       vi.useRealTimers();
     }

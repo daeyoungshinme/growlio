@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
+from app.api.v1._account_deps import check_optional_account
 from app.core.cache_store import get_cache_store
 from app.limiter import limiter
 from app.models.user import User
@@ -29,6 +30,7 @@ async def overseas_positions_tax(
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
     """해외 종목별 미실현 손익 목록. account_id 미지정 시 전체 계좌 통합 기준."""
+    await check_optional_account(account_id, current_user.id, db)
     cache = await get_cache_store()
     cache_key = tax_overseas_key(current_user.id, str(account_id) if account_id else "all")
     cached = await get_cached_json(cache, cache_key)
@@ -57,6 +59,7 @@ async def tax_summary(
     해외 양도세 추정에는 올해 실현손익(KIS 실전 계좌는 증권사 체결, 나머지는 수기 SELL 기록)을 합산한다 —
     기록도 없는 미지원 계좌는 0으로 본다.
     """
+    await check_optional_account(account_id, current_user.id, db)
     current_year = today_kst().year
     target_year = year if year is not None else current_year
     if target_year < 2000 or target_year > current_year + 1:
@@ -88,6 +91,7 @@ async def overseas_realized(
     KIS 실전 계좌는 브로커 조회(method=BROKER), 키움·토스·수기·모의 계좌는 해외 SELL 기록이 있으면 그 기록으로
     계산(method=TRADE_RECORD)하고, 기록 없이 해외 종목을 보유 중이면 `uncovered_accounts`로 반환한다.
     """
+    await check_optional_account(account_id, current_user.id, db)
     current_year = today_kst().year
     target_year = year if year is not None else current_year
     if target_year < 2000 or target_year > current_year:

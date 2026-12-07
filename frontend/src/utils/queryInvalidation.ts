@@ -140,7 +140,7 @@ export function invalidateBrokerCredentialData(qc: QueryClient) {
 
 /** 거래내역 CUD 후 — transactions + dashboard + 적립 챌린지(입금이 스트릭에 영향)
  * + 연금/ISA 납입 현황·절세 액션 플랜(입금·배당 내역 기준 집계)
- * + 배당 요약·배당 계획(수령 배당은 DIVIDEND 거래 기준 — 백엔드도 거래 변경 시 배당 캐시를 지운다) */
+ * + 배당 요약·배당 계획(수령 배당은 DIVIDEND 거래 기준 — 백엔드도 거래 변경 시 배당 캐시를 지운다) + 인사이트 */
 export function invalidateTransactionData(qc: QueryClient) {
   return Promise.all([
     invalidateKeys(qc, [QUERY_KEYS.transactionsBase]),
@@ -154,6 +154,8 @@ export function invalidateTransactionData(qc: QueryClient) {
     invalidateKeys(qc, [QUERY_KEYS.dividendSummaryBase]),
     invalidateKeys(qc, [QUERY_KEYS.dividendByTickerBase]),
     invalidateKeys(qc, [QUERY_KEYS.dividendPlan]),
+    // 인사이트는 입금으로 계산한 수익률(XIRR)을 쓴다 — 백엔드도 거래 변경 시 인사이트 캐시를 지운다
+    invalidateKeys(qc, [QUERY_KEYS.insights]),
   ]);
 }
 
