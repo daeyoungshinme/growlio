@@ -154,6 +154,12 @@ def daily_change_key(ticker: str, market: str) -> str:
     return f"{_env_prefix()}price:daychg:{ticker}:{market}"
 
 
+def daily_change_miss_key(ticker: str, market: str) -> str:
+    """등락률을 Naver·Yahoo 모두 못 받은 표식(값 무관) — 요청마다 그 종목만 Yahoo로 다시 불러 공용 서킷에
+    실패가 쌓이지 않게 한다(plans/201)."""
+    return f"{_env_prefix()}price:daychg_miss:{ticker}:{market}"
+
+
 def price_miss_key(ticker: str, market: str) -> str:
     """Naver·pykrx·Yahoo가 모두 실패한 현재가 표식(값 무관).
 

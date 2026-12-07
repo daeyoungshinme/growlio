@@ -15,13 +15,24 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.constants import DOMESTIC_MARKETS
+from app.constants import DOMESTIC_MARKETS, is_non_tradable
 from app.core.database import release_read_connection
 from app.models.asset import AssetAccount, Position
-from app.services.market_data.price_service import _domestic_price_sem
+from app.services.market_data.price_service import (
+    _current_price_sources_ok,
+    _domestic_price_sem,
+    resolve_misses,
+)
 from app.services.market_data.price_sync_sources import sync_naver_daily_change
 from app.services.market_data.yahoo_price import fetch_yahoo_daily_changes
-from app.utils.cache_keys import TTL_PRICE_CURRENT, CacheStoreType, daily_change_key
+from app.utils.cache_keys import (
+    TTL_PRICE_CURRENT,
+    TTL_PRICE_MISS,
+    CacheStoreType,
+    daily_change_key,
+    daily_change_miss_key,
+    price_miss_key,
+)
 from app.utils.circuit_breaker import CircuitOpenError, naver_circuit
 
 logger = structlog.get_logger()
@@ -60,6 +71,9 @@ async def fetch_daily_changes(items: list[tuple[str, str]], cache: CacheStoreTyp
             except (TypeError, ValueError):
                 logger.warning("daily_change_cache_malformed", ticker=ticker)
     remaining = [(t, m) for t, m in items if t not in changes]
+    # 못 받는 종목(상장폐지·펀드 코드 등)을 요청마다 다시 부르면, 다른 종목이 캐시된 뒤엔 그 종목만 Yahoo로 가서
+    # 빈 결과 = 공용 Yahoo 서킷 실패가 쌓인다(5회면 전 사용자 현재가가 2분 막힘). 현재가 경로의 미스 표식도 함께 본다
+    remaining = await _drop_known_misses(cache, remaining)
     fetched: dict[str, float] = {}
 
     domestic = [(t, m) for t, m in remaining if m in DOMESTIC_MARKETS]
@@ -71,7 +85,8 @@ async def fetch_daily_changes(items: list[tuple[str, str]], cache: CacheStoreTyp
                 fetched[ticker] = pct
 
     yahoo_targets = [(t, m) for t, m in remaining if t not in fetched]
-    fetched.update(await fetch_yahoo_daily_changes(yahoo_targets))
+    if yahoo_targets:
+        fetched.update(await fetch_yahoo_daily_changes(yahoo_targets))
 
     if cache and fetched:
         await asyncio.gather(
@@ -81,8 +96,18 @@ async def fetch_daily_changes(items: list[tuple[str, str]], cache: CacheStoreTyp
                 if t in fetched
             )
         )
+    misses = await resolve_misses(cache, "daychg", remaining, lambda tm: tm[0] in fetched, _current_price_sources_ok)
+    if cache and misses:
+        await asyncio.gather(*(cache.set(daily_change_miss_key(t, m), "1", ex=TTL_PRICE_MISS) for t, m in misses))
     changes.update(fetched)
     return changes
+
+
+async def _drop_known_misses(cache: CacheStoreType, items: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    if not cache or not items:
+        return items
+    flags = await cache.mget([k for t, m in items for k in (daily_change_miss_key(t, m), price_miss_key(t, m))])
+    return [tm for i, tm in enumerate(items) if not (flags[2 * i] or flags[2 * i + 1])]
 
 
 async def get_holdings_daily_changes(
@@ -104,7 +129,8 @@ async def get_holdings_daily_changes(
             .limit(MAX_DAILY_CHANGE_ITEMS)
         )
     ).all()
-    items = [(r.ticker, r.market) for r in rows if r.ticker]
+    # 예수금·현금성·부동산 같은 합성 항목은 시세가 없다 — 외부 조회 대상에서 처음부터 뺀다
+    items = [(r.ticker, r.market) for r in rows if r.ticker and not is_non_tradable(r.ticker, r.market)]
     # 외부 조회 동안 커넥션을 쥐고 있지 않는다(풀 고갈 방지)
     await release_read_connection(db)
     changes = await fetch_daily_changes(items, cache)
