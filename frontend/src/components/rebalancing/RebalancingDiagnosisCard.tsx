@@ -12,6 +12,7 @@ import {
   type DriftStatus,
 } from "@/utils/portfolio";
 import { TIMING_BADGE, TIMING_LABEL, timingMetaParts } from "@/utils/rebalancingTiming";
+import { relativeTime } from "@/utils/format";
 
 const DEFAULT_THRESHOLD = 5.0;
 
@@ -116,6 +117,13 @@ export default function RebalancingDiagnosisCard({
       cardClassName={`card ${cfg.cardAccent}`.trim()}
     >
       <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{subText}</p>
+      {/* 상태 배지는 화면 분석(지금 시세·실시간 잔고), 시점 배지는 서버 판정(마지막 동기화) — 출처가 달라 엇갈릴 수
+          있어 각 기준 시각을 나란히 보인다(plans/190) */}
+      {analysis.analyzed_at && (
+        <p className="text-xs text-gray-400 dark:text-gray-500">
+          이탈 상태: 화면 분석 · {relativeTime(analysis.analyzed_at)}
+        </p>
+      )}
 
       {/* 안정 상태 - 이탈 없음 메시지 */}
       {status === "stable" && analysis.items.length > 0 && (
@@ -141,6 +149,11 @@ export default function RebalancingDiagnosisCard({
           {summary.timing_reason && summary.timing !== "OK" && (
             <p className="mt-1 text-gray-600 dark:text-gray-400">{summary.timing_reason}</p>
           )}
+          <p className="mt-1 text-gray-400 dark:text-gray-500">
+            {summary.basis_synced_at
+              ? `시점 판정: 서버 · 마지막 동기화 ${relativeTime(summary.basis_synced_at)} 기준`
+              : "시점 판정: 서버 · 동기화 기록 기준"}
+          </p>
         </div>
       )}
 

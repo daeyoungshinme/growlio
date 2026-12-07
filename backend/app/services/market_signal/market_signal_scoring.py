@@ -38,6 +38,48 @@ _YELLOW_MAX = 15
 _MIN_RELIABLE_SIGNAL_COUNT = 4
 
 
+# ---------------------------------------------------------------------------
+# 변화 속도 가산(plans/190) — 수준만 보던 계단식 점수가 "빠르게 나빠지는 중"을 못 보던 것을 보탠다.
+# 지표별 상한(Tier)은 그대로 두고 그 안에서만 더한다 → 복합 점수 상한·등급 경계는 바뀌지 않는다.
+# 규칙과 기준값은 FRED 일별 데이터 대조(VIX·T10Y2Y 1997~, 하이일드 2023-12~ — FRED가 3년만 제공)로 골랐다:
+# 켜진 날 이후 60거래일 S&P500 최대 낙폭 평균이 꺼진 날보다 깊은 쪽(2016~2026 기준).
+# ---------------------------------------------------------------------------
+
+VIX_SPIKE_RATIO = 1.30  # 5거래일 전 대비 +30% 이상
+VIX_SPIKE_MIN_LEVEL = 20.0  # 낮은 수준에서의 급등(12→16)은 무시
+VIX_SPIKE_POINTS = 2
+HY_WIDENING_STRONG_PP = 1.0  # 20거래일 확대 폭(%p)
+HY_WIDENING_MILD_PP = 0.5
+CURVE_UNINVERSION_LOOKBACK_OBS = 126  # 약 6개월 — 1년 창은 켜진 날이 19%로 너무 잦았다
+CURVE_UNINVERSION_POINTS = 2
+
+
+def vix_spike_points(latest: float, five_back: float | None) -> int:
+    """VIX가 5거래일 새 30% 이상 뛰었고 20 이상이면 가산."""
+    if five_back is None or five_back <= 0 or latest < VIX_SPIKE_MIN_LEVEL:
+        return 0
+    return VIX_SPIKE_POINTS if latest / five_back >= VIX_SPIKE_RATIO else 0
+
+
+def hy_widening_points(latest: float, month_back: float | None) -> int:
+    """하이일드 스프레드가 약 1개월 새 0.5%p 이상(1점)·1%p 이상(2점) 벌어지면 가산."""
+    if month_back is None:
+        return 0
+    widening = latest - month_back
+    if widening >= HY_WIDENING_STRONG_PP:
+        return 2
+    if widening >= HY_WIDENING_MILD_PP:
+        return 1
+    return 0
+
+
+def curve_uninversion_points(latest: float, recent_min: float | None) -> int:
+    """장단기 금리차가 최근 6개월 안에 역전(<0)됐다가 지금 양수로 돌아섰으면 가산 — 과거 침체 직전에 잦았다."""
+    if recent_min is None:
+        return 0
+    return CURVE_UNINVERSION_POINTS if latest > 0 and recent_min < 0 else 0
+
+
 def compute_composite_signal(
     vix: dict[str, Any] | None,
     us_rate_curve: dict[str, Any] | None,

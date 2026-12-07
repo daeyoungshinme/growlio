@@ -298,6 +298,8 @@ export interface PortfolioDriftSummary {
   /** 스케줄 알림의 다음 실행·발송일(YYYY-MM-DD, KST) */
   next_scheduled_date?: string | null;
   schedule_type?: string | null;
+  /** 판정이 기댄 보유·예수금의 마지막 동기화 시각(ISO, 범위 계좌 중 최신) — 수기 계좌만이면 null(plans/190) */
+  basis_synced_at?: string | null;
   estimated_trade_krw?: number;
   estimated_cost_krw?: number;
   estimated_overseas_gain_krw?: number;

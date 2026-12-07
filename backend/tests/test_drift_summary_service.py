@@ -211,3 +211,17 @@ async def test_summary_fills_timing_fields():
     assert "110,000원" in (summary.timing_reason or "")
     # 매도 비용은 이탈 항목(±4%p 초과)만으로 추정한다 — 2%p 초과분은 자동 실행이 건드리지 않는다
     assert [i.ticker for i in seen_items] == ["BIG"]
+
+
+def test_basis_synced_at_uses_portfolio_scope():
+    """판정 기준 시각은 포트폴리오 범위 계좌 중 가장 최근 동기화(plans/190)."""
+    from datetime import UTC, datetime
+
+    from app.services.rebalancing.drift_summary_service import _basis_synced_at
+
+    a, b = datetime(2026, 12, 7, 9, tzinfo=UTC), datetime(2026, 12, 7, 14, tzinfo=UTC)
+    synced = {"acc-a": a, "acc-b": b}
+    assert _basis_synced_at(synced, ["acc-a"]) == a
+    assert _basis_synced_at(synced, None) == b
+    assert _basis_synced_at(synced, ["manual"]) is None
+    assert _basis_synced_at({}, None) is None
