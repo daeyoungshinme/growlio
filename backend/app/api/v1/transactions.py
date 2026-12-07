@@ -5,8 +5,9 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import PaginationDep, get_current_user, get_db, get_owned_or_404
@@ -114,7 +115,7 @@ async def create_transaction(
         fee=req.fee,
     )
     db.add(tx)
-    await db.commit()
+    await _commit_or_conflict(db)
     await db.refresh(tx)
     await _invalidate_tx_caches(current_user.id, _tx_year(tx))
     return tx
@@ -154,7 +155,7 @@ async def update_transaction(
                 db, current_user.id, tx.account_id, new_ticker, new_name
             )
         tx.ticker, tx.ticker_name = new_ticker, new_name
-    await db.commit()
+    await _commit_or_conflict(db)
     await db.refresh(tx)
     await _invalidate_tx_caches(current_user.id, old_year, _tx_year(tx))
     return tx
@@ -173,6 +174,25 @@ async def delete_transaction(
     await db.delete(tx)
     await db.commit()
     await _invalidate_tx_caches(current_user.id, tx_year)
+
+
+_DIVIDEND_DUPLICATE_INDEX = "uq_div_account_ticker_date"
+
+
+async def _commit_or_conflict(db: AsyncSession) -> None:
+    """같은 계좌·날짜·종목 배당 중복은 500 대신 409.
+
+    두 입력 폼이 모두 종목코드를 저장해 이제 실제로 걸린다(plans/187)."""
+    try:
+        await db.commit()
+    except IntegrityError as e:
+        await db.rollback()
+        if _DIVIDEND_DUPLICATE_INDEX in str(e.orig):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="같은 날 같은 종목의 배당 기록이 이미 있습니다. 기존 기록의 금액을 수정해 주세요",
+            ) from e
+        raise
 
 
 def _tx_year(tx: Transaction) -> int | None:

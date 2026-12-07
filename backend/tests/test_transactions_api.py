@@ -515,3 +515,53 @@ class TestDividendTickerNormalization:
         resp, resolve = self._put(user, db, tx, {"ticker": "메모성 값"})
         assert resp.status_code == 200
         resolve.assert_not_awaited()
+
+
+class TestDividendDuplicateConflict:
+    """같은 계좌·날짜·종목 배당 중복은 409(plans/187)."""
+
+    def _post(self, db):
+        user = make_user()
+        app = setup_app(user, db)
+        try:
+            with (
+                patch(
+                    "app.api.v1.transactions.resolve_dividend_ticker",
+                    new=AsyncMock(return_value=("005930", "삼성전자")),
+                ),
+                TestClient(app, raise_server_exceptions=False) as client,
+            ):
+                return client.post(
+                    "/api/v1/transactions",
+                    json={
+                        "transaction_type": "DIVIDEND",
+                        "amount": 1000,
+                        "transaction_date": "2026-01-01",
+                        "ticker": "삼성전자",
+                    },
+                    headers={"Authorization": "Bearer fake"},
+                )
+        finally:
+            _cleanup_app()
+
+    def test_duplicate_dividend_returns_409(self, override_settings):
+        from sqlalchemy.exc import IntegrityError
+
+        db = _make_mock_db()
+        db.commit = AsyncMock(
+            side_effect=IntegrityError("INSERT", {}, Exception('duplicate key "uq_div_account_ticker_date"'))
+        )
+        db.rollback = AsyncMock()
+        resp = self._post(db)
+        assert resp.status_code == 409
+        assert "이미 있습니다" in resp.json()["detail"]
+        db.rollback.assert_awaited_once()
+
+    def test_other_integrity_error_is_not_masked(self, override_settings):
+        from sqlalchemy.exc import IntegrityError
+
+        db = _make_mock_db()
+        db.commit = AsyncMock(side_effect=IntegrityError("INSERT", {}, Exception("fk violation")))
+        db.rollback = AsyncMock()
+        resp = self._post(db)
+        assert resp.status_code == 500
