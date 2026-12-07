@@ -14,6 +14,7 @@ from app.enums import AssetType
 from app.models.asset import AssetAccount, AssetSnapshot, Position
 from app.services.accounts._account_queries import active_accounts_stmt
 from app.services.accounts._snapshot_queries import latest_snapshot_subquery
+from app.services.portfolio.account_valuation import AccountValuation, needs_usd_rate, value_account
 from app.services.portfolio.composition_calculator import fetch_position_maps
 from app.utils.cache_keys import (
     TTL_PORTFOLIO_OVERVIEW,
@@ -24,7 +25,8 @@ from app.utils.cache_keys import (
     portfolio_overview_lite_key,
     set_cached_json,
 )
-from app.utils.pnl import calc_net_asset_amount, calc_position_pnl, eval_value
+from app.utils.currency import fetch_usd_krw
+from app.utils.pnl import calc_position_pnl
 
 ASSET_TYPE_LABELS: dict[str, str] = {
     AssetType.BANK_ACCOUNT: "통장잔고",
@@ -56,35 +58,6 @@ async def _fetch_latest_snapshots(acc_ids: list[uuid.UUID], db: AsyncSession) ->
         )
     )
     return {str(s.account_id): s for s in result.scalars().all()}
-
-
-def _calc_account_amounts(
-    acc: AssetAccount,
-    snap: AssetSnapshot | None,
-    positions: list[Position],
-) -> tuple[float, float, float, list[Position]]:
-    """(amount_krw, invested_krw, unrealized_pnl, positions) 계산."""
-    if snap:
-        amount_krw = float(snap.amount_krw)
-        if snap.invested_amount is not None:
-            return amount_krw, float(snap.invested_amount), float(snap.unrealized_pnl or 0), positions
-        invested = sum(float(p.avg_price or 0) * float(p.qty or 0) for p in positions)
-        value = sum(
-            (float(p.current_price) if p.current_price else float(p.avg_price or 0)) * float(p.qty or 0)
-            for p in positions
-        )
-        return amount_krw, invested, (value - invested if positions else 0.0), positions
-
-    if acc.manual_amount is not None:
-        amount_krw = calc_net_asset_amount(acc.manual_amount, acc.asset_type, acc.real_estate_details)
-        invested = sum(float(p.avg_price or 0) * float(p.qty or 0) for p in positions)
-        value = sum(
-            (float(p.current_price) if p.current_price else float(p.avg_price or 0)) * float(p.qty or 0)
-            for p in positions
-        )
-        return amount_krw, invested, (value - invested if positions else 0.0), positions
-
-    return 0.0, 0.0, 0.0, []
 
 
 def _build_position_details(acc: AssetAccount, raw_positions: list[Position], snap: AssetSnapshot | None) -> list[dict]:
@@ -164,20 +137,20 @@ def _accumulate_account_totals(
     total_invested_krw: float,
     unrealized_pnl_krw: float,
     asset_type_totals: dict[str, float],
-    raw_positions: list[Position],
+    valuation: AccountValuation,
 ) -> tuple[float, float, float]:
     """계좌 금액을 전체 합계에 누적하고 갱신된 (total_assets, total_invested, unrealized_pnl)을 반환한다.
 
     증권 계좌(_EQUITY_TYPES)는 포지션 평가금과 예수금을 분리해 각각 acc.asset_type / CASH_STOCK 버킷에 담는다
-    (composition_calculator.build_asset_totals와 동일한 분리 방식 — 대시보드·계좌관리 화면 간 현금/주식 비중 일치 목적).
+    (금액·분리는 account_valuation.value_account 하나 — build_asset_totals와 같은 규칙, plans/193).
     """
     if acc.include_in_total:
         total_assets_krw += amount_krw
         if acc.asset_type in _EQUITY_TYPES:
-            stock_equity = eval_value(raw_positions) if raw_positions else 0.0
-            cash = amount_krw - stock_equity
-            asset_type_totals[acc.asset_type] = asset_type_totals.get(acc.asset_type, 0) + stock_equity
-            asset_type_totals[AssetType.CASH_STOCK] = asset_type_totals.get(AssetType.CASH_STOCK, 0) + cash
+            asset_type_totals[acc.asset_type] = asset_type_totals.get(acc.asset_type, 0) + valuation.stock_equity
+            asset_type_totals[AssetType.CASH_STOCK] = (
+                asset_type_totals.get(AssetType.CASH_STOCK, 0) + valuation.cash_krw
+            )
         else:
             asset_type_totals[acc.asset_type] = asset_type_totals.get(acc.asset_type, 0) + amount_krw
     if acc.asset_type in STOCK_TYPES:
@@ -233,6 +206,15 @@ def _build_account_row(
     return account_row
 
 
+async def usd_rate_if_needed(
+    accounts: list[AssetAccount], snap_by_acc: dict[str, AssetSnapshot], cache: CacheStoreType
+) -> float:
+    """스냅샷 없는 증권 계좌에 달러 예수금이 있을 때만 환율을 받는다(대부분 계좌는 스냅샷이 있어 조회하지 않음)."""
+    if any(needs_usd_rate(acc, snap_by_acc.get(str(acc.id))) for acc in accounts):
+        return await fetch_usd_krw(cache)
+    return 0.0
+
+
 async def build_portfolio_overview(
     user_id: uuid.UUID,
     db: AsyncSession,
@@ -273,6 +255,8 @@ async def build_portfolio_overview(
     acc_ids = [a.id for a in accounts if a.asset_type in STOCK_TYPES]
     snap_pos_map, cur_pos_map = await fetch_position_maps(snap_ids, acc_ids, db)
 
+    usd_rate = await usd_rate_if_needed(accounts, snap_by_acc, cache)
+
     total_assets_krw = 0.0
     total_invested_krw = 0.0
     unrealized_pnl_krw = 0.0
@@ -285,7 +269,9 @@ async def build_portfolio_overview(
     for acc in accounts:
         snap = snap_by_acc.get(str(acc.id))
         pos_list_db: list[Position] = (snap_pos_map.get(snap.id, []) if snap else []) or cur_pos_map.get(acc.id, [])
-        amount_krw, invested, pnl, raw_positions = _calc_account_amounts(acc, snap, pos_list_db)
+        valuation = value_account(acc, snap, pos_list_db, usd_rate)
+        amount_krw, invested, pnl = valuation.amount_krw, valuation.invested_krw, valuation.unrealized_pnl
+        raw_positions = valuation.positions
         # 합산 제외 계좌는 총자산에 원래 안 들어가므로 누적 자체를 건너뛰면 주식 합계·손익만 빠진다
         skip_totals = drop_excluded and not acc.include_in_total
 
@@ -299,7 +285,7 @@ async def build_portfolio_overview(
                 total_invested_krw,
                 unrealized_pnl_krw,
                 asset_type_totals,
-                raw_positions,
+                valuation,
             )
 
         account_row = _build_account_row(
@@ -393,17 +379,18 @@ def compute_total_assets_krw(
     snap_by_acc: dict[str, AssetSnapshot],
     snap_pos_map: dict[uuid.UUID, list[Position]],
     cur_pos_map: dict[uuid.UUID, list[Position]],
+    usd_rate: float = 0.0,
 ) -> float:
     """이미 조회된 계좌/스냅샷/포지션 데이터로 총자산(KRW)만 계산한다 — `build_portfolio_overview()`의
-    `total_assets_krw` 계산 로직과 반드시 동일해야 한다(계좌 상세·비중 등은 계산하지 않는 축약형).
+    `total_assets_krw`와 같은 계좌 금액(`value_account`)을 쓴다(계좌 상세·비중 등은 계산하지 않는 축약형).
+    `usd_rate`는 스냅샷 없는 증권 계좌의 달러 예수금 환산용 — `usd_rate_if_needed`로 받는다.
     """
     total_assets_krw = 0.0
     for acc in accounts:
         snap = snap_by_acc.get(str(acc.id))
         pos_list_db: list[Position] = (snap_pos_map.get(snap.id, []) if snap else []) or cur_pos_map.get(acc.id, [])
-        amount_krw, _invested, _pnl, _raw = _calc_account_amounts(acc, snap, pos_list_db)
         if acc.include_in_total:
-            total_assets_krw += amount_krw
+            total_assets_krw += value_account(acc, snap, pos_list_db, usd_rate).amount_krw
     return total_assets_krw
 
 
