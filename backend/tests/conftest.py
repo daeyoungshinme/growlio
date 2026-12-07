@@ -56,6 +56,8 @@ socket.getaddrinfo = _guarded_getaddrinfo
 def _fail_on_real_network(monkeypatch):
     # 로컬 .env의 실제 FRED 키로 호출하지 않는다 — 키 없는 CI와 같은 동작(시장 신호 STALE)으로 맞춘다
     monkeypatch.setattr(settings, "fred_api_key", "")
+    # 운영 DB를 가리키는 로컬 .env는 SCHEDULER_SCOPE=broker를 둔다(plans/181) — 테스트는 CI와 같은 기본값(all)
+    monkeypatch.setattr(settings, "scheduler_scope", "all")
     _real_network_attempts.clear()
     yield
     if _real_network_attempts:

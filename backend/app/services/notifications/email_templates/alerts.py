@@ -69,14 +69,19 @@ def stock_price_alert_template(
     target_price: float,
     current_price: float,
     direction: str,
+    currency: str = "KRW",
 ) -> tuple[str, str]:
     direction_label = "이하" if direction == "BELOW" else "이상"
-    subject = f"[Growlio] 주가 목표 도달 — {name}({ticker}) {target_price:,.0f}원 {direction_label}"
+
+    def _fmt(v: float) -> str:
+        return f"${v:,.2f}" if currency == "USD" else f"{v:,.0f}원"
+
+    subject = f"[Growlio] 주가 목표 도달 — {name}({ticker}) {_fmt(target_price)} {direction_label}"
     table = _kv_table(
         [
             ("종목", f"{name} ({ticker})"),
-            ("목표가", f"{target_price:,.0f}원 ({direction_label})"),
-            ("현재가", f"<span style='color:#1d4ed8;font-weight:bold;'>{current_price:,.0f}원</span>"),
+            ("목표가", f"{_fmt(target_price)} ({direction_label})"),
+            ("현재가", f"<span style='color:#1d4ed8;font-weight:bold;'>{_fmt(current_price)}</span>"),
         ]
     )
     html = _email_div(

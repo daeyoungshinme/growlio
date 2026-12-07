@@ -58,6 +58,7 @@ async def create_stock_price_alert(
         market=req.market,
         name=req.name,
         target_price=req.target_price,
+        currency=req.currency,
         direction=req.direction,
         max_trigger_count=req.max_trigger_count,
     )

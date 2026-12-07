@@ -332,3 +332,13 @@ class TestUserProvidedNamesAreEscaped:
         assert "체결되지 않았습니다" not in html
         assert "직접 리밸런싱을 실행" not in html
         assert "다시 실행하기 전에" in html
+
+
+def test_stock_price_alert_template_usd():
+    """달러 목표가 알림은 메일도 달러로 보인다(plans/189)."""
+    from app.services.notifications.email_templates import stock_price_alert_template
+
+    subject, html = stock_price_alert_template("SCHD", "SCHD", 27.5, 27.2, "BELOW", "USD")
+    assert "$27.50" in subject
+    assert "$27.20" in html
+    assert "원" not in subject.split("—")[1]

@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 from app.kis.constants import OVERSEAS_MARKETS
 from app.schemas._validators import MAX_AMOUNT_KRW
@@ -16,9 +16,9 @@ from app.schemas._validators import MAX_AMOUNT_KRW
 SUSPECT_USD_UNIT_MAX_KRW = 1_000.0
 
 
-def is_suspect_usd_unit(market: str, target_price: float) -> bool:
-    """해외 종목 목표가가 달러 숫자 그대로 원화 칸에 저장된 것으로 보이는지."""
-    return market in OVERSEAS_MARKETS and float(target_price) < SUSPECT_USD_UNIT_MAX_KRW
+def is_suspect_usd_unit(market: str, target_price: float, currency: str = "KRW") -> bool:
+    """해외 종목 원화 목표가가 달러 숫자 그대로 저장된 것으로 보이는지(달러 목표가는 해당 없음)."""
+    return currency == "KRW" and market in OVERSEAS_MARKETS and float(target_price) < SUSPECT_USD_UNIT_MAX_KRW
 
 
 class ExchangeRateAlertCreate(BaseModel):
@@ -67,8 +67,16 @@ class StockPriceAlertCreate(BaseModel):
     market: str = Field(min_length=1, max_length=20)
     name: str = Field(max_length=100)
     target_price: float = Field(le=MAX_AMOUNT_KRW, allow_inf_nan=False)
+    # 미국 종목은 USD로 받는다(plans/189). 기본값 KRW는 통화를 안 보내는 구버전 앱(해외도 원화 환산값을 보냄) 호환
+    currency: Literal["KRW", "USD"] = "KRW"
     direction: Literal["BELOW", "ABOVE"]
     max_trigger_count: int = Field(default=1, le=1000)
+
+    @model_validator(mode="after")
+    def validate_currency(self) -> StockPriceAlertCreate:
+        if self.currency == "USD" and self.market not in OVERSEAS_MARKETS:
+            raise ValueError("달러 목표가는 미국 종목만 설정할 수 있습니다")
+        return self
 
     @field_validator("target_price")
     @classmethod
@@ -93,6 +101,7 @@ class StockPriceAlertResponse(BaseModel):
     market: str
     name: str
     target_price: float
+    currency: str = "KRW"
     direction: str
     is_active: bool
     max_trigger_count: int
@@ -104,7 +113,7 @@ class StockPriceAlertResponse(BaseModel):
     @property
     def needs_reentry(self) -> bool:
         """목표가 단위가 의심돼 판정에서 빠진 알림 — 화면이 다시 입력하라고 안내한다."""
-        return is_suspect_usd_unit(self.market, self.target_price)
+        return is_suspect_usd_unit(self.market, self.target_price, self.currency)
 
 
 class AlertHistoryItem(BaseModel):

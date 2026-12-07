@@ -176,13 +176,15 @@ export interface StockPriceAlert {
   market: string;
   name: string;
   target_price: number;
+  /** target_price 통화 — 미국 종목 새 알림은 USD(현지 시세와 비교), 국내·옛 해외 알림은 KRW(plans/189) */
+  currency?: "KRW" | "USD";
   direction: "BELOW" | "ABOVE";
   is_active: boolean;
   max_trigger_count: number;
   trigger_count: number;
   triggered_at: string | null;
   created_at: string;
-  /** 해외 종목인데 목표가가 1,000원 미만 — 달러 숫자를 원화로 저장한 옛 알림이라 판정에서 빠진다(plans/119 A3) */
+  /** 해외 종목 원화 알림인데 목표가가 1,000원 미만 — 달러 숫자를 원화로 저장한 옛 알림이라 판정에서 빠진다(plans/119 A3) */
   needs_reentry: boolean;
 }
 
@@ -193,6 +195,7 @@ export const createStockPriceAlert = (body: {
   market: string;
   name: string;
   target_price: number;
+  currency?: "KRW" | "USD";
   direction: "BELOW" | "ABOVE";
   max_trigger_count?: number;
 }) => apiPost<StockPriceAlert>("/alerts/stock-price", body);
