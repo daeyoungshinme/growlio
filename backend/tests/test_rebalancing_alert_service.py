@@ -9,6 +9,17 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _notify_time_not_clamped(monkeypatch):
+    """`_current_notify_time()`(현재 KST 시각)이 07:30 이전이면 서비스가 07:30으로 끌어올려 실행창을 벗어난다.
+
+    KST 새벽(UTC 오후)에 CI가 돌면 발송 테스트가 실패하므로, 보정 하한을 없애 시각과 무관하게 만든다.
+    보정 자체는 `test_early_notify_time_is_sent_at_wake`가 실제 상수로 검증한다.
+    """
+    monkeypatch.setattr("app.services.rebalancing.alert_check.EARLIEST_NOTIFY_TIME", "00:00")
+
+
 # ── check_rebalancing_alerts ─────────────────────────────────
 
 
@@ -1904,16 +1915,20 @@ async def test_process_rebalancing_alert_push_type_by_trigger(mock_db, drifting,
     ("notify_time", "now_hm", "skipped"),
     [("06:30", (6, 30), True), ("06:30", (7, 30), False), ("07:30", (7, 30), False), ("08:30", (7, 30), True)],
 )
-def test_early_notify_time_is_sent_at_wake(notify_time, now_hm, skipped):
+def test_early_notify_time_is_sent_at_wake(notify_time, now_hm, skipped, monkeypatch):
     """plans/169 C2 — 서버가 쉬는 07:30 이전으로 저장된 리포트 알림은 07:30에 보낸다."""
     from datetime import datetime
     from types import SimpleNamespace
     from unittest.mock import patch
 
+    from app.services import scheduler_health_service
+    from app.services.rebalancing import alert_check
     from app.services.rebalancing.alert_check import _should_skip_by_schedule
     from app.utils import market_hours
     from app.utils.kst import KST
 
+    # 파일 공용 autouse 픽스처가 없앤 보정 하한을 실제 값으로 되돌린다
+    monkeypatch.setattr(alert_check, "EARLIEST_NOTIFY_TIME", scheduler_health_service.EARLIEST_NOTIFY_TIME)
     alert = SimpleNamespace(id="a", notify_time=notify_time, schedule_type="DAILY", last_triggered_at=None)
     with patch.object(market_hours, "datetime") as clock:
         clock.now.return_value = datetime(2026, 12, 4, *now_hm, tzinfo=KST)
