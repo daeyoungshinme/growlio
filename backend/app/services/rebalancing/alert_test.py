@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.job_runner import report_handled_failure
 from app.models.alert import RebalancingAlert
 from app.services.alerts.alert_service import save_alert_history
 from app.services.rebalancing._alert_queries import alert_scope_filter, alert_with_recipient_stmt
@@ -17,8 +17,6 @@ from app.services.rebalancing.order_builder import build_alert_order_preview
 from app.services.rebalancing.service import filter_drifting_items
 
 __all__ = ["send_test_rebalancing_alert"]
-
-logger = structlog.get_logger()
 
 
 async def send_test_rebalancing_alert(
@@ -63,7 +61,8 @@ async def send_test_rebalancing_alert(
         items_to_show = analysis.items
         ticker_account_map = analysis.ticker_account_map
     except Exception as exc:
-        logger.error("test_rebalancing_alert_analysis_failed", portfolio_id=str(portfolio_id), error=str(exc))
+        # logger.error만으로는 Sentry에 안 간다 — 빈 목록으로 발송되는 실패를 알 수 있게 보고한다(plans/195)
+        report_handled_failure("test_rebalancing_alert_analysis_failed", exc, portfolio_id=str(portfolio_id))
 
     order_preview_items = build_alert_order_preview(alert, drifting, ticker_account_map)
 
@@ -83,7 +82,7 @@ async def send_test_rebalancing_alert(
             portfolio_id=str(portfolio.id),
         )
     except Exception as exc:
-        logger.error("test_rebalancing_alert_email_failed", portfolio_id=str(portfolio_id), error=str(exc))
+        report_handled_failure("test_rebalancing_alert_email_failed", exc, portfolio_id=str(portfolio_id))
 
     drift_info = f"{len(drifting)}개 종목이 ±{threshold:.1f}% 이상 이탈" if drifting else "현재 이탈 없음"
     push_sent = await send_push_safely(
