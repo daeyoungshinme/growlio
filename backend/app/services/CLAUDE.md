@@ -20,7 +20,7 @@
 **포트폴리오·자산 집계 (`portfolio/`)**
 - `asset_aggregator.py` — 대시보드 집계, XIRR·벤치마크, 월별 추이(`get_monthly_trend`). 홈 전용 필드(`stock_pnl`·`goal_expected_month`)는 `get_home_dashboard`에만 — **공용 요약 `get_dashboard_summary`(챌린지·인사이트·nestlio·잡 공유)에 넣지 말 것**. `dashboard_home_extras_key`는 요약 키를 지우는 곳에서 함께 지운다. **요약 dict에 월별 추이는 없다**(월간 리포트는 `get_monthly_trend` 직접)
 - `portfolio_service.py` — overview 집계. 부분집합 총자산 반복 계산은 `prefetch_accounts_snapshot_positions()`/`compute_total_assets_krw()`로 1회 조회 재사용. **합산 제외 계좌는 기본값에선 총자산만 빠지고 주식 합계·손익·`all_positions`엔 섞인다** — 자산탭 경로(`/portfolio/overview`·index-exposure)만 `exclude_out_of_total=True`(전체 조회일 때만, 캐시 suffix `in_total`)
-- `portfolio_crud_service.py`(캐시 무효화는 라우터. `target_source`는 항목·비중이 실제로 바뀌었거나 출처를 명시했을 때만 기록 — 편집기는 이름만 고쳐도 items를 보낸다) · `portfolio_history_service.py` · `position_aggregator.py` · `returns_calculator.py`
+- `portfolio_crud_service.py`(캐시 무효화는 라우터. `target_source`는 항목·비중이 실제로 바뀌었거나 출처를 명시했을 때만 기록 — 편집기는 이름만 고쳐도 items를 보낸다) · `portfolio_history_service.py` · `position_aggregator.py` · `returns_calculator.py`(XIRR 입출금은 `flows_for_anchoring`을 거칠 것 — 첫 스냅샷 전 자동 가져오기 행이 남으면 기초 잔액이 빠진다)
 - `account_valuation.py` — **계좌 한 개의 금액(총자산·매입원가·손익·주식/예수금 분리)은 `value_account` 하나** — `build_asset_totals`(홈·적립·챌린지)와 overview(자산탭·추천)가 공유. 계좌 금액 규칙을 엔진 쪽에서 따로 고치지 말 것. 홈 주식 수익률의 원가는 보유종목 행이 있는 계좌만(평가액이 보유종목 기준)
 - `composition_calculator.py` — 자산 구성. `exclude_real_estate()`는 목표 진행률·필요수익률 등 "투자자산" 계산 전용(대시보드 총자산 표시엔 미적용)
 - `period_purchase_service.py` — 기간별 매수 수익률(스냅샷 변화로 추정, 수기 BUY 기록 우선). **해외는 `avg_price_usd`로 역산**(원화 평단은 매일 재환산돼 역산 불가). 기록·브로커 market이 달라 `_position_key_aligner`로 정렬

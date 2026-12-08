@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Sequence
 from datetime import date, timedelta
+from typing import Any
 
 from sqlalchemy import and_, asc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import AssetAccount, AssetSnapshot, Transaction
+from app.services.accounts.transaction_import_service import SOURCE_BROKER
 from app.utils.kst import today_kst
 
 _XIRR_INITIAL_RATE = 0.1
@@ -87,6 +90,24 @@ def calc_returns(
     if not (-99 < annualized < 1000):
         return None, cumulative
     return annualized, cumulative
+
+
+def flows_for_anchoring(
+    rows: Sequence[Any], openings: dict[uuid.UUID, tuple[date, float]]
+) -> list[tuple[uuid.UUID | None, date, str, float]]:
+    """`anchored_cashflows`에 넘길 입출금. 증권사에서 가져온 첫 스냅샷 **전** 날짜 행은 뺀다(plans/206).
+
+    가져오기는 연동 시작일 이후만 읽어 그 계좌의 전체 이력이 아니다. 남겨 두면 "첫 스냅샷 전 거래가 있다 = 이력이
+    기초 잔액을 설명한다"로 읽혀 기초 잔액이 빠지고, 일부 입금만으로 평가액 전체를 설명해 XIRR이 튄다. 그 금액은
+    기초 잔액에 이미 들어 있다. rows: account_id·transaction_date·transaction_type·amount·source를 가진 행.
+    """
+    out: list[tuple[uuid.UUID | None, date, str, float]] = []
+    for row in rows:
+        opening = openings.get(row.account_id) if row.account_id is not None else None
+        if row.source == SOURCE_BROKER and opening is not None and row.transaction_date < opening[0]:
+            continue
+        out.append((row.account_id, row.transaction_date, row.transaction_type, float(row.amount)))
+    return out
 
 
 def anchored_cashflows(
@@ -260,7 +281,13 @@ async def calc_xirr(user_id: uuid.UUID, current_total: float, db: AsyncSession) 
         ).all()
     )
     result = await db.execute(
-        select(Transaction.account_id, Transaction.transaction_date, Transaction.transaction_type, Transaction.amount)
+        select(
+            Transaction.account_id,
+            Transaction.transaction_date,
+            Transaction.transaction_type,
+            Transaction.amount,
+            Transaction.source,
+        )
         # 종료값(current_total)은 활성·합산 계좌만 더하므로 입출금도 같은 계좌 집합으로 거른다 —
         # 삭제(soft)·합산 제외 계좌의 입금만 남으면 XIRR이 크게 음수로 왜곡된다. 계좌 미지정 입출금은 유지.
         .outerjoin(AssetAccount, AssetAccount.id == Transaction.account_id)
@@ -274,8 +301,9 @@ async def calc_xirr(user_id: uuid.UUID, current_total: float, db: AsyncSession) 
         )
         .order_by(asc(Transaction.transaction_date))
     )
-    flows = [(row.account_id, row.transaction_date, row.transaction_type, float(row.amount)) for row in result.all()]
+    rows = result.all()
     openings = await get_opening_snapshots(db, account_ids)
+    flows = flows_for_anchoring(rows, openings)
     if not flows and not openings:
         return None, False
 

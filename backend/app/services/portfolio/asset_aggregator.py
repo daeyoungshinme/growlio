@@ -186,7 +186,8 @@ async def _get_daily_change(user_id: uuid.UUID, db: AsyncSession, total_assets_k
 
     가장 최근 스냅샷일(보통 오늘)에 스냅샷이 있는 계좌만 비교한다 — 그날 동기화되지 않은 계좌는 변동 0,
     직전 스냅샷이 없는 새 계좌는 비교에서 뺀다(추가한 금액이 수익으로 보이지 않게). 거래 기록이 없는 입출금
-    (증권 계좌 입금, 수기 계좌 `manual_amount` 수정 — 예수금 수정만 입출금으로 남는다)은 빼지 못해 변동에 섞인다.
+    (자동 가져오기를 끈 증권 계좌 입금, 수기 계좌 `manual_amount` 수정 — 예수금 수정만 입출금으로 남는다)은 빼지 못해
+    변동에 섞인다. 거래에는 시각이 없어, 그날 마지막 동기화 뒤의 입금은 다음 날 변동에 섞인다.
     비율의 분모는 전체 자산에서 변동을 뺀 값(어제 자산 + 그 사이 입출금)이다.
     """
     empty: dict[str, Any] = {"daily_change_krw": None, "daily_change_pct": None, "daily_change_base_date": None}
