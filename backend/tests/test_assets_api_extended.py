@@ -963,7 +963,7 @@ class TestUpdateIsaPnlOverride:
         account.tax_type = "ISA"
         account.isa_manual_cumulative_pnl_krw = None
         db = make_mock_db()
-        db.scalar = AsyncMock(return_value=account)
+        db.scalar = AsyncMock(side_effect=[account, None])  # 계좌 조회 → 소급 배당 합계
         db.refresh = AsyncMock(side_effect=lambda obj: None)
         app = setup_app(user, db)
         with TestClient(app, raise_server_exceptions=False) as client:
@@ -981,7 +981,7 @@ class TestUpdateIsaPnlOverride:
         account.tax_type = "ISA"
         account.isa_manual_cumulative_pnl_krw = None
         db = make_mock_db()
-        db.scalar = AsyncMock(return_value=account)
+        db.scalar = AsyncMock(side_effect=[account, None])  # 계좌 조회 → 소급 배당 합계
         db.refresh = AsyncMock(side_effect=lambda obj: None)
         app = setup_app(user, db)
         with (
@@ -1004,7 +1004,7 @@ class TestUpdateIsaPnlOverride:
         account.isa_baseline_auto_pnl_krw = None
         account.isa_baseline_captured_at = None
         db = make_mock_db()
-        db.scalar = AsyncMock(return_value=account)
+        db.scalar = AsyncMock(side_effect=[account, None])  # 계좌 조회 → 소급 배당 합계
         db.refresh = AsyncMock(side_effect=lambda obj: None)
         app = setup_app(user, db)
         with TestClient(app, raise_server_exceptions=False) as client:

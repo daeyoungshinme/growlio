@@ -9,7 +9,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services.tax.isa_service import calc_account_auto_pnl, calc_isa_contribution_status, get_isa_status_summary
+from app.services.tax.isa_service import (
+    calc_account_auto_pnl,
+    calc_isa_baseline_auto_pnl,
+    calc_isa_contribution_status,
+    get_isa_status_summary,
+)
 from app.utils.kst import today_kst
 
 
@@ -551,6 +556,23 @@ class TestCalcAccountAutoPnl:
         result = await calc_account_auto_pnl(make_user_id, account_id, mock_db)
 
         assert result == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_baseline_excludes_backdated_income_recorded_today(self, mock_db, make_user_id):
+        """오늘 기준을 잡기 전에 들어온 소급 배당은 조회 때 빼므로 기준값에서도 빼 둔다(plans/205)."""
+        account_id = uuid.uuid4()
+        snap = _snapshot(account_id, [_position(qty=10, avg_price=10_000, current_price=12_000)])
+        mock_db.execute = AsyncMock(
+            side_effect=[
+                _snapshots_result([snap]),
+                _dividend_rows_result([(account_id, 30_000.0)]),
+            ]
+        )
+        mock_db.scalar = AsyncMock(return_value=12_000)
+
+        result = await calc_isa_baseline_auto_pnl(make_user_id, account_id, mock_db)
+
+        assert result == pytest.approx(38_000.0)
 
 
 class TestCalcIsaContributionStatus:

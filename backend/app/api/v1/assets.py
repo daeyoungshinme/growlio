@@ -77,7 +77,7 @@ from app.services.accounts.snapshot_service import (
 )
 from app.services.accounts.sync_all_service import get_sync_all_status, is_sync_all_running, run_sync_all
 from app.services.accounts.transaction_import_service import MAX_BACKFILL_DAYS, supports_tx_import
-from app.services.tax.isa_service import calc_account_auto_pnl
+from app.services.tax.isa_service import calc_isa_baseline_auto_pnl
 from app.utils.cache_invalidation import invalidate_asset_account_caches, invalidate_tax_action_items_cache
 from app.utils.cache_keys import sync_lock_key
 from app.utils.currency import require_live_usd_krw
@@ -647,7 +647,7 @@ async def update_isa_pnl_override(
         raise HTTPException(status_code=400, detail="ISA 계좌에만 손익 수동 입력을 설정할 수 있습니다.")
     account.isa_manual_cumulative_pnl_krw = body.cumulative_pnl_krw
     if body.cumulative_pnl_krw is not None:
-        account.isa_baseline_auto_pnl_krw = await calc_account_auto_pnl(current_user.id, account.id, db)
+        account.isa_baseline_auto_pnl_krw = await calc_isa_baseline_auto_pnl(current_user.id, account.id, db)
         account.isa_baseline_captured_at = today_kst()
     else:
         account.isa_baseline_auto_pnl_krw = None

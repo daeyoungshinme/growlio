@@ -190,6 +190,16 @@ async def calc_account_auto_pnl(user_id: uuid.UUID, account_id: uuid.UUID, db: A
     return u["domestic"] + u["overseas"] + dividend.get(account_id, 0.0)
 
 
+async def calc_isa_baseline_auto_pnl(user_id: uuid.UUID, account_id: uuid.UUID, db: AsyncSession) -> float:
+    """수기 누적손익을 오늘 기준으로 저장할 때 함께 둘 자동 추정치.
+
+    조회 때 "기준일 전 날짜·기준일 이후 기록" 배당·이자를 빼므로(`_backdated_income`), 같은 조건에 드는 오늘 이미
+    기록된 행도 여기서 빼 둬야 짝이 맞는다 — 기준일은 날짜뿐이라 저장 전후를 가를 수 없다(plans/205).
+    """
+    auto = await calc_account_auto_pnl(user_id, account_id, db)
+    return auto - await _backdated_income(user_id, account_id, today_kst(), db)
+
+
 async def _calc_unrealized_by_account_and_market(
     account_ids: list[uuid.UUID], db: AsyncSession
 ) -> dict[uuid.UUID, dict[str, float]]:
@@ -235,6 +245,20 @@ async def _calc_unrealized_by_account_and_market(
     return unrealized_by_account
 
 
+async def _backdated_income(user_id: uuid.UUID, account_id: uuid.UUID, captured: date, db: AsyncSession) -> float:
+    """기준일보다 앞선 날짜인데 기준일(KST) 이후에 기록된 배당·이자 합계."""
+    value = await db.scalar(
+        select(func.sum(Transaction.amount)).where(
+            Transaction.user_id == user_id,
+            Transaction.account_id == account_id,
+            Transaction.transaction_type.in_(("DIVIDEND", "INTEREST")),
+            Transaction.transaction_date < captured,
+            Transaction.created_at >= kst_day_start(captured),
+        )
+    )
+    return float(value or 0)
+
+
 async def _calc_backdated_income_after_baseline(
     user_id: uuid.UUID, accounts: Sequence[AssetAccount], db: AsyncSession
 ) -> dict[uuid.UUID, float]:
@@ -242,23 +266,16 @@ async def _calc_backdated_income_after_baseline(
 
     수기 누적손익은 증권사 화면의 그날까지 누계라 그 전 배당을 이미 담고 있다. 기준을 잡을 때의 자동 추정치엔
     그때까지 기록된 행만 있으므로, 나중에 소급 기록된 행이 "신규 배당"으로 더해지면 이중 반영된다(plans/204).
+    기준을 잡은 날 그 전에 기록된 행은 `calc_isa_baseline_auto_pnl`이 기준값에서 미리 빼 둬 상쇄된다.
     """
     total: dict[uuid.UUID, float] = {}
     for acc in accounts:
         captured = acc.isa_baseline_captured_at
         if acc.isa_manual_cumulative_pnl_krw is None or acc.isa_baseline_auto_pnl_krw is None or captured is None:
             continue
-        value = await db.scalar(
-            select(func.sum(Transaction.amount)).where(
-                Transaction.user_id == user_id,
-                Transaction.account_id == acc.id,
-                Transaction.transaction_type.in_(("DIVIDEND", "INTEREST")),
-                Transaction.transaction_date < captured,
-                Transaction.created_at >= kst_day_start(captured),
-            )
-        )
+        value = await _backdated_income(user_id, acc.id, captured, db)
         if value:
-            total[acc.id] = float(value)
+            total[acc.id] = value
     return total
 
 
