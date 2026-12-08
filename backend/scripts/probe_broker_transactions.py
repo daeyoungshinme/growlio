@@ -49,8 +49,8 @@ def _report(title: str, data: dict[str, Any]) -> None:
 
 async def _kiwoom(account, db, cache, start, end) -> None:
     from app.kiwoom.auth import get_access_token
-    from app.kiwoom.client import auth_headers, kiwoom_request
-    from app.kiwoom.history import API_ID_DOMESTIC_TRANSACTIONS, API_ID_OVERSEAS_TRANSACTIONS
+    from app.kiwoom.client import KiwoomApiError, auth_headers, kiwoom_request
+    from app.kiwoom.history import API_ID_DOMESTIC_TRANSACTIONS, API_ID_OVERSEAS_TRANSACTIONS, get_cash_rows
     from app.services.accounts.credential_service import decrypt
 
     token = await get_access_token(
@@ -63,9 +63,9 @@ async def _kiwoom(account, db, cache, start, end) -> None:
         account_id=str(account.id),
     )
     s, e = start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
-    for tp in ("0", "1"):
-        body = {"strt_dt": s, "end_dt": e, "tp": tp, "stk_cd": "", "crnc_cd": "", "gds_tp": "0"}
-        body |= {"frgn_stex_code": "", "dmst_stex_tp": "%"}
+    body = {"strt_dt": s, "end_dt": e, "tp": "1", "stk_cd": "", "crnc_cd": "", "gds_tp": "0"}
+    body |= {"frgn_stex_code": "", "dmst_stex_tp": "%"}
+    try:
         data = await kiwoom_request(
             "POST",
             "/api/dostk/acnt",
@@ -73,18 +73,23 @@ async def _kiwoom(account, db, cache, start, end) -> None:
             headers=auth_headers(token, API_ID_DOMESTIC_TRANSACTIONS),
             json=body,
         )
-        _report(f"키움 국내 kt00015 tp={tp}", data)
-    if account.is_mock_mode:
-        return
-    for tp in ("1", "8"):
-        data = await kiwoom_request(
-            "POST",
-            "/api/us/acnt",
-            is_mock=False,
-            headers=auth_headers(token, API_ID_OVERSEAS_TRANSACTIONS),
-            json={"strt_dt": s, "end_dt": e, "tp": tp},
-        )
-        _report(f"키움 미국 ust21100 tp={tp}", data)
+        _report("키움 국내 kt00015 tp=1", data)
+        if not account.is_mock_mode:
+            data = await kiwoom_request(
+                "POST",
+                "/api/us/acnt",
+                is_mock=False,
+                headers=auth_headers(token, API_ID_OVERSEAS_TRANSACTIONS),
+                json={"strt_dt": s, "end_dt": e, "tp": "1", "krw_repl_skip_yn": "N"},
+            )
+            _report("키움 미국 ust21100 tp=1", data)
+    except KiwoomApiError as exc:
+        print("원본 조회 오류:", exc)
+    # 가져오기가 실제로 저장할 분류 결과(연속조회·기간 나누기 포함)
+    rows = await get_cash_rows(token, start, end, is_mock=account.is_mock_mode)
+    print(f"\n=== 분류 결과 {len(rows)}건 ===")
+    for row in sorted(rows, key=lambda r: r.day):
+        print("   ", row.day, row.kind, row.amount, row.currency, row.ticker or "", row.ticker_name or "")
 
 
 async def _meritz(account, db, cache, start, end, params_json: str | None) -> None:

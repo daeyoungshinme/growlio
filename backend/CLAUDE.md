@@ -108,7 +108,7 @@ core/
   cache_store.py in-memory TTL 캐시. `__bool__`은 항상 참(빈 store가 falsy면 `if cache:`가 쓰기를 건너뜀). **프로세스 로컬** — 인스턴스 2개↑면 무효화 미전파(단일 전제)
 kis/            **해외 거래소 코드 체계가 둘**: 주문/잔고 NASD/NYSE/AMEX vs 시세 NAS/NYS/AMS. **잔고의 NASD는 실전=미국 전체, 모의=나스닥** — ticker로 중복 제거.
                 NYSE Arca ETF(SPY·VOO 등)를 AMEX로 분류 → `exchange_master.resolve_kis_overseas_market()`로 주문·시세 직전 보정(키움은 무보정)
-kiwoom/         rate limit 4/s, return_code=5 = rate limit. `history.py` 거래내역(kt00015·ust21100)은 배당 전용 구분 코드가 없어 적요 문자열로 분류 — 실계좌 문구가 다르면 `scripts/probe_broker_transactions.py`로 확인 후 여기만 고친다
+kiwoom/         rate limit 4/s, return_code=5 = rate limit. `history.py` 거래내역(kt00015·ust21100 `tp=1`)은 유형을 적요 `rmrk_nm`, 방향을 `io_tp`로 가른다 — 거래종류명 "입출금"엔 "출금"이 들어 있어 쓰면 입금이 출금이 된다. 미국 금액은 `fc_*` 칸(원화 칸 0). 문구 확인은 `scripts/probe_broker_transactions.py`
 toss/           **IP 관리에 서버 IP 등록 필수**(미등록 403 edge-blocked). 샌드박스 없음, rate 1/s
 meritz/         **오류가 전부 HTTP 500 + 본문 `rsp_cd`**(입력 오류·rate limit `EGW00200`·토큰 만료까지) — `broker_request(raise_error_body=)`로 본문 코드 판정.
                 성공 코드는 API마다 다름(0000/5766/0001) — 200이면 성공. `mac_address` 헤더 필수(값 검증 없음, 고정 더미). 샌드박스 없음.
