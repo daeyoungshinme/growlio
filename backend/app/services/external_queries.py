@@ -19,7 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import AssetAccount, Transaction
 from app.services.accounts.snapshot_service import get_latest_snapshots_by_account
-from app.services.portfolio.returns_calculator import anchored_cashflows, get_opening_snapshots, xirr_from_cashflows
+from app.services.portfolio.returns_calculator import (
+    anchored_cashflows,
+    flows_for_anchoring,
+    get_opening_snapshots,
+    xirr_from_cashflows,
+)
 from app.utils.kst import today_kst
 
 _FLOW_TYPES = ("DEPOSIT", "WITHDRAWAL")
@@ -89,7 +94,11 @@ async def account_scoped_performance(db: AsyncSession, user_id: uuid.UUID, accou
     rows = (
         await db.execute(
             select(
-                Transaction.account_id, Transaction.transaction_date, Transaction.transaction_type, Transaction.amount
+                Transaction.account_id,
+                Transaction.transaction_date,
+                Transaction.transaction_type,
+                Transaction.amount,
+                Transaction.source,
             )
             .where(
                 Transaction.user_id == user_id,
@@ -99,8 +108,8 @@ async def account_scoped_performance(db: AsyncSession, user_id: uuid.UUID, accou
             .order_by(Transaction.transaction_date)
         )
     ).all()
-    flows = [(row.account_id, row.transaction_date, row.transaction_type, float(row.amount)) for row in rows]
     openings = await get_opening_snapshots(db, list(owned))
+    flows = flows_for_anchoring(rows, openings)
     xirr_pct = None
     net_invested = 0.0
     if flows or openings:

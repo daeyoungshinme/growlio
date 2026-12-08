@@ -13,6 +13,7 @@ from app.services.portfolio.returns_calculator import (
     anchored_cashflows,
     calc_returns,
     calc_xirr,
+    flows_for_anchoring,
     offset_transfer_openings,
     xirr,
     xirr_from_cashflows,
@@ -147,8 +148,10 @@ def _db(account_ids, tx_rows, opening_rows, window_rows=None):
     return db
 
 
-def _tx(account_id, d, tx_type, amount):
-    return SimpleNamespace(account_id=account_id, transaction_date=d, transaction_type=tx_type, amount=amount)
+def _tx(account_id, d, tx_type, amount, source="MANUAL"):
+    return SimpleNamespace(
+        account_id=account_id, transaction_date=d, transaction_type=tx_type, amount=amount, source=source
+    )
 
 
 def _opening(account_id, d, amount):
@@ -210,6 +213,38 @@ class TestAnchoredCashflows:
 
     def test_all_same_day_returns_none(self):
         assert xirr_from_cashflows([(self.TODAY, -100.0), (self.TODAY, 110.0)]) is None
+
+
+class TestFlowsForAnchoring:
+    """증권사 자동 가져오기 행은 연동 시작일 이후 일부라 기초 잔액을 대신하지 못한다(plans/206)."""
+
+    def test_imported_rows_before_opening_are_dropped(self):
+        acc = uuid.uuid4()
+        openings = {acc: (date(2026, 12, 2), 50_000_000.0)}
+        rows = [
+            _tx(acc, date(2026, 8, 30), "DEPOSIT", 5_000_000.0, source="BROKER"),
+            _tx(acc, date(2026, 12, 2), "DEPOSIT", 1_000_000.0, source="BROKER"),
+            _tx(acc, date(2026, 12, 5), "WITHDRAWAL", 300_000.0, source="BROKER"),
+        ]
+
+        flows = flows_for_anchoring(rows, openings)
+
+        assert [f[1] for f in flows] == [date(2026, 12, 2), date(2026, 12, 5)]
+        # 기초 잔액이 빠지지 않고 첫 유출로 남는다
+        cashflows = anchored_cashflows(flows, openings, 52_000_000.0, date(2026, 12, 8))
+        assert cashflows[0] == (date(2026, 12, 2), -50_000_000.0)
+
+    def test_manual_rows_before_opening_are_kept(self):
+        acc = uuid.uuid4()
+        openings = {acc: (date(2026, 12, 2), 50_000_000.0)}
+        rows = [_tx(acc, date(2026, 8, 30), "DEPOSIT", 5_000_000.0)]
+
+        assert len(flows_for_anchoring(rows, openings)) == 1
+
+    def test_imported_rows_without_opening_are_kept(self):
+        rows = [_tx(uuid.uuid4(), date(2026, 8, 30), "DEPOSIT", 5_000_000.0, source="BROKER")]
+
+        assert len(flows_for_anchoring(rows, {})) == 1
 
 
 class TestOffsetTransferOpenings:

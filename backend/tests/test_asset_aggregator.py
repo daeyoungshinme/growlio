@@ -103,6 +103,7 @@ class TestCalcXirr:
                 transaction_date=_one_year_before(today_kst()),
                 transaction_type="DEPOSIT",
                 amount=10_000_000.0,
+                source="MANUAL",
             )
         ]
         mock_db.execute = AsyncMock(return_value=tx_result)
