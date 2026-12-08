@@ -531,6 +531,41 @@ class TestBrokerTransactionImport:
         await pg.commit()
         assert (result.matched, result.created) == (1, 0)
 
+    async def test_two_broker_dividends_same_ticker_day_are_summed(self, pg: AsyncSession):
+        """유니크(계좌·종목·날짜) 때문에 두 번째 행을 못 만든다 — 연결만 하면 금액이 빠져 더한다(plans/204)."""
+        from app.providers.base import BrokerCashEvent
+        from app.services.accounts.transaction_import_service import apply_cash_events
+
+        account = await self._account(pg)
+        day = today_kst() - timedelta(days=1)
+        events = [
+            BrokerCashEvent(kind="DIVIDEND", day=day, amount=1_000, currency="KRW", broker_key="s1", ticker="005930"),
+            BrokerCashEvent(kind="DIVIDEND", day=day, amount=500, currency="KRW", broker_key="s2", ticker="005930"),
+        ]
+        result, _ = await apply_cash_events(pg, account, events, None)
+        await pg.commit()
+        again, _ = await apply_cash_events(pg, account, events, None)
+        rows = (await pg.execute(select(Transaction).where(Transaction.account_id == account.id))).scalars().all()
+        assert [float(r.amount) for r in rows] == [1_500.0]
+        assert (result.created, result.updated, again.updated) == (1, 1, 0)
+
+    async def test_monthly_interest_row_retyped_by_user_is_left_alone(self, pg: AsyncSession):
+        from app.providers.base import BrokerCashEvent
+        from app.services.accounts.transaction_import_service import apply_cash_events
+
+        account = await self._account(pg)
+        day = today_kst()
+        first = BrokerCashEvent(kind="INTEREST", day=day, amount=100, currency="KRW", broker_key="r1")
+        await apply_cash_events(pg, account, [first], None)
+        row = await pg.scalar(select(Transaction).where(Transaction.account_id == account.id))
+        assert row is not None
+        row.transaction_type = "DEPOSIT"
+        await pg.commit()
+        second = BrokerCashEvent(kind="INTEREST", day=day, amount=50, currency="KRW", broker_key="r2")
+        result, _ = await apply_cash_events(pg, account, [first, second], None)
+        await pg.refresh(row)
+        assert (row.transaction_type, float(row.amount), result.updated) == ("DEPOSIT", 100.0, 0)
+
     async def test_monthly_interest_grows_then_stays_deleted(self, pg: AsyncSession):
         from app.providers.base import BrokerCashEvent
         from app.services.accounts.transaction_import_service import apply_cash_events, forget_deleted_transaction

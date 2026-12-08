@@ -258,7 +258,8 @@ async def _upsert_monthly_interest(
     if ledger.status != STATUS_IMPORTED or ledger.transaction_id is None or total <= 0:
         return
     row = await db.get(Transaction, ledger.transaction_id)
-    if row is None:
+    # 사용자가 유형을 바꾼 행은 더 이상 이 달 이자 합계가 아니다 — 덮어쓰지 않는다
+    if row is None or row.transaction_type != "INTEREST" or row.source != SOURCE_BROKER:
         return
     if abs(float(row.amount) - total) < 0.005 and row.transaction_date == last_day and row.notes == notes:
         return
@@ -329,6 +330,12 @@ async def apply_cash_events(
             )
 
         match = await _find_match(db, account, event.kind, amount_krw, event.day, ticker)
+        if match is not None and event.kind == "DIVIDEND" and match.source == SOURCE_BROKER:
+            # 같은 종목·같은 날 증권사 배당이 두 줄(잔고 유형별 배정 등) — 유니크(계좌·종목·날짜)라 행을 나눌 수
+            # 없으니 먼저 가져온 행에 더한다. 연결만 하면 두 번째 금액이 빠진다
+            match.amount = round(float(match.amount) + amount_krw, 2)
+            years.add(match.transaction_date.year)
+            result.updated += 1
         if match is not None:
             db.add(
                 BrokerTransactionImport(

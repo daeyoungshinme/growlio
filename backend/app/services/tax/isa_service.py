@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import date
 from typing import TypedDict
 
@@ -16,7 +17,7 @@ from app.services.accounts._account_queries import active_accounts_stmt
 from app.services.accounts._snapshot_queries import latest_snapshot_subquery
 from app.services.etf.etf_index_classifier import classify_holding, exposure_region
 from app.services.tax.tax_service import get_tax_rates
-from app.utils.kst import today_kst
+from app.utils.kst import kst_day_start, today_kst
 
 ISA_MATURITY_YEARS = 3
 _ISA_TAX_FREE_LIMIT: dict[str, int] = {"GENERAL": 2_000_000, "PREFERENTIAL": 4_000_000}
@@ -101,6 +102,7 @@ async def get_isa_status_summary(user_id: uuid.UUID, db: AsyncSession) -> IsaSta
     account_ids = [acc.id for acc in accounts]
     unrealized_by_account = await _calc_unrealized_by_account_and_market(account_ids, db)
     dividend_by_account = await _calc_dividend_total_by_account(user_id, account_ids, db)
+    late_by_account = await _calc_backdated_income_after_baseline(user_id, accounts, db)
 
     today = today_kst()
     rates = get_tax_rates(today.year)
@@ -115,8 +117,10 @@ async def get_isa_status_summary(user_id: uuid.UUID, db: AsyncSession) -> IsaSta
         if manual_pnl is None:
             effective_pnl = auto_pnl
         elif baseline_auto_pnl is not None:
-            # baseline 저장 시점 이후의 auto_pnl 변화분(가격변동·신규배당)을 기준값에 더한다
-            effective_pnl = float(manual_pnl) + (auto_pnl - float(baseline_auto_pnl))
+            # baseline 저장 시점 이후의 auto_pnl 변화분(가격변동·신규배당)을 기준값에 더한다. 기준일 전 배당을
+            # 나중에 기록한 행(증권사 자동 가져오기의 과거 내역·소급 입력)은 수기 값에 이미 들어 있어 뺀다
+            late = late_by_account.get(acc.id, 0.0)
+            effective_pnl = float(manual_pnl) + (auto_pnl - late - float(baseline_auto_pnl))
         else:
             # 레거시 계좌: baseline 스냅샷이 없어 델타를 계산할 수 없으므로 완전 대체 유지
             effective_pnl = float(manual_pnl)
@@ -229,6 +233,33 @@ async def _calc_unrealized_by_account_and_market(
             "domestic_taxed_etf": taxed_etf,
         }
     return unrealized_by_account
+
+
+async def _calc_backdated_income_after_baseline(
+    user_id: uuid.UUID, accounts: Sequence[AssetAccount], db: AsyncSession
+) -> dict[uuid.UUID, float]:
+    """수기 누적손익 기준일보다 앞선 날짜인데 기준일 이후에 기록된 배당·이자 합계(계좌별).
+
+    수기 누적손익은 증권사 화면의 그날까지 누계라 그 전 배당을 이미 담고 있다. 기준을 잡을 때의 자동 추정치엔
+    그때까지 기록된 행만 있으므로, 나중에 소급 기록된 행이 "신규 배당"으로 더해지면 이중 반영된다(plans/204).
+    """
+    total: dict[uuid.UUID, float] = {}
+    for acc in accounts:
+        captured = acc.isa_baseline_captured_at
+        if acc.isa_manual_cumulative_pnl_krw is None or acc.isa_baseline_auto_pnl_krw is None or captured is None:
+            continue
+        value = await db.scalar(
+            select(func.sum(Transaction.amount)).where(
+                Transaction.user_id == user_id,
+                Transaction.account_id == acc.id,
+                Transaction.transaction_type.in_(("DIVIDEND", "INTEREST")),
+                Transaction.transaction_date < captured,
+                Transaction.created_at >= kst_day_start(captured),
+            )
+        )
+        if value:
+            total[acc.id] = float(value)
+    return total
 
 
 async def _calc_dividend_total_by_account(
