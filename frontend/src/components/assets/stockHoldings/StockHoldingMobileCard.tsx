@@ -6,7 +6,8 @@ import { weightBarColor } from "@/utils/dividendUtils";
 import type { DividendYield } from "@/types";
 import { marketLabel } from "@/constants/markets";
 import DividendMonthsChips from "./DividendMonthsChips";
-import { annualDividendLabel, type Agg } from "./holdings";
+import { annualDividendLabel, type Agg, type HoldingOrderActions } from "./holdings";
+import HoldingOrderButtons from "./HoldingOrderButtons";
 import DayChange from "./DayChange";
 
 function DetailItem({
@@ -38,6 +39,7 @@ interface Props {
   divError: boolean;
   expanded: boolean;
   onToggle: () => void;
+  orderActions?: HoldingOrderActions;
 }
 
 export default function StockHoldingMobileCard({
@@ -48,6 +50,7 @@ export default function StockHoldingMobileCard({
   divError,
   expanded,
   onToggle,
+  orderActions,
 }: Props) {
   const divReady = !divLoading && !divError && divData;
   const annualDiv = divReady ? annualDividendLabel(divData, agg.total_qty) : null;
@@ -146,6 +149,9 @@ export default function StockHoldingMobileCard({
                 </li>
               ))}
             </ul>
+          )}
+          {orderActions && (
+            <HoldingOrderButtons agg={agg} onOrder={orderActions.onOrder} className="mt-2.5" />
           )}
         </div>
       )}

@@ -1,6 +1,7 @@
 import type { ExecutionOrderItem, RebalancingAnalysis, RebalancingItem } from "@/api/rebalancing";
 import { DOMESTIC_MARKETS, isOverseasMarket } from "@/constants/markets";
 import { CASH_EQUIVALENT_TICKER, CASH_TICKER, KR_PROPERTY_MARKET } from "@/constants/assets";
+import { isTaxDeferredTaxType } from "@/utils/accounts";
 
 export const TRADING_FEE_RATE = 0.00014; // 0.014% 수수료 (한국투자증권 기준)
 
@@ -54,9 +55,6 @@ export function getActionableItems(analysis: RebalancingAnalysis): RebalancingIt
   );
 }
 
-/** 해외 종목을 살 수 없는 절세 계좌 — 백엔드 `TAX_DEFERRED_TAX_TYPES`와 같은 집합 */
-const TAX_DEFERRED_TAX_TYPES = new Set(["ISA", "PENSION_SAVINGS", "IRP"]);
-
 function isDomesticMarket(market: string): boolean {
   return DOMESTIC_MARKETS.includes(market.toUpperCase());
 }
@@ -88,8 +86,7 @@ export function buyItemForAccount(
   items: RebalancingItem[],
   taxType: string | undefined,
 ): RebalancingItem {
-  if (!taxType || !TAX_DEFERRED_TAX_TYPES.has(taxType) || item.group_role !== "PRIMARY")
-    return item;
+  if (!isTaxDeferredTaxType(taxType) || item.group_role !== "PRIMARY") return item;
   const hit = overseasPrimaryBuyGroups(items).find(({ primary }) => primary.ticker === item.ticker);
   if (!hit) return item;
   const { group, alt } = hit;
@@ -119,8 +116,7 @@ export function canBuyInAccount(
   items: RebalancingItem[],
   taxType: string | undefined,
 ): boolean {
-  if (!taxType || !TAX_DEFERRED_TAX_TYPES.has(taxType) || !isOverseasMarket(item.market))
-    return true;
+  if (!isTaxDeferredTaxType(taxType) || !isOverseasMarket(item.market)) return true;
   return buyItemForAccount(item, items, taxType) !== item;
 }
 

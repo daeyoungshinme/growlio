@@ -9,7 +9,12 @@ import { INPUT_SM } from "@/constants/inputStyles";
 import { TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
 import StockHoldingMobileCard from "./stockHoldings/StockHoldingMobileCard";
 import StockHoldingsDesktopTable from "./stockHoldings/StockHoldingsDesktopTable";
-import { holdingKey, type AggSortKey, type SortState } from "./stockHoldings/holdings";
+import {
+  holdingKey,
+  type AggSortKey,
+  type HoldingOrderActions,
+  type SortState,
+} from "./stockHoldings/holdings";
 
 const MOBILE_CARD_VIRTUALIZE_THRESHOLD = 10;
 const MOBILE_CARD_HEIGHT = 64; // 접힌 카드(2줄) 추정 높이 (px) — 실제 높이는 measureElement로 실측
@@ -21,6 +26,8 @@ interface Props {
   dayChangeMap?: Record<string, number>;
   divLoading: boolean;
   divError: boolean;
+  /** 주문 가능한 계좌 하나를 골랐을 때만 — 행 매수·매도와 "종목 매수" 버튼(plans/208) */
+  orderActions?: HoldingOrderActions;
 }
 
 const MOBILE_SORT_OPTIONS: { key: AggSortKey; label: string }[] = [
@@ -31,7 +38,14 @@ const MOBILE_SORT_OPTIONS: { key: AggSortKey; label: string }[] = [
   { key: "weight_in_stock", label: "비중순" },
 ];
 
-function StockHoldingsTable({ positions, dividendMap, dayChangeMap, divLoading, divError }: Props) {
+function StockHoldingsTable({
+  positions,
+  dividendMap,
+  dayChangeMap,
+  divLoading,
+  divError,
+  orderActions,
+}: Props) {
   const [sort, setSort] = useState<SortState>({ key: "total_value_krw", dir: "desc" });
   // 데스크톱 표는 여러 행을 펼치고, 모바일 카드는 한 장만 펼친다 — 상태를 나눠 뷰포트 전환 시 규칙이 섞이지 않게 한다
   const [expandedSet, setExpandedSet] = useState<Set<string>>(new Set());
@@ -120,7 +134,18 @@ function StockHoldingsTable({ positions, dividendMap, dayChangeMap, divLoading, 
       <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
         <h3 className="font-semibold text-gray-800 dark:text-gray-200">전체 보유 종목</h3>
         {/* 총 평가액은 바로 위 "주식 총평가액" 요약 카드와 같은 값이라 종목 수만 표시(U3) */}
-        <span className="text-xs text-gray-400 dark:text-gray-500">{aggregated.length}종목</span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-gray-400 dark:text-gray-500">{aggregated.length}종목</span>
+          {orderActions && (
+            <button
+              type="button"
+              onClick={orderActions.onNewBuy}
+              className={`${TOUCH_TARGET_MIN_MOBILE_ONLY} px-3 py-1.5 text-sm border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-950 transition-colors`}
+            >
+              종목 매수
+            </button>
+          )}
+        </div>
       </div>
       {aggregated.length === 0 ? (
         <EmptyState title="보유 종목이 없습니다" compact />
@@ -207,6 +232,7 @@ function StockHoldingsTable({ positions, dividendMap, dayChangeMap, divLoading, 
                               divError={divError}
                               expanded={expandedCard === key}
                               onToggle={() => toggleSingle(key)}
+                              orderActions={orderActions}
                             />
                           </div>
                         );
@@ -225,6 +251,7 @@ function StockHoldingsTable({ positions, dividendMap, dayChangeMap, divLoading, 
                             divError={divError}
                             expanded={expandedCard === key}
                             onToggle={() => toggleSingle(key)}
+                            orderActions={orderActions}
                           />
                         </div>
                       );
@@ -245,6 +272,7 @@ function StockHoldingsTable({ positions, dividendMap, dayChangeMap, divLoading, 
                   dayChangeMap={dayChangeMap}
                   divLoading={divLoading}
                   divError={divError}
+                  orderActions={orderActions}
                 />
               )}
             </>

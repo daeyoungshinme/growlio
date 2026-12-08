@@ -30,11 +30,13 @@ import EmptyState from "@/components/common/EmptyState";
 const TRIGGER_LABEL: Record<string, string> = {
   MANUAL: "수동",
   AUTO: "자동",
+  DIRECT: "직접 주문",
 };
 
 const TRIGGER_COLOR: Record<string, string> = {
   MANUAL: "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300",
   AUTO: "bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300",
+  DIRECT: "bg-violet-100 dark:bg-violet-900 text-violet-700 dark:text-violet-300",
 };
 
 const STRATEGY_LABEL: Record<string, string> = {
@@ -71,9 +73,12 @@ function ExecutionRow({ item }: { item: RebalancingExecutionSummary }) {
           >
             {TRIGGER_LABEL[item.triggered_by] ?? item.triggered_by}
           </span>
-          <span className="text-xs text-gray-500 dark:text-gray-400">
-            {STRATEGY_LABEL[item.strategy] ?? item.strategy}
-          </span>
+          {/* 직접 주문은 한 건이라 실행 전략(매도+매수 등)이 의미 없다 */}
+          {item.triggered_by !== "DIRECT" && (
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              {STRATEGY_LABEL[item.strategy] ?? item.strategy}
+            </span>
+          )}
           <span className="text-sm text-gray-800 dark:text-gray-200">
             {fmtDateTime(item.executed_at)}
           </span>

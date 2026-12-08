@@ -62,6 +62,10 @@ export const QUERY_KEYS = {
   settings: ["settings"] as const,
   /** 서버 자동 점검 중단 구간(plans/158 A) — 사용자 무관 전역 값 */
   automationHealth: ["automation-health"] as const,
+  /** 계좌별 직접 주문 화면(plans/208) — 국내·미국 장 열림 여부, 주문 종목 현재가 */
+  marketStatus: ["market-status"] as const,
+  orderStockPrice: (ticker: string, market: string, accountId: string) =>
+    ["order-stock-price", ticker, market, accountId] as const,
   exchangeRate: ["exchange-rate"] as const,
   usdKrwOn: (date: string) => ["usd-krw-on", date] as const,
   exchangeRateAlerts: ["exchange-rate-alerts"] as const,

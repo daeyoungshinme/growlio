@@ -7,6 +7,7 @@ from app.api.v1 import (
     backtest,
     challenges,
     dashboard,
+    direct_order,
     dividends,
     economic_indicators,
     external,
@@ -46,6 +47,7 @@ router.include_router(challenges.router)
 router.include_router(backtest.router)
 router.include_router(rebalancing.router)
 router.include_router(rebalancing_execution.router)
+router.include_router(direct_order.router)
 router.include_router(rebalancing_plan.router)
 router.include_router(rebalancing_plan_public.router)
 router.include_router(alerts.router)

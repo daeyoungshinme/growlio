@@ -10,9 +10,11 @@ import {
   holdingKey,
   type Agg,
   type AggSortKey,
+  type HoldingOrderActions,
   type SortState,
 } from "./holdings";
 import DayChange from "./DayChange";
+import HoldingOrderButtons from "./HoldingOrderButtons";
 
 function SortTh({
   k,
@@ -62,6 +64,7 @@ interface Props {
   dayChangeMap?: Record<string, number>;
   divLoading: boolean;
   divError: boolean;
+  orderActions?: HoldingOrderActions;
 }
 
 /** 배당 두 칸(투자배당율·배당월) — 로딩·오류·데이터 없음 상태를 한곳에서 그린다 */
@@ -132,6 +135,7 @@ export default function StockHoldingsDesktopTable({
   dayChangeMap,
   divLoading,
   divError,
+  orderActions,
 }: Props) {
   return (
     <div className="hidden sm:block overflow-x-auto max-h-[800px] overflow-y-auto">
@@ -171,6 +175,11 @@ export default function StockHoldingsDesktopTable({
             >
               배당월
             </th>
+            {orderActions && (
+              <th scope="col" className={`${PLAIN_TH} w-32`}>
+                주문
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -257,6 +266,11 @@ export default function StockHoldingsDesktopTable({
                     divLoading={divLoading}
                     divError={divError}
                   />
+                  {orderActions && (
+                    <td className="py-3 px-4">
+                      <HoldingOrderButtons agg={agg} onOrder={orderActions.onOrder} compact />
+                    </td>
+                  )}
                 </tr>
 
                 {isExpanded &&
@@ -293,6 +307,7 @@ export default function StockHoldingsDesktopTable({
                       <td className="py-2 px-4" />
                       <td className="py-2 px-4" />
                       <td className="py-2 px-3" />
+                      {orderActions && <td className="py-2 px-4" />}
                     </tr>
                   ))}
               </Fragment>

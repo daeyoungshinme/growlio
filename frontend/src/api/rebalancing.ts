@@ -255,7 +255,8 @@ export const createRebalancingExecutionPlan = (
 export interface RebalancingExecutionSummary {
   id: string;
   portfolio_id: string | null;
-  triggered_by: "MANUAL" | "AUTO";
+  /** DIRECT = 자산탭 계좌별 직접 주문(plans/208, 포트폴리오 없음) */
+  triggered_by: "MANUAL" | "AUTO" | "DIRECT";
   strategy: "FULL" | "BUY_ONLY" | "TWO_PHASE";
   total_success: number;
   total_fail: number;

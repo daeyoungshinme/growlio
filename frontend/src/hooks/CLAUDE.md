@@ -32,6 +32,7 @@ _리밸런싱/추천_
 - `useRebalancingUrlState` — rtab·gmode·portfolioId. 탭은 state로 복사하지 않고 URL에서 파생
 - `useRebalancingExecution` — **공개 진입점(barrel)**. 구현은 `rebalancingExecution/` 패키지지만 직접 import 금지
 - `useAnalysisState` — 분석(기본은 동기화 기준 예수금, 결과 5분 재사용). 실시간 예수금은 "실시간 잔고로 다시 분석"(`live: true`)에서만 — 합계가 아니라 **원화 예수금 변화분**(`deposit_krw_delta`)만 보낸다(합계로 바꾸면 달러·수기 계좌 예수금이 빠진다)
+- `useDirectOrder` — 계좌별 직접 주문(`POST /orders/direct`) 상태. 멱등 키 규칙은 리밸런싱 실행과 같다(409 "이미 접수"만 접수 불명으로 키 유지 — 운영 서버 키움 차단 409는 주문이 안 나간 거라 새 키)
 - `useRebalancingBalances` · `useRebalancingPrices` · `useAllocationHistory` · `useOptimizationSuggestions` · `useBacktestDateRange` · `useGoalSettings`
 - `useAlertCrud` · `useRebalancingAlertForm`(`useRebalancingAlertQueries`·`useRebalancingAlertFormState`)
 - `useSyncAccounts` — 여러 계좌 동기화(동시 3개) + 무효화(`run`이 전부 성공 여부, `runWithResult`가 실패 수 반환). `sync_paused` 계좌는 빼고(계좌 목록은 없으면 받아 옴), **전부 빠지면 동기화 없이 성공**으로 본다 — 재분석이 막히지 않게
