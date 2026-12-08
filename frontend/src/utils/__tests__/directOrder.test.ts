@@ -24,6 +24,17 @@ describe("directOrder 규칙 (plans/208)", () => {
     expect(isOrderableMarket("NASDAQ")).toBe(true);
     expect(isOrderableMarket("MEX")).toBe(false);
     expect(isOrderableMarket("TOKYO")).toBe(false);
+    // 실행기가 국내(KRX) 주문으로 보내는 시장 — 서버 DIRECT_ORDER_MARKETS와 같게(plans/209)
+    expect(isOrderableMarket("TSE")).toBe(false);
+    expect(isOrderableMarket("HKEX")).toBe(false);
+    expect(isOrderableMarket("NASDAQ_US")).toBe(false);
+    expect(isOrderableMarket("US")).toBe(false);
+    expect(isOrderableMarket("amex")).toBe(true);
+  });
+
+  it("주문할 수 없는 시장 종목은 차단 사유를 낸다", () => {
+    const tse = { ticker: "7203", name: "Toyota", market: "TSE" };
+    expect(orderBlockReason({ ...base, stock: tse })).toMatch("국내·미국");
   });
 
   it("해외는 지정가, 국내는 시장가가 기본", () => {

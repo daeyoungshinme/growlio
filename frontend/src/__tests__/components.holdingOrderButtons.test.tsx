@@ -63,6 +63,21 @@ describe("StockHoldingsTable 주문 버튼", () => {
     );
   });
 
+  it("주문할 수 없는 시장(도쿄 등) 행엔 버튼 대신 안내를 보인다", () => {
+    renderWithProviders(
+      <StockHoldingsTable
+        positions={[{ ...POSITION, ticker: "7203", name: "Toyota", market: "TSE" }]}
+        dividendMap={{}}
+        divLoading={false}
+        divError={false}
+        orderActions={{ onOrder: vi.fn(), onNewBuy: vi.fn() }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Toyota 매수" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Toyota 매도" })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/주문 불가|주문할 수 없어요/).length).toBeGreaterThan(0);
+  });
+
   it("버튼이 없을 땐 안내 문구를 보인다(전체 계좌 보기)", () => {
     renderTable(undefined, "계좌를 선택하면 매수·매도할 수 있어요");
     expect(screen.getByText("계좌를 선택하면 매수·매도할 수 있어요")).toBeInTheDocument();
