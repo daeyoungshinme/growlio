@@ -33,8 +33,11 @@ import {
   TOUCH_TARGET_COMPACT_MOBILE_ONLY,
 } from "@/constants/uiSizes";
 import { SELECT_SM } from "@/constants/inputStyles";
+import type { HoldingOrderActions } from "@/components/assets/stockHoldings/holdings";
+import type { OrderHolding, OrderSide, OrderStock } from "@/components/assets/order/directOrder";
 import {
   horizonTaggedAccounts,
+  isOrderExecutableAccount,
   isPortfolioAccount,
   isStockAccount,
   isSyncableAccount,
@@ -45,6 +48,10 @@ import { accountsQuery, dailyChangesQuery, portfolioOverviewQuery } from "@/api/
 import PageLoadError from "@/components/common/PageLoadError";
 
 const AllocationCard = lazy(() => import("../components/portfolio/AllocationCard"));
+const DirectOrderModal = lazy(() => import("../components/assets/order/DirectOrderModal"));
+
+/** 주문 창 대상 — 보유 행에서 열면 종목·방향, "종목 매수"면 빈 검색(initial 없음) */
+type OrderTarget = { initial: { stock: OrderStock; side: OrderSide } | null };
 
 const SYNC_BUTTON_CLASS = `${TOUCH_TARGET_MIN_MOBILE_ONLY} gap-1.5 px-3 py-1.5 text-sm border border-blue-300 dark:border-blue-700 text-blue-600 dark:text-blue-400 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-950 disabled:opacity-50 transition-colors`;
 /** 자산탭 계좌별 추이 카드 접힘 상태 — 홈 카드와 따로(기본 접힘) */
@@ -104,6 +111,7 @@ export default function PortfolioPage() {
   const dismissFailedAccounts = useSyncStore((s) => s.dismissFailedAccounts);
   const [retryingAccountId, setRetryingAccountId] = useState<string | null>(null);
   const [isSyncingSelected, setIsSyncingSelected] = useState(false);
+  const [orderTarget, setOrderTarget] = useState<OrderTarget | null>(null);
 
   const tabContentRef = useRef<HTMLDivElement>(null);
   useSwipeTabs(tabContentRef, TABS, tab, handleTabChange);
@@ -195,6 +203,39 @@ export default function PortfolioPage() {
   const stockAccounts = useMemo(
     () => data?.accounts.filter((a) => isPortfolioAccount(a.asset_type)) ?? [],
     [data],
+  );
+
+  // 계좌별 직접 주문(plans/208) — 주문 가능한 계좌 하나를 골랐을 때만. 전체 보기는 어느 계좌 주문인지 모호하다
+  const orderAccount =
+    selectedAccount && isOrderExecutableAccount(selectedAccount.asset_type)
+      ? selectedAccount
+      : null;
+  const orderHoldings = useMemo<OrderHolding[]>(
+    () =>
+      orderAccount
+        ? (data?.all_positions ?? [])
+            .filter((p) => p.account_id === orderAccount.id)
+            .map((p) => ({ ticker: p.ticker, name: p.name, market: p.market, qty: p.qty }))
+        : [],
+    [data, orderAccount],
+  );
+  // StockHoldingsTable이 memo라 계좌가 바뀔 때만 새 객체를 만든다
+  const orderActions = useMemo<HoldingOrderActions | undefined>(
+    () =>
+      orderAccount
+        ? {
+            onOrder: (agg, side) =>
+              setOrderTarget({
+                initial: {
+                  stock: { ticker: agg.ticker, name: agg.name, market: agg.market },
+                  side,
+                },
+              }),
+            onNewBuy: () => setOrderTarget({ initial: null }),
+          }
+        : undefined,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 계좌 id가 같으면 같은 동작이다
+    [orderAccount?.id],
   );
 
   if (isLoading)
@@ -403,6 +444,7 @@ export default function PortfolioPage() {
                 dayChangeMap={dayChangeMap}
                 divLoading={divLoading}
                 divError={divError}
+                orderActions={orderActions}
               />
               {/* 계좌를 골랐을 때만 — 전체 합산 추이는 홈 카드와 같아 두지 않는다(plans/144 C1).
                   접힌 동안은 차트 청크·이력을 받지 않는다 */}
@@ -434,6 +476,17 @@ export default function PortfolioPage() {
           </ErrorBoundary>
         )}
       </div>
+      {orderTarget && orderAccount && (
+        <Suspense fallback={null}>
+          <DirectOrderModal
+            key={orderAccount.id}
+            account={orderAccount}
+            holdings={orderHoldings}
+            initial={orderTarget.initial}
+            onClose={() => setOrderTarget(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

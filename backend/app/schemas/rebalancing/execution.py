@@ -48,6 +48,28 @@ class ExecutionRequest(BaseModel):
         return self
 
 
+class DirectOrderRequest(BaseModel):
+    """계좌별 직접 주문(`POST /orders/direct`, plans/208) — 포트폴리오 없이 계좌 하나·종목 하나."""
+
+    account_id: uuid.UUID
+    order: ExecutionOrderItem
+    # 리밸런싱 실행과 달리 구버전 앱 호환이 필요 없어 필수
+    idempotency_key: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+    @model_validator(mode="after")
+    def validate_order(self) -> "DirectOrderRequest":
+        if self.order.quantity < 1:
+            raise ValueError("주문 수량은 1주 이상이어야 합니다.")
+        # 주문 계좌는 본문 account_id 하나 — 항목의 account_id로 다른 계좌를 가리키지 못하게 덮어쓴다
+        self.order.account_id = str(self.account_id)
+        return self
+
+
+class MarketStatus(BaseModel):
+    kr_open: bool
+    us_open: bool
+
+
 class ExecutionPlanOverride(BaseModel):
     """대기 계획 생성(`/quick-execute`) 시 저장된 알림 설정 대신 사용할 화면 값 override."""
 
@@ -160,7 +182,7 @@ class ExecutionResult(BaseModel):
 class RebalancingExecutionSummary(BaseModel):
     id: uuid.UUID
     portfolio_id: uuid.UUID | None
-    triggered_by: str  # "MANUAL" | "AUTO"
+    triggered_by: str  # "MANUAL" | "AUTO" | "DIRECT"(계좌별 직접 주문)
     strategy: str  # "FULL" | "BUY_ONLY" | "TWO_PHASE"
     total_success: int
     total_fail: int

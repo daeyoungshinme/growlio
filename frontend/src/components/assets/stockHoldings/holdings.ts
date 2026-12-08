@@ -12,6 +12,12 @@ export interface SortState {
 
 export type Agg = ReturnType<typeof groupPositionsByTicker>[number];
 
+/** 계좌 하나를 골랐을 때 보유 행·목록 머리의 주문 버튼(plans/208) — 참조가 바뀌면 memo 표가 다시 그려진다 */
+export interface HoldingOrderActions {
+  onOrder: (agg: Agg, side: "BUY" | "SELL") => void;
+  onNewBuy: () => void;
+}
+
 /** 종목 행·카드·배당맵이 공유하는 키 */
 export function holdingKey(agg: Agg): string {
   return `${agg.ticker}-${agg.market}`;

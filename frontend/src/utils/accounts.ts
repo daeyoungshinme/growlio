@@ -5,6 +5,8 @@ import {
   SYNCABLE_DATA_SOURCES,
   ORDER_EXECUTABLE_ASSET_TYPES,
   BROKER_BALANCE_ASSET_TYPES,
+  MOCK_CAPABLE_ASSET_TYPES,
+  TAX_DEFERRED_TAX_TYPES,
 } from "@/constants";
 import type { AccountRow } from "@/types";
 
@@ -59,4 +61,15 @@ export function isOrderExecutableAccount(assetType: string): boolean {
 /** 사용자 확인 없이 주문하는 자동 실행 계좌로 고를 수 있는지 판별 (account.asset_type 전달). */
 export function isAutoExecutableAccount(assetType: string): boolean {
   return AUTO_EXECUTABLE_ASSET_TYPES.includes(assetType);
+}
+
+/** 모의투자로 주문이 나가는 계좌인지 — 백엔드 `uses_mock_trading`과 같은 규칙.
+ *  `is_mock_mode` 기본값이 true라 수기·토스·메리츠 계좌도 true로 저장돼 있어 컬럼만 보면 안 된다. */
+export function usesMockTrading(account: { is_mock_mode: boolean; asset_type: string }): boolean {
+  return account.is_mock_mode && MOCK_CAPABLE_ASSET_TYPES.includes(account.asset_type);
+}
+
+/** 해외 상장 종목을 살 수 없는 절세 계좌(ISA·연금) — 백엔드 `TAX_DEFERRED_TAX_TYPES`와 같은 집합 */
+export function isTaxDeferredTaxType(taxType: string | null | undefined): boolean {
+  return !!taxType && TAX_DEFERRED_TAX_TYPES.includes(taxType);
 }

@@ -19,6 +19,7 @@ portfolios.py            포트폴리오 CRUD — 항목은 단독 종목 또는
 portfolio_analysis.py    /portfolio/{overview,allocation-history,risk,rebalancing-strategy,index-exposure}. overview는 `account_id` 하나 또는 `account_ids` 반복(최대 50) — 여러 계좌는 한 요청으로(라우트 10/분)
 rebalancing.py           리밸런싱 분석(portfolios/{id}/analyze) + 목표 역산 추천(goal-recommendation/{by-horizon,by-age}) + expected-metrics + candidates/overlap + broker-balance(/{id}, -all) + drift-summary + composite-signal
 rebalancing_execution.py 주문 실행·이력 + 미체결 취소(POST /history/results/{id}/cancel)
+direct_order.py          계좌별 직접 주문 POST /orders/direct(포트폴리오 없이 `execute_rebalancing`, 이력 `triggered_by=DIRECT`) + GET /orders/market-status(경고 표시용 — 장 밖 주문은 막지 않음)
 rebalancing_plan.py      대기 플랜 조회/취소/승인 + 환전 대기 재매수(retry-fx) (인증 필요)
 rebalancing_plan_public.py 이메일 링크 토큰 액션 — **인증 없음, Depends(get_current_user) 사용 금지**
 settings.py              DART 키 + 목표/알림 설정 + GET /automation-health(서버 자동 점검 중단 구간, 전역 값) (브로커 자격증명은 assets.py 소관)
