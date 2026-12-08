@@ -219,6 +219,15 @@ export default function PortfolioPage() {
         : [],
     [data, orderAccount],
   );
+  // 버튼이 없는 이유 — 전체 보기에선 계좌를 고르라고, 토스·수기 계좌면 주문 불가라고 알린다
+  const hasOrderableAccount = accountOptions.some((a) => isOrderExecutableAccount(a.asset_type));
+  const orderHint = !hasOrderableAccount
+    ? undefined
+    : !selectedAccount
+      ? "위에서 한국투자·키움·메리츠 계좌를 선택하면 종목을 바로 매수·매도할 수 있어요"
+      : orderAccount
+        ? undefined
+        : "이 계좌는 앱에서 주문할 수 없어요(한국투자·키움·메리츠 연동 계좌만 가능)";
   // StockHoldingsTable이 memo라 계좌가 바뀔 때만 새 객체를 만든다
   const orderActions = useMemo<HoldingOrderActions | undefined>(
     () =>
@@ -445,6 +454,7 @@ export default function PortfolioPage() {
                 divLoading={divLoading}
                 divError={divError}
                 orderActions={orderActions}
+                orderHint={orderHint}
               />
               {/* 계좌를 골랐을 때만 — 전체 합산 추이는 홈 카드와 같아 두지 않는다(plans/144 C1).
                   접힌 동안은 차트 청크·이력을 받지 않는다 */}
