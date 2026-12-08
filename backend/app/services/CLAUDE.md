@@ -54,7 +54,7 @@
 - `tax_service.py` — 연도별 세금 추정·종합과세·건보 피부양자. 해외 실현손익은 직접 조회하지 않고 `overseas_realized_krw` 인자로 받음
 - `overseas_realized_service.py` — 해외 실현손익. KIS 실전은 브로커, 그 외는 해외 SELL `TradeRecord`(KIS 실전 계좌 기록은 이중 집계 방지로 무시). sync 무효화는 종목 **또는 수량** 변화(`holdings_changed`). KIS 계좌는 **계좌별 짧은 세션**(토큰 발급이 commit — 요청 세션 공유 금지)
 - `tax_action_service.py` — 절세 액션 플랜(조회·조합). 세법 수치 `_DEDUCTION_RULES` 연도별 테이블과 액션 빌더(순수)는 `tax_action_builders.py`, 해외 이익실현·손실수확·연말 귀속 마감일(12월 마지막 NYSE 거래일 − 2거래일)은 `tax_action_overseas.py`
-- `pension_contribution_service.py` · `isa_service.py`(일반계좌 대비 절세액 — 국내상장 해외·채권형 ETF 평가이익은 과세(`is_taxable_domestic_listed_etf`), 시장 코드만 보면 KOSPI라 비과세로 샌다. 수기 누적손익 기준선 이후 가져온 **기준선 이전 날짜** 배당·이자는 수기 값에 이미 있어 뺀다)
+- `pension_contribution_service.py` · `isa_service.py`(일반계좌 대비 절세액 — 국내상장 해외·채권형 ETF 평가이익은 과세(`is_taxable_domestic_listed_etf`), 시장 코드만 보면 KOSPI라 비과세로 샌다. 수기 누적손익 기준선 이후 가져온 **기준선 이전 날짜** 배당·이자는 수기 값에 이미 있어 뺀다 — 기준일이 날짜뿐이라 저장할 때도 `calc_isa_baseline_auto_pnl`로 같은 조건을 빼 짝을 맞춘다)
 
 **알림 (`alerts/`)**
 - `alert_service.py` — 공통 저장·조회·격리 루프(rollback 뒤 행 객체는 refresh 후 사용), `already_sent_alert_today`. 한 채널이라도 성공해야 발동 기록. 주가 알림 목표가는 `currency`대로 — 미국 종목 새 알림은 **USD**(원시가 `fetch_prices_batch`, 환율 무관), 국내·옛 해외 알림은 KRW(해외는 `fetch_prices_batch_krw(require_live_rate=True)`, 실환율 없으면 판정 건너뜀). 통화를 안 보내는 구버전 앱은 KRW. 체크 함수 re-export 없음
