@@ -62,6 +62,16 @@ class TestDirectOrderSchema:
         with pytest.raises(ValidationError):
             _body(quantity=quantity)
 
+    @pytest.mark.parametrize("market", ["KOSPI", "KOSDAQ", "KRX", "NYSE", "nasdaq", "AMEX"])
+    def test_accepts_markets_the_executor_routes(self, market):
+        assert _body(market=market).order.market == market
+
+    @pytest.mark.parametrize("market", ["TSE", "HKEX", "LSE", "NASDAQ_US", "US", "MEX", ""])
+    def test_rejects_markets_the_executor_would_send_to_krx(self, market):
+        # 실행기는 NYSE·NASDAQ·AMEX 밖의 해외 시장을 국내(KRX) 주문으로 보낸다(plans/209)
+        with pytest.raises(ValidationError, match="국내·미국"):
+            _body(ticker="7203", market=market)
+
     def test_limit_requires_price(self):
         with pytest.raises(ValidationError):
             _body(order_type="LIMIT")
