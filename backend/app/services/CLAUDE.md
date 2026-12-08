@@ -11,7 +11,7 @@
 - `credential_service.py` — AES-256 암복호화
 - `asset_service.py` — 계좌별 sync + `sync_account_now`(assets `/sync` 전용 — 사용자가 누른 동기화라 "해외 없음" 표식 `has_overseas_key`를 지우고 다시 조회한다. 정기 잡·전체 갱신은 표식을 쓴다)
 - `asset_credential_service.py` — 브로커 자격증명 검증·삭제
-- `transaction_import_service.py` — 증권사 입출금·배당 자동 가져오기(동기화 커밋 뒤 `sync_account`가 부르고 **실패는 삼켜 Sentry만**). 매번 10일 겹쳐 읽고 장부로 멱등, 직접 입력·nestlio 행과 같은 계좌·유형·금액·±3일이면 새로 안 만들고 연결. 달러는 증권사 환율 → 그날 종가, 둘 다 없으면 저장 안 함(다음 동기화가 재시도). **이자는 (월·통화)별 한 행**(장부 키 `interest-month:…`, 그 달 금액을 고쳐 간다) — 합계가 달 전체여야 해서 조회 시작일이 겹침 시작일의 1일이다. 이 시작일을 늦추면 월 합계가 줄어든다. 시작일이 그보다 앞이면 동기화마다 두 달씩 앞 기간을 더 읽는다(진행 위치 `app_state` `tx_import_backfill:{계좌}:{시작일}`) — 한 번에 1년을 읽으면 메리츠가 프론트 60초 제한을 넘는다
+- `transaction_import_service.py` — 증권사 입출금·배당 자동 가져오기(동기화 커밋 뒤 `sync_account`가 부르고 **실패는 삼켜 Sentry만**). 매번 10일 겹쳐 읽고 장부로 멱등, 직접 입력·nestlio 행과 같은 계좌·유형·금액·±3일이면 새로 안 만들고 연결. 달러는 증권사 환율 → 그날 종가, 둘 다 없으면 저장 안 함(다음 동기화가 재시도). **이자는 (월·통화)별 한 행**(장부 키 `interest-month:…`, 그 달 금액을 고쳐 간다) — 합계가 달 전체여야 해서 조회 시작일이 겹침 시작일의 1일이다. 이 시작일을 늦추면 월 합계가 줄어든다. 시작일이 그보다 앞이면 동기화마다 두 달씩 앞 기간을 더 읽는다(진행 위치 `app_state` `tx_import_backfill:{계좌}:{시작일}`) — 한 번에 1년을 읽으면 메리츠가 프론트 60초 제한을 넘는다. 같은 종목·날짜 증권사 배당 두 건은 한 행에 합산(배당 유니크)
 - `broker_api_gate.py` — 이 서버가 부르지 않는 증권사 판정(운영의 키움, `KIWOOM_SYNC_ENABLED`). **서버 설정이라 같은 계좌도 서버마다 다르다** — DB에 저장하지 않는다. 계좌 묶음 판정 `any_broker_api_paused`는 사용자로 한정
 - `sync_all_service.py` — "전체 갱신" 백그라운드 배치(락·진행상태는 in-memory 캐시). `sync_accounts`(세마포어 3)는 `jobs/asset_sync`도 재사용. 계좌별로 **짧게 스코프된 `AsyncSessionLocal()`을 새로 연다** — 풀 고갈 방지. 넘겨받은 계좌는 `merge` 말고 `db.get`으로 다시 읽는다(merge는 stale 컬럼을 커밋해 대기 중 삭제·수정을 되돌림). 계좌 수만큼 동시 호출하는 새 엔드포인트도 이 패턴
 - `snapshot_service.py` — 스냅샷 upsert·포지션 sync 헬퍼. 수동 계좌 예수금 변경 → 오늘 스냅샷 재작성은 `write_manual_deposit_snapshot`(포지션 복사 포함 — 빠뜨리면 오늘 스냅샷에서 보유종목이 사라진다)
@@ -54,7 +54,7 @@
 - `tax_service.py` — 연도별 세금 추정·종합과세·건보 피부양자. 해외 실현손익은 직접 조회하지 않고 `overseas_realized_krw` 인자로 받음
 - `overseas_realized_service.py` — 해외 실현손익. KIS 실전은 브로커, 그 외는 해외 SELL `TradeRecord`(KIS 실전 계좌 기록은 이중 집계 방지로 무시). sync 무효화는 종목 **또는 수량** 변화(`holdings_changed`). KIS 계좌는 **계좌별 짧은 세션**(토큰 발급이 commit — 요청 세션 공유 금지)
 - `tax_action_service.py` — 절세 액션 플랜(조회·조합). 세법 수치 `_DEDUCTION_RULES` 연도별 테이블과 액션 빌더(순수)는 `tax_action_builders.py`, 해외 이익실현·손실수확·연말 귀속 마감일(12월 마지막 NYSE 거래일 − 2거래일)은 `tax_action_overseas.py`
-- `pension_contribution_service.py` · `isa_service.py`(일반계좌 대비 절세액 — 국내상장 해외·채권형 ETF 평가이익은 과세(`is_taxable_domestic_listed_etf`), 시장 코드만 보면 KOSPI라 비과세로 샌다)
+- `pension_contribution_service.py` · `isa_service.py`(일반계좌 대비 절세액 — 국내상장 해외·채권형 ETF 평가이익은 과세(`is_taxable_domestic_listed_etf`), 시장 코드만 보면 KOSPI라 비과세로 샌다. 수기 누적손익 기준선 이후 가져온 **기준선 이전 날짜** 배당·이자는 수기 값에 이미 있어 뺀다)
 
 **알림 (`alerts/`)**
 - `alert_service.py` — 공통 저장·조회·격리 루프(rollback 뒤 행 객체는 refresh 후 사용), `already_sent_alert_today`. 한 채널이라도 성공해야 발동 기록. 주가 알림 목표가는 `currency`대로 — 미국 종목 새 알림은 **USD**(원시가 `fetch_prices_batch`, 환율 무관), 국내·옛 해외 알림은 KRW(해외는 `fetch_prices_batch_krw(require_live_rate=True)`, 실환율 없으면 판정 건너뜀). 통화를 안 보내는 구버전 앱은 KRW. 체크 함수 re-export 없음

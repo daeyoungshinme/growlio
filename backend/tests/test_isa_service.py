@@ -222,6 +222,38 @@ class TestGetIsaStatusSummary:
         assert status["is_manual_override"] is True
 
     @pytest.mark.asyncio
+    async def test_backdated_dividends_recorded_after_baseline_are_not_added_again(
+        self, mock_db, make_account, make_user_id, override_settings
+    ):
+        """기준일 전 배당을 나중에 기록(자동 가져오기 과거분)하면 수기 값에 이미 있어 더하지 않는다(plans/204)."""
+        account_id = uuid.uuid4()
+        account = make_account(
+            account_id=account_id,
+            user_id=make_user_id,
+            tax_type="ISA",
+            isa_type="GENERAL",
+            isa_open_date=None,
+            isa_manual_cumulative_pnl_krw=1_000_000.0,
+            isa_baseline_auto_pnl_krw=200_000.0,
+            isa_baseline_captured_at=today_kst() - timedelta(days=30),
+        )
+        snap = _snapshot(account_id, [_position(qty=10, avg_price=10_000, current_price=12_000)])
+        mock_db.execute = AsyncMock(
+            side_effect=[
+                _accounts_result([account]),
+                _snapshots_result([snap]),
+                _dividend_rows_result([(account_id, 330_000.0)]),
+            ]
+        )
+        # 배당 330,000 중 120,000은 기준일 전 날짜로 나중에 들어온 행
+        mock_db.scalar = AsyncMock(return_value=120_000.0)
+
+        result = await get_isa_status_summary(make_user_id, mock_db)
+
+        status = result["accounts"][0]
+        assert status["estimated_cumulative_pnl_krw"] == pytest.approx(1_030_000.0)
+
+    @pytest.mark.asyncio
     async def test_legacy_manual_override_without_baseline_falls_back_to_full_replace(
         self, mock_db, make_account, make_user_id, override_settings
     ):
