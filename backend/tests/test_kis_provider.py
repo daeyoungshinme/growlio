@@ -259,3 +259,50 @@ class TestKISProviderSync:
         aapl = next(p for p in result.positions if p.ticker == "AAPL")
         assert aapl.name == "Apple Inc."
         assert aapl.market == "NASDAQ"  # KIS가 확정한 시장은 그대로 유지
+
+
+class TestKisCashEvents:
+    """국내 배당·분배금 가져오기(plans/203 배치 D) — KIS는 배당만, 모의 계좌는 부르지 않는다."""
+
+    def _account(self, make_account, **over):
+        kw = {
+            "data_source": "KIS_API",
+            "asset_type": "STOCK_KIS",
+            "is_mock_mode": False,
+            "kis_app_key": "k",
+            "kis_app_secret": "s",
+            "kis_account_no": "12345678-01",
+        }
+        kw.update(over)
+        return make_account(**kw)
+
+    async def test_maps_rows_to_krw_dividends(self, make_account, mock_cache):
+        from datetime import date
+
+        from app.kis.rights import KisDividendRow
+
+        row = KisDividendRow(date(2026, 11, 27), 42_831.0, "005935", "삼성전자우", "key")
+        with (
+            patch("app.providers.kis_provider.decrypt", side_effect=lambda v: v),
+            patch("app.providers.kis_provider.get_access_token", AsyncMock(return_value="tok")),
+            patch("app.kis.rights.get_dividend_rows", AsyncMock(return_value=[row])),
+        ):
+            events = await KISProvider().fetch_cash_events(
+                self._account(make_account), AsyncMock(), mock_cache, date(2026, 11, 1), date(2026, 12, 8)
+            )
+        assert [(e.kind, e.amount, e.currency, e.ticker) for e in events] == [("DIVIDEND", 42_831.0, "KRW", "005935")]
+
+    async def test_mock_account_is_not_called(self, make_account, mock_cache):
+        from datetime import date
+
+        rows = AsyncMock()
+        with patch("app.kis.rights.get_dividend_rows", rows):
+            events = await KISProvider().fetch_cash_events(
+                self._account(make_account, is_mock_mode=True),
+                AsyncMock(),
+                mock_cache,
+                date(2026, 12, 1),
+                date(2026, 12, 8),
+            )
+        assert events == []
+        rows.assert_not_awaited()

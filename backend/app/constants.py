@@ -35,9 +35,9 @@ AUTO_EXECUTABLE_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIS", "STOCK_KIW
 실계좌 검증을 마칠 때까지 ORDER_EXECUTABLE에만 넣는다 — 여기 넣는 순간 이미 켜 둔 AUTO가 그 계좌 보유분도
 매도 대상으로 잡는다(plans/166). 프론트 같은 이름 상수와 함께 바꾼다."""
 
-TX_IMPORT_DATA_SOURCES: frozenset[str] = frozenset({"KIWOOM_API", "MERITZ_API"})
+TX_IMPORT_DATA_SOURCES: frozenset[str] = frozenset({"KIWOOM_API", "MERITZ_API", "KIS_API"})
 """증권사 거래내역에서 입출금·배당을 자동으로 가져오는 연동(plans/203). 해당 provider가 `fetch_cash_events`를 구현한다.
-토스는 이번 범위에서 제외, KIS는 실계좌 응답 확인 뒤 추가.
+토스는 이번 범위에서 제외. KIS는 국내 배당·분배금만(입출금·해외 배당 계좌 조회 없음).
 프론트는 계좌 응답 `tx_import_supported`로 판정한다."""
 
 KRW_OVERSEAS_ORDER_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIWOOM"})

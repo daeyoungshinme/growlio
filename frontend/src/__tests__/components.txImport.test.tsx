@@ -51,6 +51,14 @@ describe("TxImportSection (plans/203)", () => {
     fireEvent.click(box);
     await waitFor(() => expect(box).not.toBeChecked());
   });
+
+  it("한국투자는 국내 배당만 가져온다고 안내한다", () => {
+    renderWithProviders(
+      <TxImportSection account={{ ...account, asset_type: "STOCK_KIS", data_source: "KIS_API" }} />,
+    );
+    expect(screen.getByText(/국내 배당·분배금만/)).toBeInTheDocument();
+    expect(screen.queryByText(/PC 서버가 켜져 있을 때/)).not.toBeInTheDocument();
+  });
 });
 
 describe("TxImportDuplicateNotice", () => {
