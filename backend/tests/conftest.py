@@ -225,6 +225,9 @@ def make_account(make_user_id):
         investment_horizon=None,
         isa_baseline_auto_pnl_krw=None,
         isa_baseline_captured_at=None,
+        tx_import_enabled=False,
+        tx_import_since=None,
+        tx_imported_at=None,
         **kwargs,
     ) -> SimpleNamespace:
         return SimpleNamespace(
@@ -242,6 +245,9 @@ def make_account(make_user_id):
             investment_horizon=investment_horizon,
             isa_baseline_auto_pnl_krw=isa_baseline_auto_pnl_krw,
             isa_baseline_captured_at=isa_baseline_captured_at,
+            tx_import_enabled=tx_import_enabled,
+            tx_import_since=tx_import_since,
+            tx_imported_at=tx_imported_at,
             kis_account_no=kis_account_no,
             kis_app_key=kis_app_key,
             kis_app_secret=kis_app_secret,

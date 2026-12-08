@@ -63,6 +63,7 @@ from app.services.accounts.snapshot_service import (
     upsert_snapshot,
     write_manual_deposit_snapshot,
 )
+from app.services.accounts.transaction_import_service import claim_broker_row_for_external
 from app.services.external_queries import (
     account_scoped_performance,
     find_by_external_ref,
@@ -291,6 +292,18 @@ async def create_external_transaction(
         if existing is not None:
             return _duplicate_result(existing, req)
     account = await _get_owned_account(req.account_id, current_user.id, db)
+    if account.tx_import_enabled and req.external_ref is not None:
+        # 증권사 거래내역에서 이미 가져온 같은 입출금 — 새로 만들면 두 번 잡힌다. 그 행에 nestlio 키를 붙여
+        # /external/net-deposits의 "nestlio가 아는 입금" 필터가 그대로 맞게 한다(plans/203)
+        broker_row = await claim_broker_row_for_external(
+            db, account.id, req.transaction_type, req.amount, req.transaction_date
+        )
+        if broker_row is not None:
+            broker_row.external_ref = req.external_ref
+            await db.commit()
+            return ExternalTransactionResult(
+                transaction_id=str(broker_row.id), deposit_krw_adjusted=False, duplicate=True
+            )
     if account.data_source == DataSource.MANUAL:
         # 예수금을 읽고 더해 쓰므로 동시 입금이 겹치면 한쪽 금액이 사라진다 — 계좌 행을 잠그고 최신 값을 읽는다
         await db.refresh(account, with_for_update=True)

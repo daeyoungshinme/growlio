@@ -37,9 +37,12 @@ export function txDeleteConfirmMessage(tx: {
   transaction_date: string;
   transaction_type: string;
   amount: number;
+  source?: string;
 }): string {
   const label = TX_LABELS[tx.transaction_type] ?? tx.transaction_type;
-  return `${tx.transaction_date} ${label} ${fmtKrw(tx.amount)} 기록을 삭제할까요? 삭제하면 되돌릴 수 없어요.`;
+  const base = `${tx.transaction_date} ${label} ${fmtKrw(tx.amount)} 기록을 삭제할까요? 삭제하면 되돌릴 수 없어요.`;
+  // 지운 자동 기록은 다음 동기화가 다시 가져오지 않는다(plans/203)
+  return tx.source === "BROKER" ? `${base} 증권사에서 다시 가져오지도 않아요.` : base;
 }
 
 export const TX_COLORS: Record<string, string> = {

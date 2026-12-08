@@ -13,6 +13,7 @@ import { STOCK_TYPE_LABELS } from "@/constants";
 import { BROKER_CREDENTIAL_CONFIG, isBrokerDataSource } from "@/constants/brokerCredentials";
 import StockAccountTaxFields from "./StockAccountTaxFields";
 import StockDepositFields from "./StockDepositFields";
+import TxImportSection from "./TxImportSection";
 import BrokerCredentialFields from "./BrokerCredentialFields";
 import CredentialDisconnectButton from "./CredentialDisconnectButton";
 
@@ -463,6 +464,10 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
                   뺍니다. 실제 결제 통화는 키움 계좌 설정을 따릅니다.
                 </p>
               </div>
+            )}
+
+            {isEdit && initialAccount.tx_import_supported && (
+              <TxImportSection account={initialAccount} />
             )}
           </div>
         </ModalBody>

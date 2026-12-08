@@ -438,3 +438,115 @@ async def _add_order(
     ]
     pg.add(execution)
     await pg.flush()
+
+
+class TestBrokerTransactionImport:
+    """증권사 입출금·배당 가져오기의 대조·장부 SQL(plans/203) — 날짜 차 abs·NOT IN 서브쿼리·부분 유니크."""
+
+    async def _account(self, db: AsyncSession) -> AssetAccount:
+        _user, account = await _user_and_account(db)
+        account.data_source = "KIWOOM_API"
+        account.tx_import_enabled = True
+        account.tx_import_since = today_kst() - timedelta(days=30)
+        await db.flush()
+        return account
+
+    async def test_import_match_delete_cycle(self, pg: AsyncSession):
+        from app.models.asset import BrokerTransactionImport
+        from app.providers.base import BrokerCashEvent
+        from app.services.accounts.transaction_import_service import (
+            apply_cash_events,
+            forget_deleted_transaction,
+        )
+
+        account = await self._account(pg)
+        day = today_kst() - timedelta(days=5)
+        # 사용자가 먼저 직접 넣은 입금(하루 차이) — 증권사 행과 연결돼야 한다
+        manual = Transaction(
+            user_id=account.user_id,
+            account_id=account.id,
+            transaction_type="DEPOSIT",
+            amount=500_000,
+            transaction_date=day + timedelta(days=1),
+        )
+        pg.add(manual)
+        await pg.flush()
+
+        events = [
+            BrokerCashEvent(kind="DEPOSIT", day=day, amount=500_000, currency="KRW", broker_key="a" * 64),
+            BrokerCashEvent(kind="DEPOSIT", day=day, amount=500_000, currency="KRW", broker_key="b" * 64),
+            BrokerCashEvent(
+                kind="DIVIDEND", day=day, amount=8_460, currency="KRW", broker_key="c" * 64, ticker="005930"
+            ),
+        ]
+        result, years = await apply_cash_events(pg, account, events, None)
+        await pg.commit()
+        # 첫 입금은 직접 입력과 연결, 같은 금액 두 번째 입금은 이미 연결된 행을 다시 고르지 않고 새로 만든다
+        assert (result.matched, result.created) == (1, 2)
+        assert years == {day.year}
+        rows = (await pg.execute(select(Transaction).where(Transaction.account_id == account.id))).scalars().all()
+        assert sorted((r.transaction_type, r.source) for r in rows) == [
+            ("DEPOSIT", "BROKER"),
+            ("DEPOSIT", "MANUAL"),
+            ("DIVIDEND", "BROKER"),
+        ]
+
+        # 같은 이벤트를 다시 받아도 그대로(장부 멱등)
+        again, _ = await apply_cash_events(pg, account, events, None)
+        assert (again.matched, again.created) == (0, 0)
+
+        # 사용자가 가져온 배당을 지우면 다시 들어오지 않는다
+        dividend = next(r for r in rows if r.transaction_type == "DIVIDEND")
+        await forget_deleted_transaction(pg, dividend.id)
+        await pg.delete(dividend)
+        await pg.commit()
+        third, _ = await apply_cash_events(pg, account, events, None)
+        assert third.created == 0
+        ledger = await pg.scalar(select(BrokerTransactionImport).where(BrokerTransactionImport.broker_key == "c" * 64))
+        assert ledger is not None
+        assert ledger.status == "DELETED"
+
+    async def test_dividend_same_ticker_date_links_existing_row(self, pg: AsyncSession):
+        from app.providers.base import BrokerCashEvent
+        from app.services.accounts.transaction_import_service import apply_cash_events
+
+        account = await self._account(pg)
+        day = today_kst() - timedelta(days=2)
+        # 세전 금액으로 직접 넣은 배당 — 금액이 달라도 (계좌·종목·날짜) 유니크에 걸리므로 연결한다
+        pg.add(
+            Transaction(
+                user_id=account.user_id,
+                account_id=account.id,
+                transaction_type="DIVIDEND",
+                amount=10_000,
+                transaction_date=day,
+                ticker="005930",
+            )
+        )
+        await pg.flush()
+        event = BrokerCashEvent(
+            kind="DIVIDEND", day=day, amount=8_460, currency="KRW", broker_key="d" * 64, ticker="005930"
+        )
+        result, _ = await apply_cash_events(pg, account, [event], None)
+        await pg.commit()
+        assert (result.matched, result.created) == (1, 0)
+
+    async def test_nestlio_claims_broker_row(self, pg: AsyncSession):
+        from app.services.accounts.transaction_import_service import claim_broker_row_for_external
+
+        account = await self._account(pg)
+        day = today_kst() - timedelta(days=3)
+        row = Transaction(
+            user_id=account.user_id,
+            account_id=account.id,
+            transaction_type="DEPOSIT",
+            amount=300_000,
+            transaction_date=day,
+            source="BROKER",
+        )
+        pg.add(row)
+        await pg.flush()
+        found = await claim_broker_row_for_external(pg, account.id, "DEPOSIT", 300_000, day + timedelta(days=2))
+        assert found is not None
+        assert found.id == row.id
+        assert await claim_broker_row_for_external(pg, account.id, "DEPOSIT", 300_000, day + timedelta(days=5)) is None

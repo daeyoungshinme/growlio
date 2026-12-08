@@ -17,20 +17,9 @@ from app.limiter import limiter
 from app.models.asset import Transaction
 from app.models.user import User
 from app.schemas.transaction import TransactionCreate, TransactionResponse, TransactionTotal, TransactionUpdate
+from app.services.accounts.transaction_import_service import forget_deleted_transaction
 from app.services.dividend.ticker_label import resolve_dividend_ticker
-from app.utils.cache_invalidation import (
-    invalidate_dividend_caches,
-    invalidate_tax_action_items_cache,
-    invalidate_user_caches,
-)
-from app.utils.cache_keys import (
-    challenge_progress_key,
-    dashboard_home_extras_key,
-    dashboard_summary_key,
-    insights_key,
-    monthly_trend_key,
-)
-from app.utils.kst import today_kst
+from app.utils.cache_invalidation import invalidate_transaction_caches
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
@@ -171,6 +160,8 @@ async def delete_transaction(
 ):
     tx = await _get_owned_tx(tx_id, current_user.id, db)
     tx_year = _tx_year(tx)
+    # 증권사에서 가져온(또는 연결된) 거래면 장부에 "지움"을 남겨 다음 동기화가 다시 가져오지 않게 한다(plans/203)
+    await forget_deleted_transaction(db, tx.id)
     await db.delete(tx)
     await db.commit()
     await _invalidate_tx_caches(current_user.id, tx_year)
@@ -200,21 +191,7 @@ def _tx_year(tx: Transaction) -> int | None:
 
 
 async def _invalidate_tx_caches(user_id: UUID, *tx_years: int | None) -> None:
-    """거래 변경 캐시 무효화 — 배당 종목별 캐시는 연도 키라 올해와 거래 연도(수정이면 옛·새 연도) 모두 지운다."""
-    cache = await get_cache_store()
-    await invalidate_user_caches(
-        cache,
-        dashboard_summary_key(user_id),
-        dashboard_home_extras_key(user_id),
-        monthly_trend_key(user_id),
-        challenge_progress_key(user_id),
-        # 인사이트는 입금으로 계산하는 대시보드 요약(XIRR)을 쓴다 — 빠뜨리면 입출금을 고쳐도 TTL 동안 옛 수익률
-        insights_key(user_id),
-    )
-    for year in {today_kst().year, *(y for y in tx_years if y is not None)}:
-        await invalidate_dividend_caches(cache, user_id, year)
-    # 입금·배당은 연금/ISA 납입·금융소득 판정에 들어간다
-    await invalidate_tax_action_items_cache(cache, user_id)
+    await invalidate_transaction_caches(await get_cache_store(), user_id, *tx_years)
 
 
 async def _get_owned_tx(tx_id: UUID, user_id: UUID, db: AsyncSession) -> Transaction:

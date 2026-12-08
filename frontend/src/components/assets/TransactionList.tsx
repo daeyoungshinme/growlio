@@ -18,6 +18,15 @@ import { useIsSmUp } from "@/hooks/useMediaQuery";
 // 수백 건일 때 탭 전환마다 카드 수백 개를 만들었다
 const MOBILE_PAGE_SIZE = 50;
 
+/** 증권사 거래내역에서 자동으로 가져온 기록(plans/203) — 지워도 다시 들어오지 않는다 */
+function BrokerBadge() {
+  return (
+    <span className="ml-1 rounded-sm bg-blue-50 px-1.5 py-0.5 text-xs font-normal text-blue-600 dark:bg-blue-900/30 dark:text-blue-300">
+      자동
+    </span>
+  );
+}
+
 interface TransactionListProps {
   txList: Transaction[] | undefined;
   isLoading: boolean;
@@ -103,6 +112,7 @@ export function TransactionList({
                     <span className={`text-sm font-medium ${TX_COLORS[tx.transaction_type]}`}>
                       {TX_LABELS[tx.transaction_type]}
                     </span>
+                    {tx.source === "BROKER" && <BrokerBadge />}
                     {tx.ticker && (
                       <span className="text-xs text-gray-400 dark:text-gray-500">
                         {txTickerLabel(tx)}
@@ -199,6 +209,7 @@ export function TransactionList({
                       className={`px-3 py-3 font-medium whitespace-nowrap ${TX_COLORS[tx.transaction_type]}`}
                     >
                       <span>{TX_LABELS[tx.transaction_type]}</span>
+                      {tx.source === "BROKER" && <BrokerBadge />}
                       {tx.ticker && (
                         <span className="block text-xs text-gray-400 dark:text-gray-500 font-normal mt-0.5">
                           {txTickerLabel(tx)}

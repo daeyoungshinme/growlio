@@ -21,6 +21,7 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.core.job_runner import report_handled_failure
 from app.core.logging import format_sync_error
 from app.exceptions import ConflictError, NotFoundError, ProviderNetworkError
 from app.models.asset import AssetAccount, AssetSnapshot, Position
@@ -33,6 +34,7 @@ from app.providers.toss_provider import TossProvider
 from app.services.accounts._account_queries import active_accounts_stmt
 from app.services.accounts.broker_api_gate import is_broker_api_paused
 from app.services.accounts.snapshot_service import sync_snapshot_positions, upsert_snapshot
+from app.services.accounts.transaction_import_service import import_account_cash_events
 from app.services.market_data.yahoo_price import fetch_yahoo_batch
 from app.utils.cache_invalidation import invalidate_asset_account_caches
 from app.utils.cache_keys import CacheStoreType, has_overseas_key
@@ -266,6 +268,7 @@ async def sync_account(account: AssetAccount, db: AsyncSession, cache: CacheStor
     broker_sync_duration.labels(data_source=account.data_source, status="success").observe(
         time.monotonic() - _sync_start
     )
+    await _import_cash_events_safely(account, provider, db, cache)
     logger.info(
         "account_synced",
         account_id=str(account.id),
@@ -273,6 +276,16 @@ async def sync_account(account: AssetAccount, db: AsyncSession, cache: CacheStor
         total_krw=balance.total_value_krw,
     )
     return SyncAccountResult(snapshot=snapshot, positions_changed=positions_changed)
+
+
+async def _import_cash_events_safely(
+    account: AssetAccount, provider: BrokerProvider, db: AsyncSession, cache: CacheStoreType
+) -> None:
+    """잔고 동기화 뒤 증권사 입출금·배당 가져오기(plans/203). 실패해도 동기화는 성공으로 둔다 — Sentry에만 남긴다."""
+    try:
+        await import_account_cash_events(account, provider, db, cache)
+    except Exception as e:
+        report_handled_failure("broker_tx_import_failed", e, account_id=str(account.id))
 
 
 async def sync_account_now(account: AssetAccount, cache: CacheStoreType) -> dict[str, str | float]:

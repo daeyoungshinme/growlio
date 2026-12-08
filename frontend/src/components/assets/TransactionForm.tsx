@@ -23,6 +23,7 @@ import { extractErrorMessage } from "@/utils/error";
 import { transactionSchema, type TransactionFormData } from "@/schemas/transaction";
 import SegmentedControl from "@/components/common/SegmentedControl";
 import { depositDeltaAfterEdit } from "@/utils/depositDelta";
+import TxImportDuplicateNotice from "./TxImportDuplicateNotice";
 
 // 모듈 로드 시점에 고정하면 자정을 넘긴 세션에서 어제 날짜가 남는다 — 폼을 열 때마다 계산
 const makeEmptyForm = (): TransactionCreate => ({
@@ -221,6 +222,12 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
             error={fieldErrors.transaction_date}
           />
         </div>
+        <TxImportDuplicateNotice
+          since={
+            accounts.find((a) => a.id === form.account_id && a.tx_import_enabled)?.tx_import_since
+          }
+          date={form.transaction_date}
+        />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <div className="flex items-center justify-between">

@@ -109,6 +109,11 @@ class AssetAccount(Base):
     # 새로 찍혀, 환전 계획의 "보유 달러 기준 시각"이 stale 값을 방금 받은 것처럼 보였다(plans/129 B2)
     deposit_usd_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     krw_overseas_order: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    # 증권사 입출금·배당 내역 자동 가져오기(plans/203). 연동 시작일(tx_import_since) 이후 내역만 가져온다 — 그 전 기록은
+    # 사용자가 직접 넣은 값을 그대로 둔다. tx_imported_at은 마지막으로 가져오기에 성공한 시각(화면 표시용)
+    tx_import_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    tx_import_since: Mapped[date | None] = mapped_column(Date)
+    tx_imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -218,6 +223,8 @@ class Transaction(Base):
     # 키로 다시 보내면 새로 만들지 않는다(재전송 안전). nestlio 경유가 아닌 내역은 NULL — 그래서 GET
     # /external/net-deposits가 "nestlio가 이미 아는 입금"을 접두사로 걸러 증권사 직접 입금만 돌려줄 수 있다.
     external_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # MANUAL(직접 입력·nestlio·예수금 수정 자동 기록) | BROKER(증권사 거래내역에서 가져옴, plans/203)
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="MANUAL", server_default="MANUAL")
 
     account: Mapped["AssetAccount | None"] = relationship(back_populates="transactions")
 
@@ -242,6 +249,39 @@ class Transaction(Base):
             unique=True,
             postgresql_where=text("external_ref IS NOT NULL"),
         ),
+    )
+
+
+class BrokerTransactionImport(Base):
+    """증권사 거래내역 가져오기 장부 — 한 번 본 증권사 거래를 기억한다(plans/203).
+
+    - IMPORTED: 이 거래로 transactions 행을 새로 만들었다
+    - MATCHED: 이미 있던 행(직접 입력·nestlio)과 같은 거래로 보고 연결만 했다
+    - DELETED: 사용자가 자동 행을 지웠거나 증권사가 취소했다 — 다시 가져오지 않는다
+
+    transactions에 소프트 삭제를 두지 않는 이유: 입출금·배당 집계 쿼리 전부에 필터를 더해야 한다.
+    """
+
+    __tablename__ = "broker_transaction_imports"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("asset_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    # 증권사 행의 안정 필드 sha256(hex 64자) — 증권사가 거래 id를 주지 않아 내용으로 식별한다
+    broker_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("account_id", "broker_key", name="uq_broker_tx_import_account_key"),
+        Index("idx_broker_tx_import_transaction", "transaction_id"),
     )
 
 

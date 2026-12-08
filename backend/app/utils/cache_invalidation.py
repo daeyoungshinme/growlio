@@ -243,3 +243,23 @@ async def invalidate_tax_overseas_caches(cache: CacheStoreType, user_id: uuid.UU
 async def invalidate_tax_action_items_cache(cache: CacheStoreType, user_id: uuid.UUID) -> None:
     """홈 "지금 할 일" 세금 소스 캐시(15분) — 거래·매매기록·계좌 sync/CRUD·소득 구간 변경이 부른다."""
     await _scan_unlink(cache, f"{_env_prefix()}tax:action_items:{user_id}:*")
+
+
+async def invalidate_transaction_caches(cache: CacheStoreType, user_id: uuid.UUID, *tx_years: int | None) -> None:
+    """입출금·배당 내역 변경 — 직접 입력(transactions 라우터)과 증권사 가져오기(plans/203)가 같이 쓴다.
+
+    배당 종목별 캐시는 연도 키라 올해와 거래 연도(수정이면 옛·새 연도) 모두 지운다.
+    """
+    await invalidate_user_caches(
+        cache,
+        dashboard_summary_key(user_id),
+        dashboard_home_extras_key(user_id),
+        monthly_trend_key(user_id),
+        challenge_progress_key(user_id),
+        # 인사이트는 입금으로 계산하는 대시보드 요약(XIRR)을 쓴다 — 빠뜨리면 입출금을 고쳐도 TTL 동안 옛 수익률
+        insights_key(user_id),
+    )
+    for year in {today_kst().year, *(y for y in tx_years if y is not None)}:
+        await invalidate_dividend_caches(cache, user_id, year)
+    # 입금·배당은 연금/ISA 납입·금융소득 판정에 들어간다
+    await invalidate_tax_action_items_cache(cache, user_id)

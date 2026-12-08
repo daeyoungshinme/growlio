@@ -1,0 +1,155 @@
+# 계획203 — 증권사 입출금·배당 내역 자동 연동
+
+## Context
+지금은 증권 계좌의 입금·출금·배당을 사용자가 `transactions`에 직접 입력해야 한다. 브로커 동기화는 잔고·예수금·포지션만 가져온다. 빠뜨린 입력이 생기면 다음 값이 어긋난다.
+- XIRR·연간 순입금·홈 "어제보다" 변동: 증권 계좌 입금이 변동에 섞인다(계획198 문서화 한계).
+- 배당 실수령, 배당 목표 알림, 금융소득·ISA·연금 납입 집계.
+
+동기화 때 증권사 거래내역 API로 이 내역을 자동으로 가져와 위 집계를 정확하게 만드는 것이 목표다.
+
+### 증권사별 가능 여부(조사 결과)
+| 증권사 | API | 입출금 | 배당 | 비고 |
+|---|---|---|---|---|
+| 토스 | `GET /api/v1/transactions` (`from`/`to` 결제일 기준, cursor) | ✅ `DEPOSIT`/`WITHDRAWAL` | ✅ `DIVIDEND`(`netAmount`=세후), `INTEREST` | 금액에 부호 없음. 취소는 `isCancellation=true`이고 원거래는 목록에서 빠진다. `exchangeRate` 제공 |
+| 키움 국내 | `kt00015` 위탁종합거래내역 (`/api/dostk/acnt`, `tp=1` 입출금) | ✅ | △ 배당 전용 `tp` 없음. `tp=0` 응답의 `trde_kind_nm`/`rmrk_nm`으로 판별해야 함 | 로컬 서버 전용 |
+| 키움 미국 | `ust21100` (`/api/us/acnt`, `tp=1` 입출금, `tp=8` 배당금입금) | ✅ | ✅ | 로컬 서버 전용 |
+| 메리츠 | `/accounts/v1/me/transactions` (계획166에서 "범위 밖"으로 이관) | ? | ? | 응답 필드 미확인 → 실계좌 시험 필요 |
+| 한국투자 | 입출금 내역 TR 없음. "기간별계좌권리현황조회"만 있음 | ❌ 수기 유지 | ? 권리현황에 지급액이 오는지 미확인 | 실계좌 시험 후 결정 |
+
+### 사용자 결정(2026-12-08)
+- **계좌별 "연동 시작일" 이후 내역만 가져온다.** 그 전 기록은 지금 입력값 그대로 둔다.
+- **동기화 때 바로 저장한다.** 확인 대기열은 두지 않는다. 화면에 "자동" 표시를 하고, 사용자가 지운 건은 다시 들어오지 않는다.
+- 대상 증권사: 키움 → 메리츠 → KIS 배당. **토스는 이번에 제외**(2026-12-08 사용자 결정 — 명세는 위 표대로 가능하니 나중에 어댑터만 붙이면 된다).
+
+## 설계
+
+### 데이터(마이그레이션 `bx1_broker_transaction_import` — 공유 Supabase에 **코드 배포 전** 수동 적용)
+- `transactions.source` `String(20)`, server_default `'MANUAL'`
+  - 값: `MANUAL` / `BROKER`
+  - nestlio 행은 기존 `external_ref` 접두사로 계속 판별한다.
+  - 화면의 "자동" 배지와 중복 대조 대상 판별에 쓴다.
+- `asset_accounts` 컬럼 3개
+  - `tx_import_enabled` Boolean, 기본 False
+  - `tx_import_since` Date: 연동 시작일. 켤 때 기본값은 KST 오늘
+  - `tx_imported_at` DateTime: 마지막 성공 시각. 화면 표시용
+- 새 테이블 `broker_transaction_imports`: 본 적 있는 증권사 거래를 기록하는 장부
+  - 컬럼: `id`, `user_id`(CASCADE), `account_id`(CASCADE), `broker_key` String(64), `transaction_id`(FK SET NULL), `status`, `created_at`
+  - `status` 값: `IMPORTED` / `MATCHED` / `DELETED`
+  - `(account_id, broker_key)` unique
+  - `broker_key`는 증권사 행의 안정 필드를 sha256한 값이다. 토스는 id가 없어 `type·settlementDate·transactionTime·currency·amount·symbol`을 쓴다. 키움은 `entra_remn`(예수금잔고)을 포함해 같은 날 같은 금액 두 건도 구분한다.
+  - 사용자가 자동 행을 지우면 장부를 `DELETED`로 남겨 다시 들어오지 않게 한다. `transactions`에 소프트 삭제를 넣지 않는 이유는 모든 집계 쿼리를 고쳐야 하기 때문이다.
+- 모델은 `app/models/`에 추가하고 `__table_args__`에 인덱스를 선언한다. `models/__init__.py` import도 추가한다.
+
+### 공통 가져오기 서비스 `services/accounts/transaction_import_service.py`
+1. 대상과 조회 기간
+   - `tx_import_enabled`이고 활성이며 증권사 연동인 계좌만 대상이다.
+   - 조회 기간: `max(tx_import_since, 오늘−10일)` ~ 오늘(KST).
+   - 매번 10일을 겹쳐 다시 읽는다. 장부가 있어 같은 건이 두 번 들어가지 않고, 환율 조회에 실패해 건너뛴 행은 다음 날 다시 시도된다.
+2. 증권사 어댑터가 공통 DTO `BrokerCashEvent`를 돌려준다.
+   - 필드: `kind`(DEPOSIT/WITHDRAWAL/DIVIDEND/INTEREST), `date`, `amount`, `currency`, `fx_rate|None`, `ticker|None`, `ticker_name|None`, `broker_key`, `is_cancellation`
+   - 매매·환전·수수료·증권 입출고는 어댑터에서 버린다.
+3. 원화 환산(금액은 항상 KRW로 저장)
+   - USD는 증권사가 준 환율을 먼저 쓰고, 없으면 `market_data/fx_history.fetch_usd_krw_on(date)`를 쓴다.
+   - 둘 다 없으면 **저장하지 않고 건너뛴다**. fallback 1300으로 영구 기록을 만들지 않는다.
+4. 중복 대조(연동 시작일 이후만)
+   - 장부에 같은 `broker_key`가 이미 있으면 skip.
+   - DIVIDEND는 기존 부분 유니크 `uq_div_account_ticker_date`를 그대로 쓴다. `ON CONFLICT DO NOTHING` 뒤 기존 행을 찾아 `MATCHED`로 연결한다.
+   - DEPOSIT/WITHDRAWAL/INTEREST는 같은 계좌·같은 유형·같은 금액(±1원)이면서 날짜 ±3일인 비-BROKER 행 중 장부에 아직 연결되지 않은 것을 찾는다. 있으면 `MATCHED`, 없으면 새 행(`source=BROKER`)을 만든다. 이렇게 해서 nestlio가 넣은 입금과 사용자가 먼저 입력한 기록이 두 번 잡히지 않는다.
+   - 배당 `ticker`는 `dividend/ticker_label.resolve_dividend_ticker`로 종목코드 체계를 맞춘다.
+5. 취소 건(토스 `isCancellation`)
+   - 같은 유형·금액·날짜의 `IMPORTED` 행을 찾아 transaction을 지우고 장부를 `DELETED`로 바꾼다.
+   - 찾지 못하면 경고 로그만 남긴다.
+6. 커밋과 캐시
+   - 계좌 단위로 커밋하고 `tx_imported_at`을 갱신한다.
+   - 캐시는 `api/v1/transactions.py`의 `_invalidate_tx_caches`가 지우는 키와 같게 지운다. 이 함수를 `utils/cache_invalidation.py`로 옮겨 라우터와 서비스가 같이 쓴다(서비스는 API 계층을 import하지 않는다).
+
+### 호출 위치
+- `asset_service.sync_account`가 동기화를 커밋한 **뒤** 별도 단계로 부른다.
+  - 실패는 `report_handled_failure`로 Sentry에 남기고 삼킨다. 내역 가져오기 실패가 잔고 동기화를 실패로 만들면 안 된다.
+  - 증권사 HTTP 호출 전에 읽기 트랜잭션을 끝낸다(`release_read_connection`, 계획124 풀 고갈 교훈).
+- 정기 잡(18:00 전체·15:30)과 수동 동기화가 모두 이 경로를 탄다. 따라서 키움은 `broker_api_gate`가 이미 막는 운영에서는 돌지 않고, 로컬 서버(`SCHEDULER_SCOPE=broker`)에서만 돈다. 새 게이트는 필요 없다.
+- 증권사 호출은 기존 요청 함수와 연속조회 헬퍼를 재사용한다.
+  - 요청 함수: `toss_request` / `kiwoom_request` / `meritz_request` / `kis_request`
+  - 연속조회 헬퍼: `kiwoom/balance.py:39`, `meritz/balance.py:57`
+  - 연속조회가 상한에 닿으면 raise한다(부분 목록 금지 규칙과 동일).
+
+### nestlio 반대 방향
+- `POST /external/transactions`(`api/v1/external.py:269`)에서, 같은 계좌·유형·금액·±3일의 `BROKER` 행 중 nestlio에 아직 연결되지 않은 것이 있으면 새로 만들지 않는다.
+  - 그 행의 `external_ref`를 nestlio 키로 채우고 `duplicate=True`를 돌려준다. 이렇게 해야 `/external/net-deposits`의 "nestlio가 아는 입금" 필터가 그대로 맞는다.
+  - 증권사 계좌의 예수금 조정은 다음 동기화가 덮어쓰므로 지금 동작을 유지한다.
+
+### API·프론트
+- API
+  - `PUT /assets/{id}`(또는 전용 `PATCH /assets/{id}/tx-import`)로 `tx_import_enabled`·`tx_import_since`를 설정한다. 소유권 검증은 `get_owned_account`.
+  - 계좌 응답에 `tx_import_enabled`·`tx_import_since`·`tx_imported_at`·`tx_import_supported`를 추가한다. `tx_import_supported`는 증권사별 지원 여부이고, KIS는 배당만 지원하게 되면 `"DIVIDEND_ONLY"`로 준다.
+  - `DELETE /transactions/{id}`: `BROKER` 행이면 장부를 `DELETED`로 남긴다.
+- 프론트(`components/assets/`)
+  - 계좌 수정 모달에 "입출금·배당 자동 가져오기" 토글과 시작일을 둔다. 마지막 가져온 시각을 표시하고, 키움은 "PC 서버가 켜져 있을 때만" 안내를 붙인다.
+  - 거래 목록의 BROKER 행에 "자동" 배지를 단다.
+  - 자동 연동 중인 계좌를 수기 입력 폼(`TransactionForm`·`TransactionModal`, 공용 `useTransactionFormState`)에서 고르면, 시작일 이후 날짜에 "자동으로 들어옵니다(중복 주의)" 안내를 보여준다.
+
+## 배치(PR 단위, 스택)
+- **배치 0 — 응답 확인 (사용자 실계좌, 읽기 전용)**
+  - 응답을 마스킹해 출력하는 `backend/scripts/probe_broker_transactions.py`를 만든다(주문 없음).
+  - 확인할 것:
+    - 토스 `/transactions`
+    - 키움 `kt00015 tp=0`: 배당이 어떤 `trde_kind_nm`으로 오는지. `ust21100 tp=8`도 함께
+    - 메리츠 `/accounts/v1/me/transactions`
+    - KIS 기간별계좌권리현황조회
+  - 각 응답의 금액이 세전인지 세후인지, 날짜가 결제일인지, 통화 필드가 무엇인지 확인해 계획서에 기록한다.
+- **배치 A — 공통 기반 + 키움 (2026-12-08 구현)**: 마이그레이션 bx1, 모델, 장부, 가져오기 서비스(대조·환산·취소), 캐시 헬퍼 이동, nestlio 반대 방향, API·프론트 토글·배지, 키움 어댑터(`kiwoom/history.py`). 토스 어댑터는 빠졌다.
+- **배치 B — 키움 실계좌 확인**: 로컬 서버에서 조회 스크립트로 `kt00015 tp=0`의 배당 적요 문구와 `ust21100` 필드를 확인하고, 다르면 `kiwoom/history.py`의 판별 문자열만 고친다. 그다음 토글을 켜고 수동 동기화로 실동작을 본다.
+- **배치 C — 메리츠**: 배치 0 응답 필드 기준으로 어댑터를 만든다.
+- **배치 D — KIS 배당**: 권리현황이 실지급액을 주면 DIVIDEND만 구현한다. 주지 않으면 "KIS는 수기 입력" 안내로 종결한다. 입출금은 어느 쪽이든 수기로 유지한다.
+
+## 문서
+- `docs/plans/203-broker-transaction-import-2026-12-08.md`(자기완결)를 만들고 `docs/plans/README.md` 인덱스에 행을 추가한다.
+- CLAUDE.md는 한 줄 + 함정만 갱신한다.
+  - `backend/CLAUDE.md` 데이터 모델의 `Transaction`·`TradeRecord` 줄: "브로커 sync는 체결내역을 가져오지 않음"을 "입출금·배당은 연동 시작일 이후 자동, 장부 `broker_transaction_imports`"로 정정한다.
+  - `services/CLAUDE.md`에 새 서비스를 추가한다.
+  - `api/CLAUDE.md`의 transactions·external 줄을 갱신한다.
+- 운영 메모: 마이그레이션 bx1을 배포 전에 적용한다.
+
+## 검증
+- 백엔드 단위 테스트(mock):
+  - 어댑터별 응답 → DTO 매핑. 매매·환전 제외, 부호, 세후 금액
+  - 장부 멱등: 두 번 실행해도 행 수가 같다
+  - 수기·nestlio 행과 대조해 `MATCHED`
+  - 배당 유니크 충돌 시 `MATCHED`
+  - 사용자 삭제 후 재실행해도 다시 들어오지 않는다
+  - 환율이 없으면 건너뛴 뒤 다음 실행에서 저장된다
+  - 취소 건 처리
+  - 가져오기 예외가 동기화 결과에 영향을 주지 않는다
+  - 키움이 게이트로 막힌 서버에서는 호출하지 않는다
+- `@pytest.mark.db` 실 Postgres 테스트(`tests/test_real_db_upserts.py`): 부분 유니크 `ON CONFLICT`와 장부 unique.
+- `uv run alembic check`(로컬 DB). CI 기준 명령은 lint·typecheck·`pytest --cov`(91%)·frontend test.
+- 실동작:
+  - 로컬에서 토스 계좌 토글을 켜고 시작일을 며칠 전으로 둔 뒤 수동 동기화한다. 입금·배당 행이 "자동" 배지로 보이는지, 홈 연간 입금·배당 실수령·XIRR이 바뀌는지 확인한다.
+  - 같은 입금을 수기로 먼저 넣어 두면 중복이 생기지 않는지 확인한다.
+  - 키움은 로컬 서버에서 같은 절차로 확인한다.
+
+## 참고 (조사 출처, 2026-12-08)
+- 토스 Open API 명세: https://openapi.tossinvest.com/openapi-docs/latest/openapi.json
+- 키움 REST API 공식 예제: https://github.com/Kiwoom-Securities/Kiwoom-REST-API (`examples/국내주식/계좌/get_domestic_brokerage_account_transaction_history.py`, `examples/미국주식/계좌/get_overseas_transaction_history.py`)
+- 한국투자 Open API 예제·포털: https://github.com/koreainvestment/open-trading-api , https://apiportal.koreainvestment.com/apiservice
+- 메리츠 거래내역 API는 계획166 "범위 밖"에 경로만 기록됨
+
+## 구현 기록 (배치 A, 2026-12-08)
+- 지원 증권사는 `constants.TX_IMPORT_DATA_SOURCES = {"KIWOOM_API"}` 하나다. 프론트는 계좌 응답 `tx_import_supported`로 판정한다(상수를 따로 두지 않음).
+- 증권사 공통 인터페이스는 `BrokerProvider.fetch_cash_events(account, db, cache, start, end)`, DTO는 `BrokerCashEvent`(`providers/base.py`)다.
+- 키움 분류(`kiwoom/history.py`)
+  - 국내 `tp=1`은 입출금만, `tp=0`에서는 배당·이자만 고른다. 적요에 "배당"·"분배금"이 있으면 배당, "이용료"·"이자"가 있으면 이자다. "주식배당"·"무상"·"입고"·"출고"는 버린다.
+  - 원화 행만 쓴다. 해외 상품 행은 `ust21100`과 겹치기 때문이다.
+  - 금액은 정산금액(`exct_amt`)을 먼저 쓰고, 없으면 거래금액이다. 정산금액이 세후 금액이라는 가정이라 실계좌로 확인해야 한다.
+  - 모의 계좌는 미국 조회를 건너뛴다.
+- 가져오기 실패는 `report_handled_failure("broker_tx_import_failed")`로 남기고, 동기화는 성공으로 둔다.
+- 사용자가 자동 행을 지우면(`DELETE /transactions/{id}`) 장부가 `DELETED`가 된다. 같은 동기화가 다시 가져오지 않는다.
+- 프론트
+  - 계좌 수정 모달에 `TxImportSection`을 두었다. 저장과 별개로 바로 반영된다.
+  - 거래 목록의 자동 행에 "자동" 배지를 단다.
+  - 직접 입력 폼은 시작일 이후 날짜를 고르면 중복 안내(`TxImportDuplicateNotice`)를 보여준다. 입력을 막지는 않는다.
+- 남은 일
+  - 배치 B(키움 실계좌 확인)
+  - 배치 C(메리츠)·D(KIS)는 조회 스크립트 응답을 본 뒤 진행
+  - 로컬에 Docker가 없어 실 DB 테스트(`TestBrokerTransactionImport`)와 `alembic check`는 CI에서 확인
+- 운영 반영: 코드 배포 **전에** `bx1_broker_transaction_import`를 공유 Supabase에 적용한다(루트 CLAUDE.md 절차).

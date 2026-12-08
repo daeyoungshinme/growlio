@@ -402,6 +402,9 @@ export default function AssetManagementPage() {
           <TransactionModal
             accountId={txAccount.id}
             accountName={txAccount.name}
+            txImportSince={
+              accounts.find((a) => a.id === txAccount.id && a.tx_import_enabled)?.tx_import_since
+            }
             depositKrw={txAccount.depositKrw}
             onDepositUpdate={(newDeposit) =>
               updateDepositMutation.mutate({ id: txAccount.id, deposit_krw: newDeposit })

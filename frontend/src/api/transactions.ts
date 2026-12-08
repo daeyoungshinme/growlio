@@ -14,6 +14,8 @@ export interface Transaction {
   ticker_name?: string | null;
   notes: string | null;
   created_at: string;
+  /** BROKER = 증권사 거래내역에서 자동으로 가져온 기록(plans/203) */
+  source?: "MANUAL" | "BROKER";
 }
 
 export interface TransactionCreate {

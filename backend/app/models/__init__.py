@@ -8,6 +8,7 @@ from app.models.app_state import AppState
 from app.models.asset import (
     AssetAccount,
     AssetSnapshot,
+    BrokerTransactionImport,
     Position,
     RebalancingExecution,
     RebalancingExecutionResult,
@@ -33,6 +34,7 @@ __all__ = [
     "AssetSnapshot",
     "Position",
     "Transaction",
+    "BrokerTransactionImport",
     "TradeRecord",
     "RebalancingExecution",
     "RebalancingExecutionResult",
