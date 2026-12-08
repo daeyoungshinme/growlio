@@ -28,6 +28,8 @@ interface Props {
   divError: boolean;
   /** 주문 가능한 계좌 하나를 골랐을 때만 — 행 매수·매도와 "종목 매수" 버튼(plans/208) */
   orderActions?: HoldingOrderActions;
+  /** 주문 버튼이 없는 이유 안내(전체 계좌 보기 등) — orderActions가 있으면 쓰지 않는다 */
+  orderHint?: string;
 }
 
 const MOBILE_SORT_OPTIONS: { key: AggSortKey; label: string }[] = [
@@ -45,6 +47,7 @@ function StockHoldingsTable({
   divLoading,
   divError,
   orderActions,
+  orderHint,
 }: Props) {
   const [sort, setSort] = useState<SortState>({ key: "total_value_krw", dir: "desc" });
   // 데스크톱 표는 여러 행을 펼치고, 모바일 카드는 한 장만 펼친다 — 상태를 나눠 뷰포트 전환 시 규칙이 섞이지 않게 한다
@@ -147,6 +150,17 @@ function StockHoldingsTable({
           )}
         </div>
       </div>
+      {!orderActions && orderHint && (
+        <p className="px-5 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-700">
+          {orderHint}
+        </p>
+      )}
+      {orderActions && aggregated.length > 0 && (
+        // 모바일 카드는 접혀 있어 버튼이 안 보인다 — 펼쳐야 주문할 수 있다는 걸 알린다
+        <p className="sm:hidden px-5 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-700">
+          종목을 누르면 매수·매도할 수 있어요
+        </p>
+      )}
       {aggregated.length === 0 ? (
         <EmptyState title="보유 종목이 없습니다" compact />
       ) : (

@@ -23,7 +23,12 @@ const POSITION: PortfolioPosition = {
   weight_in_stock: 100,
 };
 
-function renderTable(orderActions?: Parameters<typeof StockHoldingsTable>[0]["orderActions"]) {
+type TableProps = Parameters<typeof StockHoldingsTable>[0];
+
+function renderTable(
+  orderActions?: TableProps["orderActions"],
+  orderHint?: TableProps["orderHint"],
+) {
   return renderWithProviders(
     <StockHoldingsTable
       positions={[POSITION]}
@@ -31,6 +36,7 @@ function renderTable(orderActions?: Parameters<typeof StockHoldingsTable>[0]["or
       divLoading={false}
       divError={false}
       orderActions={orderActions}
+      orderHint={orderHint}
     />,
   );
 }
@@ -55,5 +61,16 @@ describe("StockHoldingsTable 주문 버튼", () => {
       expect.objectContaining({ ticker: "005930", market: "KOSPI" }),
       "SELL",
     );
+  });
+
+  it("버튼이 없을 땐 안내 문구를 보인다(전체 계좌 보기)", () => {
+    renderTable(undefined, "계좌를 선택하면 매수·매도할 수 있어요");
+    expect(screen.getByText("계좌를 선택하면 매수·매도할 수 있어요")).toBeInTheDocument();
+  });
+
+  it("버튼이 있으면 안내 대신 모바일 펼침 안내만 보인다", () => {
+    renderTable({ onOrder: vi.fn(), onNewBuy: vi.fn() }, "계좌를 선택하면 매수·매도할 수 있어요");
+    expect(screen.queryByText("계좌를 선택하면 매수·매도할 수 있어요")).not.toBeInTheDocument();
+    expect(screen.getByText("종목을 누르면 매수·매도할 수 있어요")).toBeInTheDocument();
   });
 });
