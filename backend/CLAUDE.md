@@ -134,7 +134,7 @@ utils/
 limiter.py      키는 rate_limit_key(JWT sub / X-Forwarded-For 첫 hop — Vercel 프록시라 client.host는 공용).
                 **인증 없이 상태를 바꾸거나 토큰을 받는 라우트는 ip_rate_limit_key + peer_rate_limit_key 두 데코레이터를 겹친다**(테스트가 검사)
 enums.py        도메인 StrEnum — 매직 스트링 대신
-constants.py    시장·자산유형 집합, ORDER_EXECUTABLE_ASSET_TYPES(토스 제외, 수동 주문·취소), AUTO_EXECUTABLE_ASSET_TYPES(자동 실행 — 새 브로커는 실계좌 검증 뒤), is_non_tradable(), uses_mock_trading()(모의 계좌 판정 — `is_mock_mode` 컬럼 기본값이 True라 컬럼만 보지 말 것). **새 브로커는 여기에만 추가**(서비스별 로컬 집합 금지)
+constants.py    시장·자산유형 집합, ORDER_EXECUTABLE_ASSET_TYPES(토스 제외, 수동 주문·취소), AUTO_EXECUTABLE_ASSET_TYPES(자동 실행 — 새 브로커는 실계좌 검증 뒤), is_non_tradable(), uses_mock_trading()(모의 계좌 판정 — `is_mock_mode` 컬럼 기본값이 True라 컬럼만 보지 말 것), ORDER_ROUTABLE_MARKETS(주문 가능 시장 — 실행기는 NYSE·NASDAQ·AMEX 밖 해외를 KRX 주문으로 내므로 그 밖은 SKIPPED). **새 브로커는 여기에만 추가**(서비스별 로컬 집합 금지)
 exceptions.py   AppError 계열(전역 핸들러가 변환) + SyncError 계열
 scheduler.py    init_scheduler()의 jobs 스펙 리스트
 ```
