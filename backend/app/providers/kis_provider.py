@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 from typing import TYPE_CHECKING
 
 import httpx
@@ -16,7 +17,13 @@ from app.providers._error_mapping import map_http_status_error, map_network_erro
 from app.providers._overseas_cache import fetch_overseas_cached
 from app.providers._overseas_name_enrichment import enrich_overseas_positions
 from app.providers._retry import with_token_refresh
-from app.providers.base import SYNC_TIMEOUT_SECONDS, BalanceResult, BrokerProvider, combine_domestic_overseas
+from app.providers.base import (
+    SYNC_TIMEOUT_SECONDS,
+    BalanceResult,
+    BrokerCashEvent,
+    BrokerProvider,
+    combine_domestic_overseas,
+)
 from app.providers.http_client import MaxRetriesExceededError
 from app.services.accounts.credential_service import decrypt
 from app.utils.currency import sync_usd_krw_rate
@@ -131,3 +138,66 @@ class KISProvider(BrokerProvider):
         result = combine_domestic_overseas(domestic, overseas, overseas_positions, usd_krw_rate, "KIS_API")
         logger.info("kis_sync_done", account_id=str(account.id), total_krw=result.total_value_krw)
         return result
+
+    async def fetch_cash_events(
+        self,
+        account: AssetAccount,
+        db: AsyncSession,
+        cache: CacheStore | None,
+        start: date,
+        end: date,
+    ) -> list[BrokerCashEvent]:
+        """국내 배당·분배금만(기간별계좌권리현황조회, plans/203 배치 D). KIS엔 입출금·해외 배당 계좌 조회가 없다."""
+        from app.constants import uses_mock_trading
+        from app.kis.rights import get_dividend_rows
+
+        if uses_mock_trading(account):
+            return []
+        if not account.kis_app_key or not account.kis_app_secret or not account.kis_account_no:
+            raise ProviderCredentialError("KIS 자격증명 또는 계좌번호가 설정되지 않았습니다.")
+        if cache is None:
+            raise ProviderApiError("캐시 연결이 필요합니다.")
+        account_no: str = account.kis_account_no
+        app_key = decrypt(account.kis_app_key)
+        app_secret = decrypt(account.kis_app_secret)
+
+        async def _get_token(force_refresh: bool) -> str:
+            return await get_access_token(
+                app_key,
+                app_secret,
+                is_mock=False,
+                cache=cache,
+                db=db,
+                user_id=str(account.user_id),
+                account_id=str(account.id),
+                force_refresh=force_refresh,
+            )
+
+        try:
+            rows = await with_token_refresh(
+                lambda token: get_dividend_rows(app_key, app_secret, token, account_no, start, end),
+                _get_token,
+                KisTokenExpiredError,
+            )
+        except KisApiError as e:
+            raise ProviderApiError(f"KIS 권리현황 조회 실패: {e.msg} (rt_cd={e.rt_cd})") from e
+        except MaxRetriesExceededError as e:
+            raise ProviderApiError("KIS API 속도 제한 초과. 잠시 후 다시 시도하세요.", http_status=429) from e
+        except BalancePaginationError as e:
+            raise ProviderApiError(str(e), http_status=502) from e
+        except httpx.HTTPStatusError as e:
+            raise map_http_status_error(e, broker_name="KIS", message_key="msg1") from e
+        except (httpx.ConnectError, httpx.TimeoutException) as e:
+            raise map_network_error("KIS") from e
+        return [
+            BrokerCashEvent(
+                kind="DIVIDEND",
+                day=r.day,
+                amount=r.amount,
+                currency="KRW",
+                broker_key=r.broker_key,
+                ticker=r.ticker,
+                ticker_name=r.ticker_name,
+            )
+            for r in rows
+        ]

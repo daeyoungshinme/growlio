@@ -155,7 +155,7 @@ class TestMonthlyInterest:
 
 class TestImportAccount:
     async def test_unsupported_broker_is_not_called(self, make_account):
-        account = make_account(data_source="KIS_API", tx_import_enabled=True, tx_import_since=date(2026, 12, 1))
+        account = make_account(data_source="TOSS_API", tx_import_enabled=True, tx_import_since=date(2026, 12, 1))
         provider = MagicMock()
         provider.fetch_cash_events = AsyncMock()
         assert await svc.import_account_cash_events(account, provider, MagicMock(), None) is None

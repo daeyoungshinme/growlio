@@ -119,7 +119,7 @@ async def _meritz(account, db, cache, start, end, params_json: str | None) -> No
         print("   ", r.day, r.kind, r.amount, r.currency, r.fx_rate or "", r.ticker or "", r.ticker_name or "")
 
 
-async def _kis(account, db, cache, start, end, path: str | None, tr_id: str | None) -> None:
+async def _kis(account, db, cache, start, end, path: str | None, tr_id: str | None, extra: str | None) -> None:
     from app.kis.auth import get_access_token
     from app.kis.client import auth_headers, kis_request, split_account_no
     from app.services.accounts.credential_service import decrypt
@@ -146,6 +146,7 @@ async def _kis(account, db, cache, start, end, path: str | None, tr_id: str | No
         "CTX_AREA_FK100": "",
         "CTX_AREA_NK100": "",
     }
+    params |= json.loads(extra) if extra else {}
     data = await kis_request(
         "GET",
         path,
@@ -166,6 +167,7 @@ async def main() -> None:
     parser.add_argument("--kis-path")
     parser.add_argument("--kis-tr")
     parser.add_argument("--meritz-params")
+    parser.add_argument("--kis-params", help='추가 쿼리 JSON, 예: {"INQR_DVSN":"03"}')
     args = parser.parse_args()
 
     from app.core.cache_store import get_cache_store
@@ -186,7 +188,7 @@ async def main() -> None:
         elif account.data_source == "MERITZ_API":
             await _meritz(account, db, cache, start, end, args.meritz_params)
         elif account.data_source == "KIS_API":
-            await _kis(account, db, cache, start, end, args.kis_path, args.kis_tr)
+            await _kis(account, db, cache, start, end, args.kis_path, args.kis_tr, args.kis_params)
         else:
             raise SystemExit(f"이 스크립트가 다루지 않는 연동입니다: {account.data_source}")
 

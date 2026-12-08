@@ -45,6 +45,7 @@ export default function TxImportSection({ account }: { account: AssetAccount }) 
   });
 
   const isKiwoom = account.data_source === "KIWOOM_API";
+  const isKis = account.data_source === "KIS_API";
 
   return (
     <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
@@ -69,6 +70,8 @@ export default function TxImportSection({ account }: { account: AssetAccount }) 
         직접 입력한 같은 기록(금액이 같고 날짜가 3일 안)은 새로 만들지 않아요. 이자는 달마다 한
         건으로 합쳐요. 시작일이 오래전이면 동기화할 때마다 두 달씩 채워 갑니다.
         {isKiwoom && " 키움은 PC 서버가 켜져 있을 때 동기화하면서 가져옵니다."}
+        {isKis &&
+          " 한국투자는 국내 배당·분배금만 가져와요. 입출금과 해외 배당은 직접 입력해 주세요."}
       </p>
       <div className="mt-2 ml-6 flex flex-wrap items-center gap-2">
         <label htmlFor="stock-tx-import-since" className="text-xs text-gray-600 dark:text-gray-400">
