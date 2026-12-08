@@ -228,6 +228,8 @@ async def apply_cash_events(
             notes=None if event.currency == "KRW" else f"증권사 거래내역 {event.amount:,.2f} {event.currency}",
         )
         db.add(tx)
+        # 두 모델 사이에 relationship이 없어 한 flush 안의 INSERT 순서가 보장되지 않는다 — 장부 FK보다 먼저
+        await db.flush()
         db.add(
             BrokerTransactionImport(
                 user_id=account.user_id,
