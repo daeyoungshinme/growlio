@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -23,15 +23,45 @@ class TestImportWindow:
         assert svc.import_window(make_account(tx_import_enabled=False, tx_import_since=today), today) is None
         assert svc.import_window(make_account(tx_import_enabled=True, tx_import_since=None), today) is None
 
-    def test_old_since_reads_only_overlap_days(self, make_account):
-        today = date(2026, 12, 8)
+    def test_old_since_reads_from_month_start_of_overlap(self, make_account):
+        """월별 이자 합계가 그 달 전체가 되도록 겹침 시작일이 속한 달의 1일부터."""
         account = make_account(tx_import_enabled=True, tx_import_since=date(2026, 1, 1))
-        assert svc.import_window(account, today) == (today - timedelta(days=svc.OVERLAP_DAYS), today)
+        assert svc.import_window(account, date(2026, 12, 20)) == (date(2026, 12, 1), date(2026, 12, 20))
+        assert svc.import_window(account, date(2026, 12, 8)) == (date(2026, 11, 1), date(2026, 12, 8))
 
     def test_recent_since_starts_at_since(self, make_account):
         today = date(2026, 12, 8)
         account = make_account(tx_import_enabled=True, tx_import_since=date(2026, 12, 5))
         assert svc.import_window(account, today) == (date(2026, 12, 5), today)
+
+
+class TestBackfillWindow:
+    def test_first_step_runs_from_since_to_end_of_next_month(self):
+        assert svc.backfill_window(date(2026, 9, 17), None, date(2026, 12, 1)) == (
+            date(2026, 9, 17),
+            date(2026, 10, 31),
+        )
+
+    def test_cursor_continues_and_stops_before_recent_window(self):
+        assert svc.backfill_window(date(2026, 9, 17), date(2026, 11, 1), date(2026, 12, 1)) == (
+            date(2026, 11, 1),
+            date(2026, 11, 30),
+        )
+        assert svc.backfill_window(date(2026, 9, 17), date(2026, 12, 1), date(2026, 12, 1)) is None
+
+    def test_recent_since_needs_no_backfill(self):
+        assert svc.backfill_window(date(2026, 12, 5), None, date(2026, 12, 5)) is None
+
+    def test_year_boundary(self):
+        assert svc.backfill_window(date(2025, 12, 10), None, date(2026, 12, 1)) == (
+            date(2025, 12, 10),
+            date(2026, 1, 31),
+        )
+
+    def test_cursor_key_changes_with_since(self, make_account):
+        a = make_account(tx_import_since=date(2026, 9, 1))
+        b = make_account(account_id=a.id, tx_import_since=date(2026, 10, 1))
+        assert svc.backfill_cursor_key(a) != svc.backfill_cursor_key(b)
 
 
 class TestAmountKrw:
@@ -78,6 +108,51 @@ class TestApplySkips:
         db.add.assert_not_called()  # 장부에 남기지 않아야 다음 동기화가 다시 시도한다
 
 
+class TestMonthlyInterest:
+    async def test_month_with_unconvertible_usd_is_deferred_whole(self, make_account):
+        """한 건이라도 환율이 없으면 그 달은 통째로 미룬다 — 모자란 합계를 저장하지 않게."""
+        account = make_account(tx_import_enabled=True, tx_import_since=date(2026, 12, 1))
+        events = [
+            _event(kind="INTEREST", currency="USD", amount=1.0, fx_rate=1400.0, broker_key="a"),
+            _event(kind="INTEREST", currency="USD", amount=1.0, day=date(2026, 12, 2), broker_key="b"),
+        ]
+        db = MagicMock()
+        db.scalar = AsyncMock()
+        db.add = MagicMock()
+        with (
+            patch.object(svc, "today_kst", return_value=date(2026, 12, 8)),
+            patch.object(svc, "fetch_usd_krw_on", AsyncMock(return_value=None)),
+        ):
+            result, years = await svc.apply_cash_events(db, account, events, None)
+        assert (result.skipped_fx, result.created, years) == (1, 0, set())
+        db.add.assert_not_called()
+
+    async def test_creates_one_row_per_month_and_currency(self, make_account):
+        account = make_account(tx_import_enabled=True, tx_import_since=date(2026, 11, 1))
+        events = [
+            _event(kind="INTEREST", amount=5017.0, day=date(2026, 11, 28), broker_key="a"),
+            _event(kind="INTEREST", amount=1000.0, day=date(2026, 12, 1), broker_key="b"),
+            _event(kind="INTEREST", amount=2000.0, day=date(2026, 12, 2), broker_key="c"),
+            _event(kind="INTEREST", currency="USD", amount=0.91, fx_rate=1342.0, day=date(2026, 12, 2), broker_key="d"),
+        ]
+        db = MagicMock()
+        db.scalar = AsyncMock(return_value=None)  # 장부 없음
+        db.flush = AsyncMock()
+        added: list = []
+        db.add = added.append
+        with patch.object(svc, "today_kst", return_value=date(2026, 12, 8)):
+            result, years = await svc.apply_cash_events(db, account, events, None)
+        txs = [a for a in added if a.__class__.__name__ == "Transaction"]
+        assert sorted((t.transaction_date, t.amount) for t in txs) == [
+            (date(2026, 11, 28), 5017.0),
+            (date(2026, 12, 2), 1221.22),
+            (date(2026, 12, 2), 3000.0),
+        ]
+        assert (result.created, years) == (3, {2026})
+        ledgers = sorted(a.broker_key for a in added if a.__class__.__name__ == "BrokerTransactionImport")
+        assert ledgers == ["interest-month:2026-11:KRW", "interest-month:2026-12:KRW", "interest-month:2026-12:USD"]
+
+
 class TestImportAccount:
     async def test_unsupported_broker_is_not_called(self, make_account):
         account = make_account(data_source="KIS_API", tx_import_enabled=True, tx_import_since=date(2026, 12, 1))
@@ -85,6 +160,24 @@ class TestImportAccount:
         provider.fetch_cash_events = AsyncMock()
         assert await svc.import_account_cash_events(account, provider, MagicMock(), None) is None
         provider.fetch_cash_events.assert_not_awaited()
+
+    async def test_backfills_two_months_and_saves_cursor(self, make_account):
+        account = make_account(data_source="MERITZ_API", tx_import_enabled=True, tx_import_since=date(2026, 9, 17))
+        provider = MagicMock()
+        provider.fetch_cash_events = AsyncMock(return_value=[])
+        db = MagicMock()
+        db.commit = AsyncMock()
+        with (
+            patch.object(svc, "today_kst", return_value=date(2026, 12, 20)),
+            patch.object(svc, "get_durable", AsyncMock(return_value=None)),
+            patch.object(svc, "set_durable", AsyncMock()) as set_cursor,
+            patch.object(svc, "release_read_connection", AsyncMock()),
+        ):
+            await svc.import_account_cash_events(account, provider, db, None)
+        windows = [c.args[3:] for c in provider.fetch_cash_events.await_args_list]
+        assert windows == [(date(2026, 12, 1), date(2026, 12, 20)), (date(2026, 9, 17), date(2026, 10, 31))]
+        assert set_cursor.await_args.args[1:] == (svc.backfill_cursor_key(account), "2026-11-01")
+        db.commit.assert_awaited_once()
 
     async def test_apply_failure_rolls_back_and_raises(self, make_account):
         account = make_account(data_source="KIWOOM_API", tx_import_enabled=True, tx_import_since=date(2026, 12, 1))
@@ -95,6 +188,8 @@ class TestImportAccount:
         db.commit = AsyncMock()
         with (
             patch.object(svc, "apply_cash_events", AsyncMock(side_effect=RuntimeError("boom"))),
+            patch.object(svc, "get_durable", AsyncMock(return_value=None)),
+            patch.object(svc, "release_read_connection", AsyncMock()),
             pytest.raises(RuntimeError),
         ):
             await svc.import_account_cash_events(account, provider, db, None)

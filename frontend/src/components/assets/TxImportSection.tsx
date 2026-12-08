@@ -66,7 +66,8 @@ export default function TxImportSection({ account }: { account: AssetAccount }) 
       </div>
       <p className="mt-1 ml-6 text-xs text-gray-500 dark:text-gray-400">
         시작일 이후 증권사 거래내역의 입금·출금·배당·이자를 &quot;자동&quot; 기록으로 남깁니다. 이미
-        직접 입력한 같은 기록(금액이 같고 날짜가 3일 안)은 새로 만들지 않아요.
+        직접 입력한 같은 기록(금액이 같고 날짜가 3일 안)은 새로 만들지 않아요. 이자는 달마다 한
+        건으로 합쳐요. 시작일이 오래전이면 동기화할 때마다 두 달씩 채워 갑니다.
         {isKiwoom && " 키움은 PC 서버가 켜져 있을 때 동기화하면서 가져옵니다."}
       </p>
       <div className="mt-2 ml-6 flex flex-wrap items-center gap-2">

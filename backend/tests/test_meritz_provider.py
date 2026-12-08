@@ -160,6 +160,37 @@ class TestMeritzProviderSync:
             )
 
 
+class TestMeritzCashEvents:
+    async def _fetch(self, make_account, mock_cache, get_rows):
+        from datetime import date
+
+        with (
+            patch("app.providers.meritz_provider.decrypt", side_effect=lambda v: v.removeprefix("enc_")),
+            patch("app.meritz.auth.get_access_token", new=AsyncMock(return_value="tok")),
+            patch("app.meritz.history.get_cash_rows", new=get_rows),
+        ):
+            return await MeritzProvider().fetch_cash_events(
+                _meritz_account(make_account), AsyncMock(), mock_cache, date(2026, 12, 1), date(2026, 12, 8)
+            )
+
+    async def test_maps_rows_with_broker_rate(self, override_settings, make_account, mock_cache):
+        from datetime import date
+
+        from app.meritz.history import MeritzCashRow
+
+        row = MeritzCashRow("DIVIDEND", date(2026, 12, 1), 1.36, "USD", 1360.0, "SCHD", "SCHWAB", "k", False)
+        events = await self._fetch(make_account, mock_cache, AsyncMock(return_value=[row]))
+        assert [(e.kind, e.amount, e.currency, e.fx_rate, e.ticker) for e in events] == [
+            ("DIVIDEND", 1.36, "USD", 1360.0, "SCHD")
+        ]
+
+    async def test_api_error_maps_to_provider_error(self, override_settings, make_account, mock_cache):
+        from app.meritz.client import MeritzApiError
+
+        with pytest.raises(ProviderApiError, match="거래내역 조회"):
+            await self._fetch(make_account, mock_cache, AsyncMock(side_effect=MeritzApiError("5018", "입력값 오류")))
+
+
 class TestMeritzAccountCreateSchema:
     """메리츠 API는 계좌번호를 쓰지 않지만 계좌 구분용으로 키움처럼 필수로 받는다(2026-12-02 사용자 결정)."""
 

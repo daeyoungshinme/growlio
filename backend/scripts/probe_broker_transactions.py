@@ -6,8 +6,8 @@
     cd backend && uv run python scripts/probe_broker_transactions.py <계좌 UUID> [--days 60]
     # KIS: 기간별계좌권리현황조회의 경로·TR ID를 포털에서 확인해 넘긴다
     uv run python scripts/probe_broker_transactions.py <UUID> --kis-path /uapi/... --kis-tr CTRGA011R
-    # 메리츠: 요청 파라미터를 JSON으로 넘긴다(명세 확인 전이라 이름을 바꿔 가며 시험)
-    uv run python scripts/probe_broker_transactions.py <UUID> --meritz-params '{"inqr_strt_dt":"20261101"}'
+    # 메리츠: 파라미터 없이는 분류 결과, 넘기면 원본 한 페이지(`from`·`to` YYYYMMDD)
+    uv run python scripts/probe_broker_transactions.py <UUID> --meritz-params '{"from":"20261101","to":"20261107"}'
 
 `backend/.env`의 DATABASE_URL에서 계좌를 읽는다. 토큰이 만료됐으면 새로 받아 DB에 저장한다(평소 동기화와 같음).
 키움 계좌는 등록된 IP(로컬 PC)에서만 부를 수 있다.
@@ -23,7 +23,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-_MASK_HINTS = ("acnt", "cano", "account", "acct")
+_MASK_HINTS = ("acnt", "acnm", "cano", "account", "acct")  # 메리츠 cnft_acnm = 상대 은행 계좌번호·이름
 _SHOW_ROWS = 5
 
 
@@ -105,9 +105,18 @@ async def _meritz(account, db, cache, start, end, params_json: str | None) -> No
         user_id=str(account.user_id),
         account_id=str(account.id),
     )
-    params = json.loads(params_json) if params_json else {}
-    data = await meritz_request("GET", "/accounts/v1/me/transactions", access_token=token, params=params)
-    _report(f"메리츠 /accounts/v1/me/transactions params={params}", data)
+    if params_json:
+        params = json.loads(params_json)
+        data = await meritz_request("GET", "/accounts/v1/me/transactions", access_token=token, params=params)
+        _report(f"메리츠 /accounts/v1/me/transactions params={params}", data)
+        return
+    # 가져오기가 실제로 저장할 분류 결과(기간 나누기·연속조회 포함). 이자는 저장할 때 월별로 합친다
+    from app.meritz.history import get_cash_rows
+
+    rows = await get_cash_rows(token, start, end)
+    print(f"\n=== 분류 결과 {len(rows)}건 ===")
+    for r in sorted(rows, key=lambda r: r.day):
+        print("   ", r.day, r.kind, r.amount, r.currency, r.fx_rate or "", r.ticker or "", r.ticker_name or "")
 
 
 async def _kis(account, db, cache, start, end, path: str | None, tr_id: str | None) -> None:
