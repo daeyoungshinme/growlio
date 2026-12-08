@@ -20,7 +20,7 @@ export interface OrderHolding extends OrderStock {
 export const orderHoldingKey = (s: OrderStock) => `${s.ticker}-${s.market}`;
 
 /** 실행기가 해외 주문으로 보내는 미국 거래소 코드 — 백엔드 `kis/constants.OVERSEAS_MARKETS`와 같게.
- * `_US` 변형·도쿄·홍콩 등은 실행기가 국내(KRX) 주문으로 보내므로 넣지 않는다(서버도 `DIRECT_ORDER_MARKETS`로 거부) */
+ * `_US` 변형·도쿄·홍콩 등은 실행기가 국내(KRX) 주문으로 보내므로 넣지 않는다(서버 `constants.ORDER_ROUTABLE_MARKETS`와 같게 — 실행기도 SKIPPED) */
 const ORDER_US_MARKETS = new Set(["NYSE", "NASDAQ", "AMEX"]);
 
 /** 주문할 수 있는 시장 — 국내·미국 3개 거래소만(검색 결과·보유 종목엔 멕시코·도쿄 등이 섞인다) */

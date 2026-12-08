@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import (
     ORDER_EXECUTABLE_ASSET_TYPES,
+    ORDER_ROUTABLE_MARKETS,
     OVERSEAS_MARKETS,
     TAX_DEFERRED_TAX_TYPES,
     uses_krw_overseas_order,
@@ -28,6 +29,7 @@ from app.meritz.client import MeritzTokenExpiredError
 from app.models.asset import AssetAccount, RebalancingExecution, RebalancingExecutionResult
 from app.providers._retry import with_token_refresh
 from app.schemas.rebalancing import ExecutionOrderItem, ExecutionResult, OrderResult
+from app.schemas.rebalancing.execution import UNROUTABLE_MARKET_MSG
 from app.services.accounts._account_queries import active_accounts_stmt
 from app.services.accounts.broker_api_gate import BROKER_ORDER_PAUSED_MESSAGE, any_broker_api_paused
 from app.services.accounts.credential_service import (
@@ -329,6 +331,25 @@ def _split_tax_deferred_overseas_buys(
     return executable, skipped
 
 
+def _split_unroutable_markets(
+    group_orders: list[ExecutionOrderItem],
+) -> tuple[list[ExecutionOrderItem], list[OrderResult]]:
+    """(낼 주문, SKIPPED 결과) — 국내·미국 3개 거래소 밖의 시장은 보내지 않는다(plans/210).
+
+    증권사 실행기는 NYSE·NASDAQ·AMEX만 해외로 보고 나머지를 국내(KRX) 주문으로 낸다. 포트폴리오 항목은 검색 결과의
+    시장 코드(멕시코·도쿄 등)를 그대로 저장할 수 있어 리밸런싱·AUTO 주문이 엉뚱한 시장으로 나가지 않게 여기서 거른다.
+    """
+    executable: list[ExecutionOrderItem] = []
+    skipped: list[OrderResult] = []
+    for o in group_orders:
+        if o.market.upper() in ORDER_ROUTABLE_MARKETS:
+            executable.append(o)
+        else:
+            logger.warning("order_unroutable_market_skipped", ticker=o.ticker, market=o.market, side=o.side)
+            skipped.append(OrderResult.for_order(o, "SKIPPED", error_msg=UNROUTABLE_MARKET_MSG))
+    return executable, skipped
+
+
 async def _prior_overseas_sell_proceeds_usd(db: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID) -> float:
     """현재 미국 세션(직전 정규장 마감 이후)의 이전 실행에서 접수된 해외 매도 대금(달러) — 아직 결제 전일 수 있다.
 
@@ -552,7 +573,9 @@ async def _execute_account_group(
     acc_uuid = uuid.UUID(acc_id_str)
     account = await load_executable_account(acc_uuid, user_id, db)
     is_mock = uses_mock_trading(account)
+    group_orders, unroutable = _split_unroutable_markets(group_orders)
     group_orders, blocked = _split_tax_deferred_overseas_buys(account, group_orders)
+    blocked = [*unroutable, *blocked]
 
     if not group_orders:
         account_results: list[OrderResult] = []

@@ -12,6 +12,12 @@ DOMESTIC_MARKETS: frozenset[str] = frozenset({"KOSPI", "KOSDAQ", "KRX"})
 OVERSEAS_MARKETS: frozenset[str] = frozenset({"NYSE", "NASDAQ", "AMEX", "TSE", "HKEX", "SSE", "SGX", "LSE"})
 """해외 상장 시장 코드 — 해외주식 양도세 대상 판정, 절세 계좌(ISA·연금) 해외 매수 차단에 사용."""
 
+ORDER_ROUTABLE_MARKETS: frozenset[str] = DOMESTIC_MARKETS | frozenset({"NYSE", "NASDAQ", "AMEX"})
+"""증권사 주문을 낼 수 있는 시장(대문자). 실행기는 `kis.order.is_overseas_market`(NYSE·NASDAQ·AMEX)으로 국내/해외를
+가르므로 이 밖의 시장(도쿄·홍콩·`_US` 변형 등)은 국내(KRX) 주문으로 나간다 — 실행기가 SKIPPED로 빼고 직접 주문은 422.
+미국 3개는 `kis.constants.OVERSEAS_MARKETS`와 같아야 한다(테스트가 검사).
+프론트 `directOrder.isOrderableMarket`과 같게."""
+
 POSITION_STOCK_ASSET_TYPES: frozenset[str] = frozenset(
     {"STOCK_KIS", "STOCK_KIWOOM", "STOCK_TOSS", "STOCK_MERITZ", "STOCK_OTHER"}
 )

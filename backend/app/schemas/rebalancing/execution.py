@@ -6,11 +6,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.constants import DOMESTIC_MARKETS
-from app.kis.constants import OVERSEAS_MARKETS as ORDER_OVERSEAS_MARKETS
+from app.constants import ORDER_ROUTABLE_MARKETS
 
-# 직접 주문이 받는 시장 — 실행기(`kis.order.is_overseas_market`)는 이 셋 밖의 해외 시장을 국내(KRX) 주문으로 보낸다
-DIRECT_ORDER_MARKETS: frozenset[str] = DOMESTIC_MARKETS | ORDER_OVERSEAS_MARKETS
+UNROUTABLE_MARKET_MSG = "국내·미국(NYSE·NASDAQ·AMEX) 상장 종목만 주문할 수 있습니다."
 
 
 class ExecutionOrderItem(BaseModel):
@@ -66,8 +64,8 @@ class DirectOrderRequest(BaseModel):
     def validate_order(self) -> "DirectOrderRequest":
         if self.order.quantity < 1:
             raise ValueError("주문 수량은 1주 이상이어야 합니다.")
-        if self.order.market.upper() not in DIRECT_ORDER_MARKETS:
-            raise ValueError("국내·미국(NYSE·NASDAQ·AMEX) 상장 종목만 주문할 수 있습니다.")
+        if self.order.market.upper() not in ORDER_ROUTABLE_MARKETS:
+            raise ValueError(UNROUTABLE_MARKET_MSG)
         # 주문 계좌는 본문 account_id 하나 — 항목의 account_id로 다른 계좌를 가리키지 못하게 덮어쓴다
         self.order.account_id = str(self.account_id)
         return self

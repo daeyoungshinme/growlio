@@ -24,7 +24,7 @@ describe("directOrder 규칙 (plans/208)", () => {
     expect(isOrderableMarket("NASDAQ")).toBe(true);
     expect(isOrderableMarket("MEX")).toBe(false);
     expect(isOrderableMarket("TOKYO")).toBe(false);
-    // 실행기가 국내(KRX) 주문으로 보내는 시장 — 서버 DIRECT_ORDER_MARKETS와 같게(plans/209)
+    // 실행기가 국내(KRX) 주문으로 보내는 시장 — 서버 ORDER_ROUTABLE_MARKETS와 같게(plans/209·210)
     expect(isOrderableMarket("TSE")).toBe(false);
     expect(isOrderableMarket("HKEX")).toBe(false);
     expect(isOrderableMarket("NASDAQ_US")).toBe(false);

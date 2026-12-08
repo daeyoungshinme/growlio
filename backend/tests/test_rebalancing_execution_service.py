@@ -608,6 +608,77 @@ class TestTaxDeferredOverseasBuyGuard:
         assert skipped == []
 
 
+class TestUnroutableMarketGuard:
+    """국내·미국 3개 거래소 밖의 시장은 KRX 주문으로 나가지 않게 SKIPPED(plans/210)."""
+
+    def test_routable_us_markets_match_kis_overseas_set(self):
+        # 실행기 국내/해외 분기(`kis.order.is_overseas_market`)와 허용 목록이 어긋나면 다시 KRX로 샌다
+        from app.constants import DOMESTIC_MARKETS, ORDER_ROUTABLE_MARKETS
+        from app.kis.constants import OVERSEAS_MARKETS as KIS_OVERSEAS
+
+        assert ORDER_ROUTABLE_MARKETS - DOMESTIC_MARKETS == KIS_OVERSEAS
+
+    @pytest.mark.parametrize("market", ["KOSPI", "KRX", "NYSE", "nasdaq", "AMEX"])
+    def test_routable_passes(self, market):
+        from app.services.rebalancing.execution_service import _split_unroutable_markets
+
+        order = _make_order(market=market)
+        assert _split_unroutable_markets([order]) == ([order], [])
+
+    @pytest.mark.parametrize("market", ["TSE", "HKEX", "MEX", "NASDAQ_US", "US"])
+    def test_unroutable_skipped(self, market):
+        from app.schemas.rebalancing.execution import UNROUTABLE_MARKET_MSG
+        from app.services.rebalancing.execution_service import _split_unroutable_markets
+
+        order = _make_order(ticker="SCHD.MX", market=market, side="SELL")
+        executable, skipped = _split_unroutable_markets([order])
+        assert executable == []
+        assert [(s.ticker, s.status, s.error_msg) for s in skipped] == [("SCHD.MX", "SKIPPED", UNROUTABLE_MARKET_MSG)]
+
+    @pytest.mark.asyncio
+    async def test_execute_skips_unroutable_and_sends_rest(self, mock_db, mock_cache, override_settings):
+        from app.schemas.rebalancing.execution import UNROUTABLE_MARKET_MSG
+        from app.services.rebalancing.execution_service import execute_rebalancing
+
+        user_id = uuid.uuid4()
+        account = _make_kis_account(user_id=user_id)
+        acc_id = str(account.id)
+        mex = _make_order(ticker="SCHD.MX", name="SCHD 멕시코", market="MEX", account_id=acc_id)
+        domestic = _make_order(account_id=acc_id)
+        sent: list[str] = []
+
+        async def fake_buys(buys, *args):
+            sent.extend(o.ticker for o in buys)
+            return [OrderResult.for_order(o, "SUCCESS") for o in buys]
+
+        mock_db.scalar = AsyncMock(return_value=account)
+        mock_db.flush = AsyncMock()
+        mock_db.commit = AsyncMock()
+        mock_db.add = MagicMock()
+
+        with (
+            patch(
+                "app.services.rebalancing.execution_service.decrypt_kis_credentials",
+                return_value=("decrypted", "decrypted"),
+            ),
+            patch(
+                "app.services.rebalancing.execution_service.get_access_token",
+                new_callable=AsyncMock,
+                return_value="token",
+            ),
+            patch(
+                "app.services.rebalancing.execution_service._execute_buys_with_cash_check",
+                side_effect=fake_buys,
+            ),
+        ):
+            results, _ = await execute_rebalancing(user_id, account.id, [mex, domestic], mock_db, mock_cache)
+
+        assert sent == ["005930"]
+        by_ticker = {o.ticker: o for o in results[0].orders}
+        assert by_ticker["SCHD.MX"].status == "SKIPPED"
+        assert by_ticker["SCHD.MX"].error_msg == UNROUTABLE_MARKET_MSG
+
+
 class TestRebalancingSchemaValidators:
     """schemas/rebalancing.py 검증자 커버리지 (lines 81, 92-94)."""
 
