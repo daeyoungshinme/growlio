@@ -34,7 +34,9 @@ def _make_mock_db():
 
 def _auto_account(user_id):
     # 자동 연동(KIS 등) 계좌 — 예수금·스냅샷 갱신 분기를 타지 않아 멱등 동작만 본다.
-    return SimpleNamespace(id=uuid.uuid4(), user_id=user_id, data_source="KIS", deposit_krw=None, deposit_usd=None)
+    return SimpleNamespace(
+        id=uuid.uuid4(), user_id=user_id, data_source="KIS", deposit_krw=None, deposit_usd=None, tx_import_enabled=False
+    )
 
 
 def _tx_body(account_id, external_ref="nestlio:42:d1"):

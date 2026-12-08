@@ -1,0 +1,181 @@
+"""증권사 거래내역 응답 확인(plans/203 배치 0) — 읽기 전용, 주문 없음.
+
+입출금·배당 자동 가져오기를 붙이기 전에 실계좌 응답 모양을 확인한다. 계좌 하나의 거래내역 API를 불러
+응답 최상위 키, 행 수, 앞쪽 몇 행을 출력한다. 계좌번호처럼 보이는 필드는 가린다.
+
+    cd backend && uv run python scripts/probe_broker_transactions.py <계좌 UUID> [--days 60]
+    # KIS: 기간별계좌권리현황조회의 경로·TR ID를 포털에서 확인해 넘긴다
+    uv run python scripts/probe_broker_transactions.py <UUID> --kis-path /uapi/... --kis-tr CTRGA011R
+    # 메리츠: 요청 파라미터를 JSON으로 넘긴다(명세 확인 전이라 이름을 바꿔 가며 시험)
+    uv run python scripts/probe_broker_transactions.py <UUID> --meritz-params '{"inqr_strt_dt":"20261101"}'
+
+`backend/.env`의 DATABASE_URL에서 계좌를 읽는다. 토큰이 만료됐으면 새로 받아 DB에 저장한다(평소 동기화와 같음).
+키움 계좌는 등록된 IP(로컬 PC)에서만 부를 수 있다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+import uuid
+from datetime import timedelta
+from typing import Any
+
+_MASK_HINTS = ("acnt", "cano", "account", "acct")
+_SHOW_ROWS = 5
+
+
+def _mask(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: ("***" if any(h in k.lower() for h in _MASK_HINTS) else _mask(v)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_mask(v) for v in value]
+    return value
+
+
+def _report(title: str, data: dict[str, Any]) -> None:
+    print(f"\n=== {title} ===")
+    print("최상위 키:", list(data.keys()))
+    for key, value in data.items():
+        if isinstance(value, list):
+            print(f"- {key}: {len(value)}행")
+            for row in value[:_SHOW_ROWS]:
+                print("   ", json.dumps(_mask(row), ensure_ascii=False))
+        elif isinstance(value, dict):
+            print(f"- {key}:", json.dumps(_mask(value), ensure_ascii=False)[:500])
+
+
+async def _kiwoom(account, db, cache, start, end) -> None:
+    from app.kiwoom.auth import get_access_token
+    from app.kiwoom.client import auth_headers, kiwoom_request
+    from app.kiwoom.history import API_ID_DOMESTIC_TRANSACTIONS, API_ID_OVERSEAS_TRANSACTIONS
+    from app.services.accounts.credential_service import decrypt
+
+    token = await get_access_token(
+        decrypt(account.kiwoom_app_key),
+        decrypt(account.kiwoom_app_secret),
+        is_mock=account.is_mock_mode,
+        cache=cache,
+        db=db,
+        user_id=str(account.user_id),
+        account_id=str(account.id),
+    )
+    s, e = start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
+    for tp in ("0", "1"):
+        body = {"strt_dt": s, "end_dt": e, "tp": tp, "stk_cd": "", "crnc_cd": "", "gds_tp": "0"}
+        body |= {"frgn_stex_code": "", "dmst_stex_tp": "%"}
+        data = await kiwoom_request(
+            "POST",
+            "/api/dostk/acnt",
+            is_mock=account.is_mock_mode,
+            headers=auth_headers(token, API_ID_DOMESTIC_TRANSACTIONS),
+            json=body,
+        )
+        _report(f"키움 국내 kt00015 tp={tp}", data)
+    if account.is_mock_mode:
+        return
+    for tp in ("1", "8"):
+        data = await kiwoom_request(
+            "POST",
+            "/api/us/acnt",
+            is_mock=False,
+            headers=auth_headers(token, API_ID_OVERSEAS_TRANSACTIONS),
+            json={"strt_dt": s, "end_dt": e, "tp": tp},
+        )
+        _report(f"키움 미국 ust21100 tp={tp}", data)
+
+
+async def _meritz(account, db, cache, start, end, params_json: str | None) -> None:
+    from app.meritz.auth import get_access_token
+    from app.meritz.client import meritz_request
+    from app.services.accounts.credential_service import decrypt
+
+    token = await get_access_token(
+        decrypt(account.meritz_app_key),
+        decrypt(account.meritz_app_secret),
+        cache=cache,
+        db=db,
+        user_id=str(account.user_id),
+        account_id=str(account.id),
+    )
+    params = json.loads(params_json) if params_json else {}
+    data = await meritz_request("GET", "/accounts/v1/me/transactions", access_token=token, params=params)
+    _report(f"메리츠 /accounts/v1/me/transactions params={params}", data)
+
+
+async def _kis(account, db, cache, start, end, path: str | None, tr_id: str | None) -> None:
+    from app.kis.auth import get_access_token
+    from app.kis.client import auth_headers, kis_request, split_account_no
+    from app.services.accounts.credential_service import decrypt
+
+    if not path or not tr_id:
+        print("KIS는 --kis-path와 --kis-tr이 필요합니다(기간별계좌권리현황조회 — API 포털에서 확인).")
+        return
+    app_key, app_secret = decrypt(account.kis_app_key), decrypt(account.kis_app_secret)
+    token = await get_access_token(
+        app_key,
+        app_secret,
+        is_mock=account.is_mock_mode,
+        cache=cache,
+        db=db,
+        user_id=str(account.user_id),
+        account_id=str(account.id),
+    )
+    cano, prdt = split_account_no(account.kis_account_no)
+    params = {
+        "CANO": cano,
+        "ACNT_PRDT_CD": prdt,
+        "INQR_STRT_DT": start.strftime("%Y%m%d"),
+        "INQR_END_DT": end.strftime("%Y%m%d"),
+        "CTX_AREA_FK100": "",
+        "CTX_AREA_NK100": "",
+    }
+    data = await kis_request(
+        "GET",
+        path,
+        is_mock=account.is_mock_mode,
+        headers=auth_headers(app_key, app_secret, token, tr_id),
+        params=params,
+    )
+    _report(f"KIS {tr_id} {path}", data)
+
+
+async def main() -> None:
+    # Windows 콘솔(cp949)은 한국어 외 문자(—)를 못 찍어 도움말·응답 출력이 죽는다
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("account_id")
+    parser.add_argument("--days", type=int, default=60)
+    parser.add_argument("--kis-path")
+    parser.add_argument("--kis-tr")
+    parser.add_argument("--meritz-params")
+    args = parser.parse_args()
+
+    from app.core.cache_store import get_cache_store
+    from app.core.database import AsyncSessionLocal
+    from app.models.asset import AssetAccount
+    from app.utils.kst import today_kst
+
+    end = today_kst()
+    start = end - timedelta(days=args.days)
+    cache = await get_cache_store()
+    async with AsyncSessionLocal() as db:
+        account = await db.get(AssetAccount, uuid.UUID(args.account_id))
+        if account is None:
+            raise SystemExit("계좌를 찾을 수 없습니다")
+        print(f"계좌: {account.name} ({account.data_source}) 기간 {start} ~ {end}")
+        if account.data_source == "KIWOOM_API":
+            await _kiwoom(account, db, cache, start, end)
+        elif account.data_source == "MERITZ_API":
+            await _meritz(account, db, cache, start, end, args.meritz_params)
+        elif account.data_source == "KIS_API":
+            await _kis(account, db, cache, start, end, args.kis_path, args.kis_tr)
+        else:
+            raise SystemExit(f"이 스크립트가 다루지 않는 연동입니다: {account.data_source}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -20,6 +20,7 @@ import { QUERY_KEYS } from "@/constants/queryKeys";
 import { transactionSchema } from "@/schemas/transaction";
 import { useTransactionFormState } from "@/hooks/useTransactionFormState";
 import TransactionTickerField from "./TransactionTickerField";
+import TxImportDuplicateNotice from "./TxImportDuplicateNotice";
 import DepositReflectPrompt from "./DepositReflectPrompt";
 import { INPUT_SM } from "@/constants/inputStyles";
 import { TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
@@ -29,6 +30,8 @@ import { depositDeltaAfterEdit } from "@/utils/depositDelta";
 interface Props {
   accountId: string;
   accountName: string;
+  /** 입출금·배당 자동 가져오기 연동 시작일 — 켠 계좌만(그 이후 날짜 직접 입력 시 중복 안내) */
+  txImportSince?: string | null;
   depositKrw?: number;
   onDepositUpdate?: (newDeposit: number) => void;
   onClose: () => void;
@@ -37,6 +40,7 @@ interface Props {
 export default function TransactionModal({
   accountId,
   accountName,
+  txImportSince,
   depositKrw = 0,
   onDepositUpdate,
   onClose,
@@ -291,6 +295,7 @@ export default function TransactionModal({
               />
             </div>
           </div>
+          <TxImportDuplicateNotice since={txImportSince} date={form.transaction_date} />
 
           {/* 종목 (배당 전용) */}
           {form.transaction_type === "DIVIDEND" && (

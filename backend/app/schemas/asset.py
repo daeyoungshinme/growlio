@@ -10,6 +10,7 @@ from app.models.asset import VALID_MARKETS
 from app.schemas._validators import (
     MAX_AMOUNT_KRW,
     NonNegativeAmount,
+    NotFutureDate,
     PositiveAmount,
 )
 
@@ -297,8 +298,19 @@ class AssetAccountResponse(BaseModel):
     last_synced_at: datetime | None = None
     last_sync_error: str | None = None
     sync_paused: bool = False  # 응답한 서버가 이 계좌의 증권사 API(동기화·주문)를 부르지 않음(서버 설정, DB 값 아님)
+    # 증권사 입출금·배당 자동 가져오기(plans/203). supported는 이 증권사가 지원하는지(서버 상수)
+    tx_import_enabled: bool = False
+    tx_import_since: date | None = None
+    tx_imported_at: datetime | None = None
+    tx_import_supported: bool = False
 
     model_config = {"from_attributes": True}
+
+    @field_validator("tx_import_enabled", mode="before")
+    @classmethod
+    def _flush_default(cls, v: object) -> object:
+        # 막 만든 계좌는 flush 전이라 컬럼 기본값이 아직 None이다
+        return False if v is None else v
 
 
 class IsaPnlOverrideUpdate(BaseModel):
@@ -313,6 +325,13 @@ class IsaPnlOverrideUpdate(BaseModel):
         if v is not None and (not math.isfinite(v) or abs(v) > MAX_AMOUNT_KRW):
             raise ValueError(f"누적 손익은 ±{MAX_AMOUNT_KRW:,}원 범위의 숫자여야 합니다")
         return v
+
+
+class TxImportUpdate(BaseModel):
+    """입출금·배당 자동 가져오기 켜기/끄기. 켤 때 since를 비우면 오늘(KST)부터 — 그 전 기록은 직접 입력값을 둔다."""
+
+    enabled: bool
+    since: NotFutureDate | None = None
 
 
 class KisCredentialVerifyRequest(BaseModel):

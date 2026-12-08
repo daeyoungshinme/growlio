@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from app.core.config import settings
@@ -118,6 +119,24 @@ def raw_to_position(p: dict[str, Any], usd_krw_rate: float) -> Position:
     return raw_krw_to_position(p)
 
 
+@dataclass(frozen=True)
+class BrokerCashEvent:
+    """증권사 거래내역에서 고른 입출금·배당·이자 한 건(plans/203). amount는 원래 통화, 항상 양수.
+
+    broker_key는 증권사 행의 안정 필드 해시 — 같은 거래를 다시 받아도 같은 값이라 장부가 중복을 막는다.
+    """
+
+    kind: str  # DEPOSIT | WITHDRAWAL | DIVIDEND | INTEREST
+    day: date
+    amount: float
+    currency: str  # KRW | USD
+    broker_key: str
+    ticker: str | None = None
+    ticker_name: str | None = None
+    fx_rate: float | None = None  # 증권사가 준 환율(달러 행). 없으면 그날 종가 환율로 환산한다
+    is_cancellation: bool = False
+
+
 class BrokerProvider(ABC):
     """증권사 동기화 공통 인터페이스.
 
@@ -135,6 +154,17 @@ class BrokerProvider(ABC):
         cache: CacheStore | None,
     ) -> BalanceResult:
         """잔고·보유종목을 조회해 BalanceResult를 반환한다."""
+
+    async def fetch_cash_events(
+        self,
+        account: AssetAccount,
+        db: AsyncSession,
+        cache: CacheStore | None,
+        start: date,
+        end: date,
+    ) -> list[BrokerCashEvent]:
+        """기간(양끝 포함, KST) 안의 입출금·배당·이자. `constants.TX_IMPORT_DATA_SOURCES`에 든 증권사만 구현한다."""
+        raise NotImplementedError
 
 
 def combine_domestic_overseas(

@@ -433,14 +433,15 @@ async def test_tx_change_invalidates_insights():
     import uuid as _uuid
 
     from app.api.v1 import transactions as tx_api
+    from app.utils import cache_invalidation as inv_mod
     from app.utils.cache_keys import insights_key
 
     user_id = _uuid.uuid4()
     with (
         patch.object(tx_api, "get_cache_store", AsyncMock(return_value=object())),
-        patch.object(tx_api, "invalidate_user_caches", AsyncMock()) as inv,
-        patch.object(tx_api, "invalidate_dividend_caches", AsyncMock()),
-        patch.object(tx_api, "invalidate_tax_action_items_cache", AsyncMock()),
+        patch.object(inv_mod, "invalidate_user_caches", AsyncMock()) as inv,
+        patch.object(inv_mod, "invalidate_dividend_caches", AsyncMock()),
+        patch.object(inv_mod, "invalidate_tax_action_items_cache", AsyncMock()),
     ):
         await tx_api._invalidate_tx_caches(user_id, None)
     assert insights_key(user_id) in inv.call_args.args

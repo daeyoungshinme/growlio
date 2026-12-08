@@ -7,7 +7,7 @@
 > 라우터 추가/prefix 변경 시 이 목록도 갱신.
 
 ```
-assets.py                계좌 CRUD + 동기화 트리거, 브로커 자격증명 검증·삭제, ISA 누적손익 수동입력. 수정 PUT은 **값이 바뀐 예수금만** 처리(옛 앱은 같은 값을 다시 보낸다) — 현금 계좌 입출금은 수정 전후 예수금 차이를 같은 환율로(직전 스냅샷과 비교하면 환율 변동이 섞인다)
+assets.py                계좌 CRUD + 동기화 트리거, 브로커 자격증명 검증·삭제, ISA 누적손익 수동입력, 입출금·배당 자동 가져오기 설정(PATCH /{id}/tx-import). 수정 PUT은 **값이 바뀐 예수금만** 처리(옛 앱은 같은 값을 다시 보낸다) — 현금 계좌 입출금은 수정 전후 예수금 차이를 같은 환율로(직전 스냅샷과 비교하면 환율 변동이 섞인다)
 auth.py                  /me, /sync-profile, /password-reset-complete, /account/delete. 로그인·가입·refresh는 프론트가 Supabase에 직접 — 백엔드엔 없음
 alerts.py                알림 목록·읽음 (+ 하위 /alerts/*: exchange_rate_alerts.py / stock_price_alerts.py / rebalancing_alerts.py)
 backtest.py              백테스트
@@ -24,7 +24,7 @@ rebalancing_plan_public.py 이메일 링크 토큰 액션 — **인증 없음, D
 settings.py              DART 키 + 목표/알림 설정 + GET /automation-health(서버 자동 점검 중단 구간, 전역 값) (브로커 자격증명은 assets.py 소관)
 stocks.py                종목 검색 + /stocks/{index-region,exchange-rate,exchange-rate/on,price,prices-batch} — **전부 인증 필요**(기본 한도 키가 검증 안 한 JWT sub라 비인증이면 위조 토큰으로 우회). `exchange-rate/on?date=`은 지난 날짜 종가(수기 해외 매매 환산, 오늘·미래는 400)
 tax.py                   /tax/{summary,overseas-positions,overseas-realized,isa-status,pension-contribution,action-plan}
-transactions.py          입출금/배당 CRUD
+transactions.py          입출금/배당 CRUD. 삭제는 증권사 가져오기 장부에 "지움"을 남긴다(다시 안 가져옴)
 trades.py                수기 매매 CRUD + GET /trades/period-summary (기본 KST 이번 달, 미래 기간 400)
 economic_indicators.py   GET /economic-indicators/inflation-summary 하나뿐
 insights.py              인사이트·진단
@@ -32,7 +32,7 @@ market_signals.py        복합 시장 신호
 tactical.py              전술 배분. GET /tactical/market은 **/{portfolio_id}보다 먼저 선언**. POST /{id}/apply는 목표만 저장(**주문 없음**, fraction<1은 분할)
 positions.py             포지션 CRUD + 현재가 sync (/assets/{id}/positions)
 usage.py                 화면 사용 횟수 기록(POST /usage, 화면 키별 일 합산)·요약(GET /usage/summary) — 내부 계측, 외부 전송 없음
-external.py              자매 앱 nestlio 전용(같은 Supabase JWT, growlio 프론트 미사용). 조회는 services/external_queries.py. POST /external/transactions의 external_ref는 멱등 키(재전송 → duplicate=True). GET /external/goal은 요약 실패 시 그 필드만 None
+external.py              자매 앱 nestlio 전용(같은 Supabase JWT, growlio 프론트 미사용). 조회는 services/external_queries.py. POST /external/transactions의 external_ref는 멱등 키(재전송 → duplicate=True). 자동 가져오기를 켠 계좌에 이미 증권사에서 가져온 같은 입출금이 있으면 새로 안 만들고 그 행에 키를 붙인다. GET /external/goal은 요약 실패 시 그 필드만 None
 _account_deps.py         계좌 소유권 검증(get_owned_account) + get_owned_or_404 재노출. 선택 `?account_id=` 필터(전체 통합 기본)는 `check_optional_account` — 서비스 SQL이 user_id로 걸러도 빈 결과 대신 404
 _alert_crud.py           환율/주가 알림 공용 reactivate·delete 팩토리, `count_user_alerts`(생성 상한)
 ```

@@ -68,8 +68,8 @@ cd backend && uv run mypy app/
 - `AssetAccount` — 계좌 마스터. `asset_type`(`app/enums.py` `AssetType`) × `data_source`(MANUAL/KIS_API/KIWOOM_API/TOSS_API/MERITZ_API) 조합으로 동작 결정. 토스·메리츠 자격증명은 AES-256, 모의투자 없음(메리츠 계좌번호는 표시용 — 앱키에 계좌가 묶임). ISA 필드(`isa_open_date`/`isa_type`/`isa_manual_cumulative_pnl_krw`). `tax_type`·`investment_horizon`은 `Portfolio`에도 같은 컬럼 — 목표 역산 추천이 (기간, 세제유형) 매칭에 사용
 - `AssetSnapshot` — 일별 계좌 스냅샷. `(account_id, snapshot_date)` unique
 - `Position` — 보유 포지션. `snapshot_id IS NULL` = 현재 포지션, NOT NULL = 스냅샷 시점
-- `Transaction` — DEPOSIT/WITHDRAWAL/DIVIDEND/INTEREST. INTEREST는 금융소득 종합과세 판정 전용 — **입출금 흐름 집계는 DEPOSIT/WITHDRAWAL을 명시 필터**하는 관례 유지
-- `TradeRecord` — 수기 매수/매도(`price_krw`). 기간별 매수 수익률 + KIS 실전 외 계좌의 해외 양도세 실현손익에 사용. `Transaction`과 **의도적으로 분리**(섞으면 유형 필터 없는 입출금 집계 오염). Position을 자동 수정하지 않음. 브로커 sync는 체결내역을 가져오지 않음
+- `Transaction` — DEPOSIT/WITHDRAWAL/DIVIDEND/INTEREST. INTEREST는 금융소득 종합과세 판정 전용 — **입출금 흐름 집계는 DEPOSIT/WITHDRAWAL을 명시 필터**하는 관례 유지. `source=BROKER`는 증권사 거래내역에서 자동으로 가져온 행(계좌별 연동 시작일 이후, `constants.TX_IMPORT_DATA_SOURCES`만) — 한 번 본 증권사 거래는 장부 `BrokerTransactionImport`가 기억해 사용자가 지운 행도 다시 들어오지 않는다(지우는 경로는 `forget_deleted_transaction`을 거칠 것)
+- `TradeRecord` — 수기 매수/매도(`price_krw`). 기간별 매수 수익률 + KIS 실전 외 계좌의 해외 양도세 실현손익에 사용. `Transaction`과 **의도적으로 분리**(섞으면 유형 필터 없는 입출금 집계 오염). Position을 자동 수정하지 않음. 브로커 sync는 체결(매매)내역을 가져오지 않음
 - `InvestmentChallenge` — DEPOSIT/RETURN_PCT/TARGET_VALUE. `account_id`는 DEPOSIT만. 진행률·스트릭은 저장 안 하고 매 조회 재계산
 - `UserSettings` — 브로커 자격증명(AES-256), 투자·입금 목표, 추천 옵션, 알림 옵트인. `PUT /settings/goal`은 **보낸 키만** 바꾼다(`model_fields_set` — 명시적 null은 비우고 생략은 유지). `challenge_reminders_enabled`는 챌린지별 알림 ON으로 첫 챌린지 생성 시 자동 True(이중 게이트 방지)
 
@@ -108,7 +108,7 @@ core/
   cache_store.py in-memory TTL 캐시. `__bool__`은 항상 참(빈 store가 falsy면 `if cache:`가 쓰기를 건너뜀). **프로세스 로컬** — 인스턴스 2개↑면 무효화 미전파(단일 전제)
 kis/            **해외 거래소 코드 체계가 둘**: 주문/잔고 NASD/NYSE/AMEX vs 시세 NAS/NYS/AMS. **잔고의 NASD는 실전=미국 전체, 모의=나스닥** — ticker로 중복 제거.
                 NYSE Arca ETF(SPY·VOO 등)를 AMEX로 분류 → `exchange_master.resolve_kis_overseas_market()`로 주문·시세 직전 보정(키움은 무보정)
-kiwoom/         rate limit 4/s, return_code=5 = rate limit
+kiwoom/         rate limit 4/s, return_code=5 = rate limit. `history.py` 거래내역(kt00015·ust21100)은 배당 전용 구분 코드가 없어 적요 문자열로 분류 — 실계좌 문구가 다르면 `scripts/probe_broker_transactions.py`로 확인 후 여기만 고친다
 toss/           **IP 관리에 서버 IP 등록 필수**(미등록 403 edge-blocked). 샌드박스 없음, rate 1/s
 meritz/         **오류가 전부 HTTP 500 + 본문 `rsp_cd`**(입력 오류·rate limit `EGW00200`·토큰 만료까지) — `broker_request(raise_error_body=)`로 본문 코드 판정.
                 성공 코드는 API마다 다름(0000/5766/0001) — 200이면 성공. `mac_address` 헤더 필수(값 검증 없음, 고정 더미). 샌드박스 없음.

@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -32,6 +32,7 @@ from app.schemas.asset import (
     KiwoomCredentialVerifyRequest,
     MeritzCredentialVerifyRequest,
     TossCredentialVerifyRequest,
+    TxImportUpdate,
 )
 from app.services.accounts._account_queries import portfolio_accounts_stmt
 from app.services.accounts.asset_credential_service import (
@@ -75,6 +76,7 @@ from app.services.accounts.snapshot_service import (
     write_manual_deposit_snapshot,
 )
 from app.services.accounts.sync_all_service import get_sync_all_status, is_sync_all_running, run_sync_all
+from app.services.accounts.transaction_import_service import MAX_BACKFILL_DAYS, supports_tx_import
 from app.services.tax.isa_service import calc_account_auto_pnl
 from app.utils.cache_invalidation import invalidate_asset_account_caches, invalidate_tax_action_items_cache
 from app.utils.cache_keys import sync_lock_key
@@ -94,6 +96,7 @@ def _account_response(account: AssetAccount) -> AssetAccountResponse:
         setattr(data, spec.has_own_attr, bool(getattr(account, spec.key_attr)))
     data.is_mock_mode = uses_mock_trading(account)
     data.sync_paused = is_broker_api_paused(account)
+    data.tx_import_supported = supports_tx_import(account.data_source)
     return data
 
 
@@ -595,6 +598,34 @@ async def batch_set_target_portfolio(
     for account in accounts:
         await db.refresh(account)
     return [_account_response(a) for a in accounts]
+
+
+@router.patch("/{account_id}/tx-import", response_model=AssetAccountResponse)
+@limiter.limit("30/minute")
+async def update_tx_import(
+    request: Request,
+    account_id: UUID,
+    body: TxImportUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """증권사 입출금·배당 자동 가져오기 켜기/끄기(plans/203). 가져오기는 다음 동기화부터 한다.
+
+    끄면 이미 가져온 기록은 그대로 둔다(사용자가 직접 지울 수 있다). 시작일은 최대 1년 전까지 —
+    더 앞이면 첫 동기화가 증권사 연속조회를 너무 많이 부른다.
+    """
+    account = await _get_owned_account(account_id, current_user.id, db)
+    if body.enabled:
+        if not supports_tx_import(account.data_source):
+            raise HTTPException(status_code=400, detail="이 증권사는 입출금·배당 자동 가져오기를 지원하지 않습니다.")
+        since = body.since or today_kst()
+        if since < today_kst() - timedelta(days=MAX_BACKFILL_DAYS):
+            raise HTTPException(status_code=400, detail="연동 시작일은 1년 전까지만 고를 수 있습니다.")
+        account.tx_import_since = since
+    account.tx_import_enabled = body.enabled
+    await db.commit()
+    await db.refresh(account)
+    return _account_response(account)
 
 
 @router.patch("/{account_id}/isa-pnl-override", response_model=AssetAccountResponse)

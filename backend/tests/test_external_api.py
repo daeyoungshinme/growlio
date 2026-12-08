@@ -28,6 +28,7 @@ def _make_account(user_id, **overrides):
         deposit_krw=None,
         deposit_usd=None,
         manual_updated_at=None,
+        tx_import_enabled=False,
     )
     defaults.update(overrides)
     return SimpleNamespace(**defaults)

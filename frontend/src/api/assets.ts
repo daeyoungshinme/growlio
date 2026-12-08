@@ -48,6 +48,11 @@ export interface AssetAccount {
   last_sync_error?: string | null;
   /** 지금 접속한 서버가 이 계좌의 증권사 API를 부르지 않음(운영의 키움 — 동기화·주문은 로컬 PC에서만) */
   sync_paused?: boolean;
+  /** 증권사 입출금·배당 자동 가져오기(plans/203). supported는 이 증권사가 지원하는지 */
+  tx_import_enabled?: boolean;
+  tx_import_since?: string | null;
+  tx_imported_at?: string | null;
+  tx_import_supported?: boolean;
 }
 
 // GENERAL: 일반 | ISA: ISA | PENSION_SAVINGS: 연금저축 | IRP: IRP | OVERSEAS_DEDICATED: 해외전용
@@ -153,6 +158,10 @@ export const updateIsaPnlOverride = (accountId: string, cumulativePnlKrw: number
   apiPatch<AssetAccount>(`/assets/${accountId}/isa-pnl-override`, {
     cumulative_pnl_krw: cumulativePnlKrw,
   });
+
+/** 입출금·배당 자동 가져오기 켜기/끄기 — since를 비우면 오늘부터. 가져오기는 다음 동기화부터 */
+export const updateTxImport = (accountId: string, enabled: boolean, since?: string | null) =>
+  apiPatch<AssetAccount>(`/assets/${accountId}/tx-import`, { enabled, since: since || null });
 
 export const batchSetTargetPortfolio = (
   portfolioId: string | null,

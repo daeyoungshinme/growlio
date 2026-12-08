@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.enums import TransactionType
 from app.schemas._validators import NonNegativeAmount, NotFutureDate, PositiveAmount
@@ -41,8 +41,16 @@ class TransactionResponse(BaseModel):
     ticker_name: str | None = None
     notes: str | None
     created_at: datetime
+    # MANUAL | BROKER(증권사 거래내역에서 자동으로 가져옴, plans/203)
+    source: str = "MANUAL"
 
     model_config = {"from_attributes": True}
+
+    @field_validator("source", mode="before")
+    @classmethod
+    def _flush_default(cls, v: object) -> object:
+        # 막 만든 행은 flush 전이라 컬럼 기본값이 아직 None이다
+        return "MANUAL" if v is None else v
 
 
 class TransactionTotal(BaseModel):
