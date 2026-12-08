@@ -54,13 +54,15 @@ def _rows(resp: dict[str, Any]) -> list[dict[str, Any]]:
     return [row for row in data if isinstance(row, dict)]
 
 
-async def fetch_all_pages(access_token: str, path: str, params: dict[str, str] | None = None) -> list[dict[str, Any]]:
+async def fetch_all_pages(
+    access_token: str, path: str, params: dict[str, str] | None = None, *, max_pages: int = MERITZ_MAX_PAGES
+) -> list[dict[str, Any]]:
     """연속조회(tr_cont/tr_cont_key)로 전 페이지를 모은다 — 상한·키 반복이면 부분 목록 대신 raise."""
     rows: list[dict[str, Any]] = []
     base_params = dict(params or {})
     query = dict(base_params)
     seen_keys: set[str] = set()
-    for _ in range(MERITZ_MAX_PAGES):
+    for _ in range(max_pages):
         resp = await meritz_request("GET", path, access_token=access_token, params=query)
         rows.extend(_rows(resp))
         # 명세상 두 신호가 함께 온다 — 하나라도 있으면 이어 받는다(놓치면 나머지 보유가 "매도됨"이 된다)
@@ -74,7 +76,7 @@ async def fetch_all_pages(access_token: str, path: str, params: dict[str, str] |
         seen_keys.add(key)
         # 키에 공백이 들어 있을 수 있다 — 자르지 않고 그대로(httpx가 URL 인코딩)
         query = {**base_params, "tr_cont": "1", "tr_cont_key": str(key)}
-    raise BalancePaginationError(f"메리츠 잔고 연속조회가 {MERITZ_MAX_PAGES}페이지를 넘었습니다({path})")
+    raise BalancePaginationError(f"메리츠 잔고 연속조회가 {max_pages}페이지를 넘었습니다({path})")
 
 
 def _domestic_ticker(iscd: Any) -> str:

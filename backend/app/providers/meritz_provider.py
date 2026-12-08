@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 from typing import TYPE_CHECKING
 
 import httpx
@@ -17,7 +18,13 @@ from app.providers._error_mapping import map_http_status_error, map_network_erro
 from app.providers._overseas_cache import fetch_overseas_cached
 from app.providers._overseas_name_enrichment import enrich_overseas_positions
 from app.providers._retry import with_token_refresh
-from app.providers.base import SYNC_TIMEOUT_SECONDS, BalanceResult, BrokerProvider, combine_domestic_overseas
+from app.providers.base import (
+    SYNC_TIMEOUT_SECONDS,
+    BalanceResult,
+    BrokerCashEvent,
+    BrokerProvider,
+    combine_domestic_overseas,
+)
 from app.providers.http_client import MaxRetriesExceededError
 from app.services.accounts.credential_service import decrypt
 from app.utils.currency import sync_usd_krw_rate
@@ -32,6 +39,36 @@ logger = structlog.get_logger()
 
 # 잘못된 client_id(오타·폐기·약정 해지)
 _INVALID_KEY_CODES = frozenset({"EGW00103"})
+
+_TRANSLATED_ERRORS: tuple[type[Exception], ...] = (
+    httpx.HTTPStatusError,
+    httpx.ConnectError,
+    httpx.TimeoutException,
+    RuntimeError,
+)
+
+
+def _provider_error(e: Exception, action: str) -> Exception:
+    """메리츠 호출 예외 → 동기화와 같은 계층의 Provider 예외."""
+    from app.meritz.client import MeritzApiError, MeritzTokenExpiredError
+
+    if isinstance(e, MeritzApiError):
+        if e.code in _INVALID_KEY_CODES:
+            return ProviderCredentialError(
+                "메리츠 App Key가 유효하지 않습니다. 키를 폐기·재발급했거나 약정이 해지됐는지 확인하세요."
+            )
+        return ProviderApiError(f"메리츠 {action} 실패: {e.message} (코드={e.code})")
+    if isinstance(e, MeritzTokenExpiredError):
+        return ProviderCredentialError("메리츠 토큰이 거부되었습니다. App Key/Secret을 확인하세요.")
+    if isinstance(e, httpx.HTTPStatusError):
+        return map_http_status_error(e, broker_name="메리츠", message_key="rsp_msg")
+    if isinstance(e, (httpx.ConnectError, httpx.TimeoutException)):
+        return map_network_error("메리츠")
+    if isinstance(e, MaxRetriesExceededError):  # RuntimeError 하위라 아래 일반 분기보다 먼저
+        return ProviderApiError("메리츠 API 속도 제한 초과. 잠시 후 다시 시도하세요.", http_status=429)
+    if isinstance(e, RuntimeError):
+        return ProviderApiError(str(e), http_status=502)
+    return e  # _TRANSLATED_ERRORS 밖은 부르는 쪽이 잡지 않는다
 
 
 class MeritzProvider(BrokerProvider):
@@ -91,23 +128,8 @@ class MeritzProvider(BrokerProvider):
             raise ProviderNetworkError(
                 f"메리츠 API 응답 시간 초과 (약 {int(SYNC_TIMEOUT_SECONDS)}초). 잠시 후 다시 시도하세요."
             ) from e
-        except MeritzApiError as e:
-            if e.code in _INVALID_KEY_CODES:
-                raise ProviderCredentialError(
-                    "메리츠 App Key가 유효하지 않습니다. 키를 폐기·재발급했거나 약정이 해지됐는지 확인하세요."
-                ) from e
-            raise ProviderApiError(f"메리츠 계좌 조회 실패: {e.message} (코드={e.code})") from e
-        except MeritzTokenExpiredError as e:
-            raise ProviderCredentialError("메리츠 토큰이 거부되었습니다. App Key/Secret을 확인하세요.") from e
-        except httpx.HTTPStatusError as e:
-            raise map_http_status_error(e, broker_name="메리츠", message_key="rsp_msg") from e
-        except (httpx.ConnectError, httpx.TimeoutException) as e:
-            raise map_network_error("메리츠") from e
-        except MaxRetriesExceededError as e:
-            # RuntimeError 하위라 아래 일반 분기보다 먼저
-            raise ProviderApiError("메리츠 API 속도 제한 초과. 잠시 후 다시 시도하세요.", http_status=429) from e
-        except RuntimeError as e:
-            raise ProviderApiError(str(e), http_status=502) from e
+        except _TRANSLATED_ERRORS + (MeritzApiError, MeritzTokenExpiredError) as e:
+            raise _provider_error(e, "계좌 조회") from e
 
         usd_krw_rate = await sync_usd_krw_rate(
             cache, needs_usd=bool(overseas["positions"] or overseas.get("deposit_usd") or account.deposit_usd)
@@ -124,3 +146,55 @@ class MeritzProvider(BrokerProvider):
         )
         logger.info("meritz_sync_done", account_id=account_id, total_krw=result.total_value_krw)
         return result
+
+    async def fetch_cash_events(
+        self,
+        account: AssetAccount,
+        db: AsyncSession,
+        cache: CacheStore | None,
+        start: date,
+        end: date,
+    ) -> list[BrokerCashEvent]:
+        """거래내역(`/accounts/v1/me/transactions`)에서 입출금·배당·이자를 고른다(plans/203)."""
+        from app.meritz.auth import get_access_token as meritz_get_access_token
+        from app.meritz.client import MeritzApiError, MeritzTokenExpiredError
+        from app.meritz.history import get_cash_rows
+
+        if not account.meritz_app_key or not account.meritz_app_secret:
+            raise ProviderCredentialError("메리츠 API 자격증명(App Key/Secret)이 설정되지 않았습니다")
+        if cache is None:
+            raise ProviderApiError("캐시 연결이 필요합니다.")
+        app_key = decrypt(account.meritz_app_key)
+        app_secret = decrypt(account.meritz_app_secret)
+
+        async def _get_token(force_refresh: bool) -> str:
+            return await meritz_get_access_token(
+                app_key,
+                app_secret,
+                cache=cache,
+                db=db,
+                user_id=str(account.user_id),
+                account_id=str(account.id),
+                force_refresh=force_refresh,
+            )
+
+        try:
+            rows = await with_token_refresh(
+                lambda token: get_cash_rows(token, start, end), _get_token, MeritzTokenExpiredError
+            )
+        except _TRANSLATED_ERRORS + (MeritzApiError, MeritzTokenExpiredError) as e:
+            raise _provider_error(e, "거래내역 조회") from e
+        return [
+            BrokerCashEvent(
+                kind=r.kind,
+                day=r.day,
+                amount=r.amount,
+                currency=r.currency,
+                broker_key=r.broker_key,
+                ticker=r.ticker,
+                ticker_name=r.ticker_name,
+                fx_rate=r.fx_rate,
+                is_cancellation=r.is_cancellation,
+            )
+            for r in rows
+        ]

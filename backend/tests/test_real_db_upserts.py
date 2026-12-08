@@ -531,6 +531,40 @@ class TestBrokerTransactionImport:
         await pg.commit()
         assert (result.matched, result.created) == (1, 0)
 
+    async def test_monthly_interest_grows_then_stays_deleted(self, pg: AsyncSession):
+        from app.providers.base import BrokerCashEvent
+        from app.services.accounts.transaction_import_service import apply_cash_events, forget_deleted_transaction
+
+        account = await self._account(pg)
+        day = today_kst()
+        first = BrokerCashEvent(kind="INTEREST", day=day, amount=5_017, currency="KRW", broker_key="i1")
+        second = BrokerCashEvent(kind="INTEREST", day=day, amount=1_000, currency="KRW", broker_key="i2")
+
+        created, _ = await apply_cash_events(pg, account, [first], None)
+        await pg.commit()
+        grown, _ = await apply_cash_events(pg, account, [first, second], None)
+        await pg.commit()
+        assert (created.created, grown.created, grown.updated) == (1, 0, 1)
+        rows = (
+            (
+                await pg.execute(
+                    select(Transaction).where(
+                        Transaction.account_id == account.id, Transaction.transaction_type == "INTEREST"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert [float(r.amount) for r in rows] == [6_017.0]
+
+        # 사용자가 그 달 합계 행을 지우면 다시 만들지 않는다
+        await forget_deleted_transaction(pg, rows[0].id)
+        await pg.delete(rows[0])
+        await pg.commit()
+        after, _ = await apply_cash_events(pg, account, [first, second], None)
+        assert (after.created, after.updated) == (0, 0)
+
     async def test_nestlio_claims_broker_row(self, pg: AsyncSession):
         from app.services.accounts.transaction_import_service import claim_broker_row_for_external
 
