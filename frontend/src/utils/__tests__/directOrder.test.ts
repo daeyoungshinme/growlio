@@ -69,6 +69,19 @@ describe("directOrder 규칙 (plans/208)", () => {
       orderBlockReason({ ...base, stock: aapl, side: "SELL", heldQty: 1, taxType: "ISA" }),
     ).toBeNull();
   });
+
+  it("실계좌 해외 시장가는 현재가가 있어야 낸다 — 서버가 현재가 ±2% 지정가로 바꾼다(plans/212)", () => {
+    const aapl = { ticker: "AAPL", name: "Apple", market: "NASDAQ" };
+    const real = { ...base, stock: aapl, isMock: false };
+    expect(orderBlockReason({ ...real, referencePrice: null })).toMatch("현재가를 몰라");
+    expect(orderBlockReason({ ...real, referencePrice: 200 })).toBeNull();
+    expect(orderBlockReason({ ...real, isMock: true, referencePrice: null })).toBeNull();
+    expect(
+      orderBlockReason({ ...real, orderType: "LIMIT", limitPrice: 200, referencePrice: null }),
+    ).toBeNull();
+    // 국내 시장가는 가격 없이도 증권사 시장가로 나간다
+    expect(orderBlockReason({ ...base, isMock: false, referencePrice: null })).toBeNull();
+  });
 });
 
 describe("계좌 판정 유틸", () => {

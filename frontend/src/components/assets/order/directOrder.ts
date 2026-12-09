@@ -28,6 +28,9 @@ export function isOrderableMarket(market: string): boolean {
   return isDomesticMarket(market) || ORDER_US_MARKETS.has(market.toUpperCase());
 }
 
+/** 실계좌 해외 시장가는 서버가 현재가 ± 이 비율의 지정가로 바꿔 보낸다 — 백엔드 `_order_executor_common`과 같게 */
+export const OVERSEAS_MARKET_LIMIT_BUFFER_PCT = 2;
+
 /** 해외는 지정가가 기본 — KIS 해외 시장가는 실계좌에서 불안정하다(`kis/order.py`) */
 export function defaultOrderType(market: string): OrderType {
   return isOverseasMarket(market) ? "LIMIT" : "MARKET";
@@ -49,8 +52,13 @@ export function orderBlockReason(input: {
   orderType: OrderType;
   limitPrice: number | null;
   taxType: string | null | undefined;
+  /** 시장 통화 현재가 — 실계좌 해외 시장가는 이 값으로 지정가를 만든다(없으면 서버가 SKIPPED) */
+  referencePrice?: number | null;
+  /** 모의 여부 — 명시적으로 false일 때만 실계좌 규칙을 적용한다 */
+  isMock?: boolean;
 }): string | null {
-  const { side, stock, qty, heldQty, orderType, limitPrice, taxType } = input;
+  const { side, stock, qty, heldQty, orderType, limitPrice, taxType, referencePrice, isMock } =
+    input;
   if (!stock) return "종목을 선택해주세요.";
   if (!isOrderableMarket(stock.market))
     return "국내·미국(NYSE·NASDAQ·AMEX) 상장 종목만 앱에서 주문할 수 있습니다.";
@@ -61,5 +69,12 @@ export function orderBlockReason(input: {
   if (side === "BUY" && isOverseasMarket(stock.market) && isTaxDeferredTaxType(taxType))
     return "ISA·연금 계좌는 해외 상장 종목을 살 수 없습니다.";
   if (orderType === "LIMIT" && limitPrice === null) return "지정가를 입력해주세요.";
+  if (
+    orderType === "MARKET" &&
+    isMock === false &&
+    isOverseasMarket(stock.market) &&
+    (referencePrice == null || referencePrice <= 0)
+  )
+    return "현재가를 몰라 해외 시장가로 주문할 수 없습니다. 지정가로 주문해주세요.";
   return null;
 }

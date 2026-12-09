@@ -12,6 +12,7 @@ from app.api.deps import get_current_user, get_db
 from app.api.v1._account_deps import get_owned_account
 from app.constants import ORDER_EXECUTABLE_ASSET_TYPES
 from app.core.cache_store import get_cache_store
+from app.exceptions import OrderAlreadyAcceptedError
 from app.limiter import limiter
 from app.models.user import User
 from app.schemas.rebalancing import DirectOrderRequest, ExecutionResult, MarketStatus
@@ -51,10 +52,7 @@ async def place_direct_order(
     if not await claim_durable(
         db, rebalancing_execute_claim_key(current_user.id, body.idempotency_key), TTL_REBALANCING_EXECUTE_CLAIM
     ):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="이미 접수된 주문입니다. 실행 이력에서 결과를 확인해주세요.",
-        )
+        raise OrderAlreadyAcceptedError()
 
     results, _execution_id = await execute_rebalancing(
         user_id=current_user.id,
