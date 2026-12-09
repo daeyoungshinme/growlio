@@ -20,10 +20,16 @@ vi.mock("@/api/orders", () => ({
 
 vi.mock("@/utils/toast", () => ({ toast: vi.fn() }));
 
+vi.mock("@/api/rebalancing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/rebalancing")>()),
+  fetchBrokerBalance: vi.fn(),
+}));
+
 import DirectOrderModal from "@/components/assets/order/DirectOrderModal";
 import { fetchStockPrice, syncAccount } from "@/api/assets";
 import { fetchMarketStatus, placeDirectOrder } from "@/api/orders";
 import { resetDirectOrderSessions } from "@/hooks/useDirectOrder";
+import { fetchBrokerBalance } from "@/api/rebalancing";
 import { toast } from "@/utils/toast";
 
 function makeAccount(overrides: Partial<AssetAccount> = {}): AssetAccount {
@@ -95,6 +101,41 @@ describe("DirectOrderModal", () => {
     });
     vi.mocked(fetchMarketStatus).mockResolvedValue({ kr_open: true, us_open: true });
     vi.mocked(placeDirectOrder).mockResolvedValue(RESULT);
+    vi.mocked(fetchBrokerBalance).mockResolvedValue({
+      account_id: "acc-1",
+      account_name: "KIS 일반",
+      is_mock: false,
+      positions: [],
+      deposit_krw: 2_000_000,
+      orderable_krw: 1_000_000,
+      deposit_usd: 500,
+    });
+  });
+
+  it("매수는 주문가능 금액과 최대 수량을 보이고 '최대'로 수량을 채운다 (plans/212 D1)", async () => {
+    renderModal({ initial: { stock: SAMSUNG, side: "BUY" } });
+
+    // 시장가 70,000원 × 1.02 여유 → 1,000,000원으로 14주
+    expect(await screen.findByText(/최대 약 14주/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "최대" }));
+    expect(screen.getByLabelText("수량 (주)")).toHaveValue(14);
+  });
+
+  it("매도는 잔고를 조회하지 않는다", async () => {
+    renderModal();
+    await screen.findByText(/보유 10주/);
+    expect(fetchBrokerBalance).not.toHaveBeenCalled();
+  });
+
+  it("이 서버가 부르지 않는 계좌(운영의 키움)는 잔고를 조회하지 않고 안내만 한다", async () => {
+    renderModal({
+      account: makeAccount({ sync_paused: true } as Partial<AssetAccount>),
+      initial: { stock: SAMSUNG, side: "BUY" },
+    });
+    expect(
+      await screen.findByText("주문가능 금액은 이 서버에서 조회하지 않아요"),
+    ).toBeInTheDocument();
+    expect(fetchBrokerBalance).not.toHaveBeenCalled();
   });
 
   it("확인 모달을 거친 뒤에만 주문을 보낸다", async () => {

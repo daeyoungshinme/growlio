@@ -209,3 +209,73 @@ async def test_sync_swallows_import_failure(make_account):
         await asset_service._import_cash_events_safely(account, MagicMock(), MagicMock(), None)
     report.assert_called_once()
     assert report.call_args.args[0] == "broker_tx_import_failed"
+
+
+class TestFindMatch:
+    """대조 규칙의 분기(plans/212 D7) — SQL 자체는 test_real_db_upserts(실 DB)가 본다."""
+
+    async def test_dividend_same_day_row_wins_without_window_query(self, mock_db, make_account):
+        same_day = MagicMock()
+        mock_db.scalar = AsyncMock(return_value=same_day)
+
+        found = await svc._find_match(mock_db, make_account(), "DIVIDEND", 1000.0, date(2026, 12, 1), "005930")
+
+        assert found is same_day
+        assert mock_db.scalar.await_count == 1
+
+    async def test_dividend_without_same_day_falls_back_to_manual_window(self, mock_db, make_account):
+        manual = MagicMock()
+        mock_db.scalar = AsyncMock(side_effect=[None, manual])
+
+        found = await svc._find_match(mock_db, make_account(), "DIVIDEND", 1000.0, date(2026, 12, 1), "005930")
+
+        assert found is manual
+        window_stmt = str(mock_db.scalar.await_args_list[1].args[0])
+        assert "transactions.source" in window_stmt
+        assert "broker_transaction_imports" in window_stmt  # 이미 연결된 행 제외
+
+    async def test_deposit_skips_same_day_lookup(self, mock_db, make_account):
+        mock_db.scalar = AsyncMock(return_value=None)
+
+        assert await svc._find_match(mock_db, make_account(), "DEPOSIT", 1000.0, date(2026, 12, 1), None) is None
+        assert mock_db.scalar.await_count == 1
+
+
+class TestCancel:
+    async def test_missing_original_deletes_nothing(self, mock_db, make_account):
+        mock_db.scalar = AsyncMock(return_value=None)
+
+        year = await svc._cancel(mock_db, make_account(), _event(is_cancellation=True), 100.0)
+
+        assert year is None
+        mock_db.delete.assert_not_awaited()
+
+    async def test_deletes_row_and_marks_ledger_deleted(self, mock_db, make_account):
+        row = MagicMock(transaction_date=date(2025, 12, 30))
+        ledger = MagicMock(status=svc.STATUS_IMPORTED, transaction_id=row.id)
+        mock_db.scalar = AsyncMock(side_effect=[row, ledger])
+
+        year = await svc._cancel(mock_db, make_account(), _event(is_cancellation=True), 100.0)
+
+        assert year == 2025
+        assert ledger.status == svc.STATUS_DELETED
+        assert ledger.transaction_id is None
+        mock_db.delete.assert_awaited_once_with(row)
+
+    async def test_row_without_ledger_is_still_deleted(self, mock_db, make_account):
+        row = MagicMock(transaction_date=date(2026, 1, 2))
+        mock_db.scalar = AsyncMock(side_effect=[row, None])
+
+        assert await svc._cancel(mock_db, make_account(), _event(is_cancellation=True), 100.0) == 2026
+        mock_db.delete.assert_awaited_once_with(row)
+
+
+class TestForgetDeletedTransaction:
+    async def test_marks_every_linked_ledger_row_deleted(self, mock_db):
+        rows = [MagicMock(status=svc.STATUS_IMPORTED), MagicMock(status=svc.STATUS_MATCHED)]
+        mock_db.execute.return_value.scalars.return_value.all.return_value = rows
+
+        await svc.forget_deleted_transaction(mock_db, MagicMock())
+
+        assert all(r.status == svc.STATUS_DELETED and r.transaction_id is None for r in rows)
+        mock_db.commit.assert_not_awaited()  # 커밋은 호출부

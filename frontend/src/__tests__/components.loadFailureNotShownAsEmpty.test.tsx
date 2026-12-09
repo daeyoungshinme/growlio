@@ -124,7 +124,8 @@ describe("조회 실패를 '없음'으로 보이지 않는다 (plans/109 D)", ()
         </MemoryRouter>,
       );
 
-      fireEvent.click(await screen.findByText("수동"));
+      // 유형 필터 버튼에도 "수동"이 있다 — 행 배지(span)를 누른다
+      fireEvent.click(await screen.findByText("수동", { selector: "span" }));
       expect(await screen.findByText("상세 정보를 불러오지 못했습니다.")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "다시 시도" })).toBeInTheDocument();
     });

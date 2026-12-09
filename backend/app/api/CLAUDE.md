@@ -9,7 +9,7 @@
 ```
 assets.py                계좌 CRUD + 동기화 트리거, 브로커 자격증명 검증·삭제, ISA 누적손익 수동입력, 입출금·배당 자동 가져오기 설정(PATCH /{id}/tx-import). 수정 PUT은 **값이 바뀐 예수금만** 처리(옛 앱은 같은 값을 다시 보낸다) — 현금 계좌 입출금은 수정 전후 예수금 차이를 같은 환율로(직전 스냅샷과 비교하면 환율 변동이 섞인다)
 auth.py                  /me, /sync-profile, /password-reset-complete, /account/delete. 로그인·가입·refresh는 프론트가 Supabase에 직접 — 백엔드엔 없음
-alerts.py                알림 목록·읽음 (+ 하위 /alerts/*: exchange_rate_alerts.py / stock_price_alerts.py / rebalancing_alerts.py)
+alerts.py                알림 발송 이력(`alert_type` 필터, 읽음 상태 없음) (+ 하위 /alerts/*: exchange_rate_alerts.py / stock_price_alerts.py / rebalancing_alerts.py)
 backtest.py              백테스트
 dashboard.py             대시보드 집계(구현은 asset_aggregator) + GET /dashboard/action-items
 dividends.py             배당 요약·예상·균등화 — ?account_id= 미지정 시 전체 통합

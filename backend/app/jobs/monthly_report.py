@@ -15,7 +15,12 @@ from app.models.alert import AlertHistory
 from app.models.user import User, UserSettings
 from app.services.dividend.aggregator import get_annual_dividends_received
 from app.services.notifications.email_service import email_configured, send_monthly_report_email
-from app.services.portfolio.asset_aggregator import get_dashboard_summary, get_monthly_trend, get_net_deposits_for_year
+from app.services.portfolio.asset_aggregator import (
+    get_dashboard_summary,
+    get_monthly_trend,
+    get_net_deposits_between,
+    get_net_deposits_for_year,
+)
 from app.utils.cache_keys import TTL_MONTHLY_REPORT_SENT, CacheStoreType, monthly_report_sent_key
 from app.utils.durable_state import claim_durable, delete_durable, set_durable
 from app.utils.kst import today_kst
@@ -52,6 +57,13 @@ def _mom_change(monthly_trend: list[dict], month_key: str) -> tuple[float | None
     curr_val = float(monthly_trend[idx]["total_krw"])
     change = curr_val - prev_val
     return change, (change / prev_val * 100) if prev_val else None
+
+
+def _month_bounds(month_key: str) -> tuple[date, date]:
+    """YYYY-MM → (그달 1일, 다음 달 1일)."""
+    start = date.fromisoformat(f"{month_key}-01")
+    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return start, end
 
 
 async def _report_year_figures(user_id, db: AsyncSession, summary: dict, report_year: int) -> dict:
@@ -166,8 +178,14 @@ async def _build_and_send(user, to_email: str, report_month: str, month_key: str
         year_figures = await _report_year_figures(user.id, db, summary, int(month_key[:4]))
         # 대시보드 요약은 화면에 안 쓰는 월별 추이를 더 이상 담지 않는다(plans/151 B1)
         monthly_trend: list[dict] = await get_monthly_trend(user.id, db, cache)
-
-    mom_change_krw, mom_change_pct = _mom_change(monthly_trend, month_key)
+        mom_change_krw, mom_change_pct = _mom_change(monthly_trend, month_key)
+        # 전월 대비를 순입금과 시장 손익으로 나눈다 — 입금만 해도 "수익"처럼 보이지 않게(plans/212 D4).
+        # 월별 추이는 그달 마지막 동기화 값이라 경계가 며칠 어긋날 수 있는 근사다
+        mom_net_deposit_krw = (
+            await get_net_deposits_between(user.id, db, *_month_bounds(month_key))
+            if mom_change_krw is not None
+            else None
+        )
 
     sent = await send_monthly_report_email(
         to_email=to_email,
@@ -175,6 +193,7 @@ async def _build_and_send(user, to_email: str, report_month: str, month_key: str
         total_assets_krw=float(summary.get("total_assets_krw") or 0),
         mom_change_krw=mom_change_krw,
         mom_change_pct=mom_change_pct,
+        mom_net_deposit_krw=mom_net_deposit_krw,
         annual_return_pct=summary.get("annual_return_pct"),
         xirr_pct=summary.get("xirr_pct"),
         goal_amount=summary.get("goal_amount"),

@@ -25,8 +25,9 @@ async def list_alert_history(
     request: Request,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
+    alert_type: str | None = Query(None, min_length=1, max_length=40),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """알림 발송 이력 조회 (최신순)."""
-    return await _list_alert_history(current_user.id, db, skip=skip, limit=limit)
+    """알림 발송 이력 조회 (최신순). `alert_type`을 주면 그 유형만."""
+    return await _list_alert_history(current_user.id, db, skip=skip, limit=limit, alert_type=alert_type)

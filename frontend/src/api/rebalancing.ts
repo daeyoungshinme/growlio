@@ -252,6 +252,16 @@ export const createRebalancingExecutionPlan = (
 
 // ── 실행 이력 ──────────────────────────────────────────────
 
+export type ExecutionTrigger = "MANUAL" | "AUTO" | "DIRECT";
+
+/** 직접 주문 행 한 줄 요약(plans/212 D2) */
+export interface DirectOrderLine {
+  ticker: string | null;
+  name: string | null;
+  action: "BUY" | "SELL" | "SKIPPED" | string;
+  quantity: number | null;
+}
+
 export interface RebalancingExecutionSummary {
   id: string;
   portfolio_id: string | null;
@@ -262,6 +272,8 @@ export interface RebalancingExecutionSummary {
   total_fail: number;
   total_skipped: number;
   executed_at: string;
+  /** DIRECT 행만 — 옛 서버 응답엔 없다 */
+  direct_order?: DirectOrderLine | null;
 }
 
 export interface RebalancingExecutionDetail extends RebalancingExecutionSummary {
@@ -271,8 +283,11 @@ export interface RebalancingExecutionDetail extends RebalancingExecutionSummary 
 export const fetchRebalancingHistory = (
   limit = 20,
   skip = 0,
+  triggeredBy?: ExecutionTrigger,
 ): Promise<RebalancingExecutionSummary[]> =>
-  apiGet<RebalancingExecutionSummary[]>(`/rebalancing/history`, { params: { limit, skip } });
+  apiGet<RebalancingExecutionSummary[]>(`/rebalancing/history`, {
+    params: triggeredBy ? { limit, skip, triggered_by: triggeredBy } : { limit, skip },
+  });
 
 export const fetchRebalancingExecutionDetail = (id: string): Promise<RebalancingExecutionDetail> =>
   apiGet<RebalancingExecutionDetail>(`/rebalancing/history/${id}`);

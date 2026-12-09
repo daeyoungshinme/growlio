@@ -252,6 +252,31 @@ async def get_net_deposits_for_year(user_id: uuid.UUID, db: AsyncSession, year: 
     return net_deposits
 
 
+async def get_net_deposits_between(user_id: uuid.UUID, db: AsyncSession, start: date, end: date) -> float:
+    """`start` 이상 `end` 미만의 순입금(입금 − 출금) — 연간 순입금(`_get_scalar_init_data` nd)과 같은 계좌 조건.
+
+    계좌 미지정 입출금은 넣고, 삭제(soft)·합산 제외 계좌는 뺀다. 월간 리포트가 "전월 대비"를 순입금과 시장 손익으로
+    나눌 때 쓴다(월별 추이도 같은 계좌만 합산한다).
+    """
+    row = (
+        await db.execute(
+            text("""
+                SELECT COALESCE(
+                  SUM(CASE WHEN t.transaction_type = 'DEPOSIT' THEN t.amount ELSE -t.amount END), 0
+                ) AS net
+                FROM transactions t
+                LEFT JOIN asset_accounts a ON a.id = t.account_id
+                WHERE t.user_id = :uid
+                  AND t.transaction_date >= :start AND t.transaction_date < :end
+                  AND t.transaction_type IN ('DEPOSIT', 'WITHDRAWAL')
+                  AND (t.account_id IS NULL OR (a.is_active = TRUE AND a.include_in_total = TRUE))
+            """),
+            {"uid": str(user_id), "start": start, "end": end},
+        )
+    ).first()
+    return float(row.net) if row else 0.0
+
+
 async def get_dashboard_summary(user_id: uuid.UUID, db: AsyncSession, cache: CacheStoreType = None) -> dict[str, Any]:
     """전체 자산 집계 + 목표 달성률 + 수익률 계산.
 

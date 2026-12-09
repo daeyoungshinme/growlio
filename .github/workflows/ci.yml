@@ -123,7 +123,7 @@ jobs:
 
       # 커버리지 게이트 임계값은 pyproject [tool.coverage.report] fail_under 한 곳에서만 관리한다
       - name: Test (pytest + coverage)
-        run: .venv/bin/pytest -v --tb=short --cov=app --cov-report=xml:coverage.xml --cov-report=term-missing
+        run: .venv/bin/pytest -q --tb=short --cov=app --cov-report=xml:coverage.xml --cov-report=term-missing
 
       - name: Upload coverage report (PR only)
         if: github.event_name == 'pull_request'
@@ -220,8 +220,9 @@ jobs:
       - name: Test (vitest + coverage)
         run: npm run test -- --coverage
 
-      - name: Build + typecheck (tsc + vite)
-        run: npm run build
+      # 타입 검사는 위 Typecheck 단계가 앱·테스트 둘 다 본다 — `npm run build`의 tsc -b(앱만)는 중복이라 번들만 만든다(plans/212 D6)
+      - name: Build (vite)
+        run: npx vite build
 
   # 네이티브 회귀 스모크(plans/115 C2) — Gradle·@capacitor/* Dependabot 업데이트가 APK 빌드 없이 머지되던 사각지대.
   # android/·package*.json·capacitor.config가 바뀐 경우만 실제로 빌드한다(스텝 단위 조건이라 잡은 항상 녹색으로 끝나
@@ -296,16 +297,41 @@ jobs:
           (cd android && ./gradlew assembleDebug --no-daemon)
 
   # 운영 배포(Render)는 backend/Dockerfile로 빌드한다 — 로컬에 Docker가 없어도 이미지 회귀를 PR에서 잡는다(plans/98 A)
+  # PR은 backend/·이 워크플로가 바뀐 경우만 빌드한다(android 잡처럼 스텝 조건 — 필수 체크로 걸어도 막히지 않는다).
+  # main push는 Render 배포 직전이라 항상 빌드한다(plans/212 D6)
   docker-build:
     name: Docker — build images
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Detect backend changes
+        id: changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -z "$BASE_REF" ]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if ! changed=$(git diff --name-only "origin/$BASE_REF...HEAD" 2>/dev/null); then
+            echo "변경 범위를 구하지 못해 빌드한다"
+            echo "backend=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if echo "$changed" | grep -qE '^(backend/|\.github/workflows/ci\.yml$)'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+            echo "백엔드 변경 없음 — 이미지 빌드 생략"
+          fi
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.changes.outputs.backend == 'true'
 
       - name: Build backend image
+        if: steps.changes.outputs.backend == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: backend
@@ -318,6 +344,7 @@ jobs:
       # 이미지는 프로젝트를 설치하지 않는다 — bootstrap_alembic.py처럼 scripts/에서 실행해도
       # PYTHONPATH로 app 패키지를 찾아야 한다
       - name: Smoke test backend image
+        if: steps.changes.outputs.backend == 'true'
         env:
           KIS_CRED_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000001"
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/growlio_test
@@ -332,6 +359,7 @@ jobs:
       # import만으로는 lifespan(스케줄러·Sentry 초기화)·uvicorn 기동 실패가 Render에서야 드러난다(plans/156 C4).
       # DB가 없으니 /health는 503 — 앱이 떠서 응답하면(200·503) 통과, 컨테이너가 죽거나 무응답이면 실패
       - name: Boot backend image
+        if: steps.changes.outputs.backend == 'true'
         env:
           KIS_CRED_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000001"
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/none

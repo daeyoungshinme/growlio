@@ -690,6 +690,39 @@ describe("RebalancingHistoryTab", () => {
     expect(screen.queryByText("TWO_PHASE")).toBeNull();
   });
 
+  it("직접 주문 행은 주문 한 줄 요약을 보이고, 유형을 고르면 그 유형만 다시 받는다 (plans/212 D2)", async () => {
+    const { fetchRebalancingHistory } = await import("@/api/rebalancing");
+    vi.mocked(fetchRebalancingHistory).mockResolvedValue([
+      {
+        id: "d1",
+        portfolio_id: null,
+        triggered_by: "DIRECT",
+        strategy: "FULL",
+        total_success: 1,
+        total_fail: 0,
+        total_skipped: 0,
+        executed_at: "2026-12-09T01:00:00Z",
+        direct_order: { ticker: "AAPL", name: "Apple", action: "BUY", quantity: 3 },
+      },
+    ]);
+    mockFetchRecentPlanLegs.mockResolvedValue([]);
+    renderWithProviders(
+      <MemoryRouter>
+        <RebalancingHistoryTab />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Apple 매수 3주")).toBeDefined();
+    const group = screen.getByRole("group", { name: "실행 이력 유형" });
+    vi.mocked(fetchRebalancingHistory).mockResolvedValue([]);
+    fireEvent.click(within(group).getByRole("button", { name: "자동" }));
+
+    await waitFor(() => expect(fetchRebalancingHistory).toHaveBeenLastCalledWith(50, 0, "AUTO"));
+    expect(await screen.findByText("이 유형의 실행 이력이 없습니다.")).toBeDefined();
+    // 필터는 남아 있어 다른 유형으로 돌아갈 수 있다
+    expect(screen.getByRole("group", { name: "실행 이력 유형" })).toBeDefined();
+  });
+
   it("실행 완료 leg는 영문 상태 코드 대신 한글 라벨을 보여준다", async () => {
     mockFetchRecentPlanLegs.mockResolvedValue([
       { ...buyLeg, status: "EXECUTED" as const, actionable: false },

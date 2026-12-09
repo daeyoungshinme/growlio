@@ -7,7 +7,11 @@ import SegmentedControl from "@/components/common/SegmentedControl";
 import { OrderResultList } from "@/components/rebalancing/OrderResultList";
 import { fetchStockPrice, syncAccount, type AssetAccount } from "@/api/assets";
 import { fetchMarketStatus } from "@/api/orders";
-import type { ExecutionOrderItem, ExecutionResult } from "@/api/rebalancing";
+import {
+  fetchBrokerBalance,
+  type ExecutionOrderItem,
+  type ExecutionResult,
+} from "@/api/rebalancing";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { STALE_TIME } from "@/constants/queryConfig";
 import { FORM_LABEL, INPUT_SM } from "@/constants/inputStyles";
@@ -22,7 +26,7 @@ import { useDirectOrder } from "@/hooks/useDirectOrder";
 import { useExchangeRate } from "@/hooks/useExchangeRate";
 import { SYNC_PAUSED_MESSAGE, usesMockTrading } from "@/utils/accounts";
 import { extractErrorMessage } from "@/utils/error";
-import { fmtKrw, fmtNativePrice, fmtUsdPrice } from "@/utils/format";
+import { fmtKrw, fmtNativePrice, fmtUsd, fmtUsdPrice } from "@/utils/format";
 import { invalidateSyncData } from "@/utils/queryInvalidation";
 import { rebalancingUrl } from "@/utils/rebalancingUrl";
 import { toast } from "@/utils/toast";
@@ -30,6 +34,7 @@ import {
   OVERSEAS_MARKET_LIMIT_BUFFER_PCT,
   defaultOrderType,
   isOrderableMarket,
+  maxBuyQty,
   orderBlockReason,
   orderHoldingKey,
   parseLimitPrice,
@@ -53,6 +58,7 @@ const SIDE_OPTIONS = [
 ] as const satisfies readonly { value: OrderSide; label: string }[];
 
 const HISTORY_URL = rebalancingUrl({ tab: "이력" });
+const KRW_ORDER_FX_BUFFER = 1.03;
 
 /** 이번 응답에서 접수된 매도 수량 — 동기화 전까지 보유 수량에서 뺀다(같은 수량을 다시 내면 서버가 SKIPPED) */
 function acceptedSellQty(results: ExecutionResult[], key: string): number {
@@ -118,6 +124,18 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
     enabled: !!stock,
     staleTime: STALE_TIME.SHORT,
   });
+  // 매수할 때만 증권사 실시간 잔고를 부른다 — 이 서버가 부르지 않는 계좌(운영의 키움)는 건너뛴다
+  const {
+    data: balance,
+    isError: balanceError,
+    refetch: refetchBalance,
+  } = useQuery({
+    queryKey: QUERY_KEYS.orderBrokerBalance(account.id),
+    queryFn: () => fetchBrokerBalance(account.id),
+    enabled: side === "BUY" && !account.sync_paused,
+    staleTime: STALE_TIME.SHORT,
+    retry: false,
+  });
   const { data: marketStatus } = useQuery({
     queryKey: QUERY_KEYS.marketStatus,
     queryFn: fetchMarketStatus,
@@ -146,6 +164,18 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
           : null
         : unitPrice * qtyNum
       : null;
+
+  // 주문가능 금액(시장 통화) — 국내는 원화 주문가능(없으면 예수금), 해외는 달러 예수금.
+  // 키움 원화주문 계좌는 원화로 해외를 사므로 원화 여력을 환율(+3% 여유 — 서버 `usd_buying_power`와 같게)로 나눠 더한다
+  const krwOrderable = balance ? (balance.orderable_krw ?? balance.deposit_krw) : null;
+  const availableNative = !balance
+    ? null
+    : !overseas
+      ? krwOrderable
+      : account.krw_overseas_order && usdRate && krwOrderable != null
+        ? (balance.deposit_usd ?? 0) + krwOrderable / (usdRate * KRW_ORDER_FX_BUFFER)
+        : (balance.deposit_usd ?? null);
+  const maxQty = side === "BUY" ? maxBuyQty(availableNative, unitPrice, orderType) : null;
 
   // 실계좌 해외 시장가는 서버가 현재가 ±2% 지정가로 바꿔 보낸다
   const convertedMarket = overseas && orderType === "MARKET" && !usesMockTrading(account);
@@ -224,6 +254,7 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
       await invalidateSyncData(queryClient);
       // 동기화한 보유 수량이 접수된 매도를 이미 반영한다
       setSoldByKey(new Map());
+      void refetchBalance();
       toast("계좌를 갱신했어요", "success");
     } catch (e) {
       toast(extractErrorMessage(e, "계좌 동기화에 실패했습니다"), "error");
@@ -234,6 +265,8 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
 
   function startNewOrder() {
     order.reset();
+    // 방금 주문이 주문가능 금액을 바꿨다
+    if (side === "BUY" && !account.sync_paused) void refetchBalance();
     setQty("");
     setLimitInput(null);
     if (!locked) setStock(null);
@@ -451,6 +484,15 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
                     onChange={(e) => setQty(e.target.value)}
                     className={`${INPUT_SM} w-full min-w-0`}
                   />
+                  {side === "BUY" && maxQty != null && maxQty > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setQty(String(maxQty))}
+                      className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} shrink-0 px-2 text-xs border border-gray-200 dark:border-gray-700 rounded-lg text-gray-600 dark:text-gray-300`}
+                    >
+                      최대
+                    </button>
+                  )}
                   {side === "SELL" && heldQty > 0 && (
                     <button
                       type="button"
@@ -461,6 +503,23 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
                     </button>
                   )}
                 </div>
+                {side === "BUY" && stock && (
+                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400 tabular-nums">
+                    {account.sync_paused
+                      ? "주문가능 금액은 이 서버에서 조회하지 않아요"
+                      : balanceError
+                        ? "주문가능 금액을 불러오지 못했어요"
+                        : !balance
+                          ? "주문가능 금액 조회 중…"
+                          : availableNative == null
+                            ? "달러 예수금을 확인하지 못했어요"
+                            : `주문가능 ${overseas ? fmtUsd(availableNative) : fmtKrw(availableNative)}${
+                                maxQty != null
+                                  ? ` · 최대 약 ${maxQty.toLocaleString("ko-KR")}주`
+                                  : ""
+                              }`}
+                  </p>
+                )}
               </div>
               {orderType === "LIMIT" && (
                 <div>

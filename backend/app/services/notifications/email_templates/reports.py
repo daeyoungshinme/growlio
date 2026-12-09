@@ -23,6 +23,20 @@ _ASSET_TYPE_LABEL: dict[str, str] = {
 }
 
 
+def _mom_breakdown_rows(mom_change_krw: float, net_deposit_krw: float) -> str:
+    """전월 대비 = 순입금 + 시장 손익. 입금은 손익이 아니라 손익 색을 쓰지 않는다."""
+    market_krw = mom_change_krw - net_deposit_krw
+    sub = "style='padding:6px 8px 6px 20px;background:#f8fafc;color:#64748b;'"
+    dep_sign = "+" if net_deposit_krw >= 0 else ""
+    mkt_sign = "+" if market_krw >= 0 else ""
+    return (
+        f"<tr><td {sub}>└ 순입금</td>"
+        f"<td style='padding:6px 8px;color:#334155;'>{dep_sign}{net_deposit_krw:,.0f}원</td></tr>"
+        f"<tr><td {sub}>└ 시장 손익(추정)</td>"
+        f"<td style='padding:6px 8px;color:{_pnl_color(market_krw)};'>{mkt_sign}{market_krw:,.0f}원</td></tr>"
+    )
+
+
 def monthly_report_template(
     report_month: str,
     total_assets_krw: float,
@@ -36,6 +50,7 @@ def monthly_report_template(
     deposit_achievement_pct: float | None,
     annual_dividends_received: float,
     asset_allocation: list[dict],
+    mom_net_deposit_krw: float | None = None,
 ) -> tuple[str, str]:
     subject = f"[Growlio] {report_month} 월간 포트폴리오 리포트"
 
@@ -48,6 +63,8 @@ def monthly_report_template(
             f"<td style='padding:8px;color:{mom_color};font-weight:bold;'>"
             f"{sign}{mom_change_krw:,.0f}원 ({sign}{mom_change_pct:.1f}%)</td></tr>"
         )
+        if mom_net_deposit_krw is not None:
+            mom_row += _mom_breakdown_rows(mom_change_krw, mom_net_deposit_krw)
 
     return_rows = ""
     if annual_return_pct is not None:

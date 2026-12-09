@@ -15,14 +15,16 @@ from app.api.v1._account_deps import get_owned_account
 from app.core.cache_store import get_cache_store
 from app.exceptions import OrderAlreadyAcceptedError
 from app.limiter import limiter
-from app.models.asset import RebalancingExecution
+from app.models.asset import RebalancingExecution, RebalancingExecutionResult
 from app.models.portfolio import Portfolio
 from app.models.user import User
 from app.schemas.rebalancing import (
+    DirectOrderLine,
     ExecutionPlanOverride,
     ExecutionPlanResult,
     ExecutionRequest,
     ExecutionResult,
+    ExecutionTrigger,
     OrderCancelResponse,
     OrderResult,
     RebalancingExecutionDetail,
@@ -181,18 +183,52 @@ async def get_rebalancing_history(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100),
     skip: int = Query(default=0, ge=0),
+    triggered_by: ExecutionTrigger | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """리밸런싱 실행 이력 목록을 반환한다 (최신순). `skip`으로 다음 페이지를 이어 받는다."""
+    """리밸런싱 실행 이력 목록을 반환한다 (최신순). `skip`으로 다음 페이지를 이어 받는다.
+
+    `triggered_by`로 수동·자동·직접 주문만 거를 수 있고, 직접 주문 행에는 주문 한 줄 요약(`direct_order`)을 붙인다.
+    """
     result = await db.execute(
         select(RebalancingExecution)
-        .where(RebalancingExecution.user_id == current_user.id)
+        .where(
+            RebalancingExecution.user_id == current_user.id,
+            *([RebalancingExecution.triggered_by == triggered_by] if triggered_by else []),
+        )
         .order_by(desc(RebalancingExecution.executed_at))
         .offset(skip)
         .limit(limit)
     )
-    return result.scalars().all()
+    executions = list(result.scalars().all())
+    summaries = [RebalancingExecutionSummary.model_validate(e) for e in executions]
+    direct_ids = [e.id for e in executions if e.triggered_by == "DIRECT"]
+    if direct_ids:
+        lines = await _direct_order_lines(db, direct_ids)
+        for summary in summaries:
+            summary.direct_order = lines.get(summary.id)
+    return summaries
+
+
+async def _direct_order_lines(db: AsyncSession, execution_ids: list[uuid.UUID]) -> dict[uuid.UUID, DirectOrderLine]:
+    """직접 주문 실행별 첫 주문 행(직접 주문은 한 건) — 목록 한 번에 한 쿼리."""
+    rows = (
+        (
+            await db.execute(
+                select(RebalancingExecutionResult).where(RebalancingExecutionResult.execution_id.in_(execution_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    lines: dict[uuid.UUID, DirectOrderLine] = {}
+    for r in rows:
+        lines.setdefault(
+            r.execution_id,
+            DirectOrderLine(ticker=r.ticker, name=r.name, action=r.action, quantity=r.quantity),
+        )
+    return lines
 
 
 @router.get("/history/{execution_id}", response_model=RebalancingExecutionDetail)

@@ -19,12 +19,14 @@ from app.schemas.rebalancing.analysis import (
 )
 from app.schemas.rebalancing.drift import PortfolioDriftSummary
 from app.schemas.rebalancing.execution import (
+    DirectOrderLine,
     DirectOrderRequest,
     ExecutionOrderItem,
     ExecutionPlanOverride,
     ExecutionPlanResult,
     ExecutionRequest,
     ExecutionResult,
+    ExecutionTrigger,
     KisBalancePosition,
     KisBalanceResponse,
     MarketStatus,
@@ -86,6 +88,8 @@ __all__ = [
     "RebalancingAnalysis",
     "RebalancingExecutionDetail",
     "RebalancingExecutionSummary",
+    "DirectOrderLine",
+    "ExecutionTrigger",
     "RebalancingItem",
     "RebalancingPlanItemOut",
     "RebalancingPlanLegSummary",

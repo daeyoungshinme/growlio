@@ -70,6 +70,16 @@
 6. CI: 프론트 build 단계를 `vite build`만(`ci.yml:224` — typecheck 중복), `docker-build`에 backend 경로 조건, `pytest -v` → `-q`
 7. 테스트: `transaction_import_service`의 `_find_match`·`_cancel`·`forget_deleted_transaction` mock 단위 테스트(현재 실 DB 테스트에만 있어 로컬 skip)
 
+### 배치 D 결과 (2026-12-09)
+
+- D1 매수할 때만 증권사 실시간 잔고를 부른다(매도·운영의 키움 `sync_paused` 계좌는 안 부름). 국내는 `orderable_krw`(없으면 예수금), 해외는 달러 예수금 — 키움 원화주문 계좌는 원화 여력÷(환율×1.03)을 더한다(서버 `KRW_ORDER_FX_MARGIN`과 같게). "최대"는 시장가면 2% 여유, 지정가는 그 가격 그대로(`maxBuyQty`). 주문·계좌 갱신 뒤 다시 받는다
+- D2 `GET /rebalancing/history?triggered_by=`(MANUAL·AUTO·DIRECT, 그 밖은 422). 직접 주문 행은 `direct_order`(종목·방향·수량) — DIRECT 행이 있을 때만 결과 테이블을 한 번 더 읽는다. 화면은 이력이 있거나 필터를 고른 동안 유형 선택을 보이고, 필터 결과가 비어도 선택은 남긴다
+- D3 `GET /alerts/history?alert_type=`(1~40자). 화면 유형 목록은 라벨 표(`ALERT_TYPE_LABELS`) 그대로. 발송 이력에는 읽음 상태가 없다 — 문서 표기만 고쳤다
+- D4 순입금은 리포트 대상 월(1일~말일)·연간 순입금과 같은 계좌 조건(`get_net_deposits_between`). 시장 손익 = 전월 대비 − 순입금 — 월별 추이가 그달 마지막 동기화 값이라 "추정"으로 표시. 순입금 행은 손익 색을 쓰지 않는다
+- D5 `evaluate_market_conditions` — 매크로 확정 등급·차트 지표만. 국면 판정·틸트 입력(FRED 실질금리·상대강도)은 전략 화면(`/{portfolio_id}`)만
+- D6 PR의 `docker-build`는 `backend/`·`ci.yml` 변경 때만 이미지를 빌드한다(스텝 조건 — 잡은 항상 녹색). main push는 Render 배포 직전이라 항상 빌드. 프론트 build 단계는 `npx vite build`(타입 검사는 Typecheck 단계), pytest `-q`
+- D7 `_find_match`(배당 같은 날 우선·수기 창 대조)·`_cancel`(장부 DELETED·원 행 삭제)·`forget_deleted_transaction` mock 단위 테스트 — SQL 자체는 계속 실 DB 테스트가 본다
+
 범위 밖(이관): 대형 파일 분할(`plan_*`·`dip_buy`·`rebalancingExecution`·`cache_keys`), 백엔드 `Any` → TypedDict, 커버리지 몰아넣기 테스트 정리, `/external/net-worth-history` 고아 엔드포인트(nestlio 사용 계획 확인 필요) → `remaining-tasks.md` P4/P3에 기록.
 
 ## 문서
