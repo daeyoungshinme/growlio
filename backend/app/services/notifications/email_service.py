@@ -377,6 +377,7 @@ async def send_monthly_report_email(
     deposit_achievement_pct: float | None,
     annual_dividends_received: float,
     asset_allocation: list[dict],
+    mom_net_deposit_krw: float | None = None,
 ) -> bool:
     """월별 포트폴리오 요약 리포트 이메일 발송. 발송 성공 시 True, 이메일 미설정/실패 시 False 반환."""
     return await _send_templated(
@@ -394,6 +395,7 @@ async def send_monthly_report_email(
             deposit_achievement_pct,
             annual_dividends_received,
             asset_allocation,
+            mom_net_deposit_krw=mom_net_deposit_krw,
         ),
         event="monthly_report",
         month=report_month,

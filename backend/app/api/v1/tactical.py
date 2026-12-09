@@ -70,12 +70,7 @@ async def get_tactical_market(
     국면은 전략별 매크로 반영·히스테리시스에 달려 있어 여기서 내보내지 않는다.
     `/{portfolio_id}`보다 먼저 선언해야 "market"이 uuid 파싱으로 422가 나지 않는다.
     """
-    market = await tactical.evaluate_market(await get_cache_store(), db)
-    return {
-        "macro_level": market["macro_level"],
-        "macro_freshness": market["macro_freshness"],
-        "technicals": market["technicals"],
-    }
+    return await tactical.evaluate_market_conditions(await get_cache_store(), db)
 
 
 @router.get("/{portfolio_id}")

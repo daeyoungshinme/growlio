@@ -244,6 +244,21 @@ describe("NotificationSettingsPage", () => {
     });
   });
 
+  it("유형을 고르면 그 유형만 다시 조회한다 (plans/212 D3)", async () => {
+    vi.mocked(fetchAlertHistory).mockResolvedValue([]);
+    renderNotificationSettings();
+    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
+    const select = await screen.findByLabelText("유형");
+    fireEvent.change(select, { target: { value: "MONTHLY_REPORT" } });
+
+    await waitFor(() =>
+      expect(fetchAlertHistory).toHaveBeenLastCalledWith(
+        expect.objectContaining({ alert_type: "MONTHLY_REPORT", skip: 0 }),
+      ),
+    );
+    expect(await screen.findByText("이 유형으로 발송된 알림이 없습니다.")).toBeInTheDocument();
+  });
+
   it("알림 이력이 있을 때 목록을 표시한다", async () => {
     const historyItems = [
       {
@@ -319,7 +334,10 @@ describe("NotificationSettingsPage", () => {
     ] as never);
     renderNotificationSettings();
     fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
-    await waitFor(() => expect(screen.getByText("낙폭 추매 안내")).toBeInTheDocument());
+    // 유형 선택(option)에도 같은 라벨이 있다 — 이력 행(span)만 본다
+    await waitFor(() =>
+      expect(screen.getByText("낙폭 추매 안내", { selector: "span" })).toBeInTheDocument(),
+    );
     expect(screen.queryByText("DCA_DIP_BUY")).toBeNull();
   });
 

@@ -6,6 +6,8 @@ import {
   fetchRebalancingExecutionDetail,
   fetchRebalancingHistory,
   RebalancingExecutionSummary,
+  type DirectOrderLine,
+  type ExecutionTrigger,
 } from "@/api/rebalancing";
 import {
   approvePlanLeg,
@@ -14,6 +16,7 @@ import {
   type RebalancingPlanLegSummary,
 } from "@/api/rebalancingPlan";
 import SkeletonCard from "@/components/common/SkeletonCard";
+import SegmentedControl from "@/components/common/SegmentedControl";
 import { OrderResultList } from "./OrderResultList";
 import PendingPlanRow from "./PendingPlanRow";
 import { TOUCH_TARGET_ROW } from "@/constants/uiSizes";
@@ -46,6 +49,27 @@ const STRATEGY_LABEL: Record<string, string> = {
   TWO_PHASE: "2단계 매수·매도",
 };
 
+type HistoryFilter = "ALL" | ExecutionTrigger;
+
+const HISTORY_FILTER_OPTIONS: readonly { value: HistoryFilter; label: string }[] = [
+  { value: "ALL", label: "전체" },
+  { value: "MANUAL", label: "수동" },
+  { value: "AUTO", label: "자동" },
+  { value: "DIRECT", label: "직접 주문" },
+];
+
+const DIRECT_ACTION_LABEL: Record<string, string> = {
+  BUY: "매수",
+  SELL: "매도",
+  SKIPPED: "건너뜀",
+};
+
+function directOrderText(line: DirectOrderLine): string {
+  const who = line.name || line.ticker || "종목";
+  const what = DIRECT_ACTION_LABEL[line.action] ?? line.action;
+  return line.quantity ? `${who} ${what} ${line.quantity}주` : `${who} ${what}`;
+}
+
 function ExecutionRow({ item }: { item: RebalancingExecutionSummary }) {
   const [open, setOpen] = useState(false);
 
@@ -73,7 +97,12 @@ function ExecutionRow({ item }: { item: RebalancingExecutionSummary }) {
           >
             {TRIGGER_LABEL[item.triggered_by] ?? item.triggered_by}
           </span>
-          {/* 직접 주문은 한 건이라 실행 전략(매도+매수 등)이 의미 없다 */}
+          {/* 직접 주문은 한 건이라 실행 전략(매도+매수 등) 대신 무슨 주문인지 보인다 */}
+          {item.triggered_by === "DIRECT" && item.direct_order && (
+            <span className="text-xs text-gray-600 dark:text-gray-300">
+              {directOrderText(item.direct_order)}
+            </span>
+          )}
           {item.triggered_by !== "DIRECT" && (
             <span className="text-xs text-gray-500 dark:text-gray-400">
               {STRATEGY_LABEL[item.strategy] ?? item.strategy}
@@ -140,6 +169,7 @@ export default function RebalancingHistoryTab() {
   const qc = useQueryClient();
   const [showAllLegs, setShowAllLegs] = useState(false);
   const [historyVisible, setHistoryVisible] = useState(HISTORY_PAGE);
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("ALL");
   const {
     data: historyPages,
     isLoading,
@@ -149,8 +179,11 @@ export default function RebalancingHistoryTab() {
     fetchNextPage,
     isFetchingNextPage,
   } = useInfiniteQuery({
-    queryKey: QUERY_KEYS.rebalancingHistoryPages,
-    queryFn: ({ pageParam }) => fetchRebalancingHistory(HISTORY_FETCH_SIZE, pageParam),
+    queryKey: QUERY_KEYS.rebalancingHistoryPagesFor(historyFilter),
+    queryFn: ({ pageParam }) =>
+      historyFilter === "ALL"
+        ? fetchRebalancingHistory(HISTORY_FETCH_SIZE, pageParam)
+        : fetchRebalancingHistory(HISTORY_FETCH_SIZE, pageParam, historyFilter),
     initialPageParam: 0,
     getNextPageParam: (lastPage, pages) =>
       lastPage.length < HISTORY_FETCH_SIZE ? undefined : pages.length * HISTORY_FETCH_SIZE,
@@ -231,7 +264,8 @@ export default function RebalancingHistoryTab() {
   );
 
   // 대기 플랜까지 기다린다 — 이력만 먼저 오면 잠깐 "실행 이력 없음"이 보였다가 대기 매수가 튀어나온다
-  if (isLoading || legsLoading) {
+  // 필터를 바꿔 새로 받는 동안은 탭 전체가 아니라 목록 자리만 로딩으로 둔다
+  if ((isLoading && historyFilter === "ALL") || legsLoading) {
     return <SkeletonCard rows={4} />;
   }
 
@@ -251,7 +285,8 @@ export default function RebalancingHistoryTab() {
     />
   );
 
-  if (history.length === 0 && planLegs.length === 0) {
+  // 필터를 고른 뒤 비었으면 전체 빈 화면 대신 필터를 남겨 다른 유형으로 돌아갈 수 있게 한다
+  if (historyFilter === "ALL" && history.length === 0 && planLegs.length === 0) {
     if (loadFailedNotice) {
       return (
         <div className="space-y-4">
@@ -265,7 +300,7 @@ export default function RebalancingHistoryTab() {
         {alertHistoryLink}
         <EmptyState
           title="아직 실행 이력이 없습니다."
-          description="리밸런싱을 실행하면 여기에 기록됩니다."
+          description="리밸런싱을 실행하거나 투자현황에서 종목을 직접 주문하면 여기에 기록됩니다."
         />
       </div>
     );
@@ -302,6 +337,21 @@ export default function RebalancingHistoryTab() {
             </button>
           )}
         </div>
+      )}
+      {(history.length > 0 || historyFilter !== "ALL") && (
+        <SegmentedControl
+          options={HISTORY_FILTER_OPTIONS}
+          value={historyFilter}
+          onChange={(next) => {
+            setHistoryFilter(next);
+            setHistoryVisible(HISTORY_PAGE);
+          }}
+          ariaLabel="실행 이력 유형"
+        />
+      )}
+      {isLoading && <SkeletonCard rows={2} />}
+      {!isLoading && historyFilter !== "ALL" && history.length === 0 && (
+        <p className="text-xs text-gray-500 dark:text-gray-400">이 유형의 실행 이력이 없습니다.</p>
       )}
       {history.length > 0 && (
         <div className="space-y-2">

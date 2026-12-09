@@ -119,6 +119,25 @@ __all__ = [
 ]
 
 
+async def evaluate_market_conditions(cache: CacheStore | None, db: AsyncSession) -> dict[str, Any]:
+    """진단 탭 "시장 상황" 카드용 경량 조회 — 매크로 확정 등급과 차트 지표만(plans/212 D5).
+
+    국면 판정·틸트 입력(실질금리·상대강도)은 전략 화면만 쓴다 — `evaluate_market`을 부르면 FRED·Yahoo 틸트 조회가
+    진단 탭을 열 때마다 따라 돌았다.
+    """
+    from app.services.market_signal.market_signal_service import get_confirmed_composite_level
+
+    technicals_task = asyncio.create_task(get_technical_signals(cache))
+    try:
+        macro_level, freshness = await get_confirmed_composite_level(cache, db)
+        await release_read_connection(db)
+        technicals: dict[str, TechnicalSnapshot] = await technicals_task
+    except BaseException:
+        technicals_task.cancel()
+        raise
+    return {"macro_level": macro_level, "macro_freshness": freshness, "technicals": technicals}
+
+
 async def evaluate_market(cache: CacheStore | None, db: AsyncSession) -> dict[str, Any]:
     """유저 무관 공통 입력(매크로 확정 등급 + 차트 지표)과 관측 국면."""
     from app.services.market_signal.market_signal_service import get_confirmed_composite_level

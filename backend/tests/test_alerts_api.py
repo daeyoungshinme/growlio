@@ -131,6 +131,23 @@ class TestAlertHistory:
         assert resp.status_code == 200
         assert isinstance(resp.json(), list)
 
+    def test_alert_type_filter_reaches_query(self, override_settings):
+        """유형 필터(plans/212 D3) — 쿼리에 alert_type 조건이 붙는다."""
+        user = make_user()
+        db = make_mock_db()
+        app = setup_app(user, db)
+        with TestClient(app, raise_server_exceptions=False) as client:
+            resp = client.get("/api/v1/alerts/history", params={"alert_type": "MONTHLY_REPORT"})
+        assert resp.status_code == 200
+        stmt = db.execute.await_args.args[0]
+        assert "alert_history.alert_type" in str(stmt)
+
+    def test_alert_type_too_long_is_422(self, override_settings):
+        app = setup_app(make_user(), make_mock_db())
+        with TestClient(app, raise_server_exceptions=False) as client:
+            resp = client.get("/api/v1/alerts/history", params={"alert_type": "X" * 41})
+        assert resp.status_code == 422
+
 
 class TestRebalancingAlerts:
     def test_list_rebalancing_alerts(self, override_settings):

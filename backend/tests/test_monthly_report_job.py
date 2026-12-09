@@ -478,3 +478,69 @@ class TestReportYearFigures:
             figures = await job._report_year_figures(uuid.uuid4(), AsyncMock(), summary, 2025)
 
         assert figures["deposit_achievement_pct"] is None
+
+
+class TestMomBreakdown:
+    """전월 대비 = 순입금 + 시장 손익 (plans/212 D4)."""
+
+    def test_month_bounds(self):
+        from app.jobs.monthly_report import _month_bounds
+
+        assert _month_bounds("2026-11") == (date(2026, 11, 1), date(2026, 12, 1))
+        assert _month_bounds("2026-12") == (date(2026, 12, 1), date(2027, 1, 1))
+        assert _month_bounds("2028-02") == (date(2028, 2, 1), date(2028, 3, 1))
+
+    @pytest.mark.asyncio
+    async def test_net_deposit_of_report_month_is_passed(self, monthly_trend_mock):
+        from app.jobs.monthly_report import _build_and_send
+
+        monthly_trend_mock.return_value = [
+            {"month": "2026-10-01", "total_krw": 48_000_000},
+            {"month": "2026-11-01", "total_krw": 50_000_000},
+        ]
+        mock_session = AsyncMock()
+        mock_session.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session.__aexit__ = AsyncMock(return_value=None)
+        with (
+            patch("app.jobs.monthly_report.AsyncSessionLocal", return_value=mock_session),
+            patch("app.jobs.monthly_report.get_dashboard_summary", new_callable=AsyncMock, return_value=_MOCK_SUMMARY),
+            patch(
+                "app.jobs.monthly_report._report_year_figures",
+                new_callable=AsyncMock,
+                return_value={"annual_dividends_received": 0.0, "deposit_achievement_pct": None},
+            ),
+            patch(
+                "app.jobs.monthly_report.get_net_deposits_between", new_callable=AsyncMock, return_value=1_500_000.0
+            ) as net,
+            patch("app.jobs.monthly_report.send_monthly_report_email", new_callable=AsyncMock) as mock_email,
+        ):
+            await _build_and_send(_make_user(), "a@test.com", "2026년 11월", "2026-11", AsyncMock())
+
+        assert net.await_args.args[2:] == (date(2026, 11, 1), date(2026, 12, 1))
+        kwargs = mock_email.call_args.kwargs
+        assert kwargs["mom_change_krw"] == 2_000_000
+        assert kwargs["mom_net_deposit_krw"] == 1_500_000.0
+
+    @pytest.mark.asyncio
+    async def test_no_mom_change_skips_net_deposit_query(self, monthly_trend_mock):
+        from app.jobs.monthly_report import _build_and_send
+
+        monthly_trend_mock.return_value = [{"month": "2026-11-01", "total_krw": 50_000_000}]
+        mock_session = AsyncMock()
+        mock_session.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session.__aexit__ = AsyncMock(return_value=None)
+        with (
+            patch("app.jobs.monthly_report.AsyncSessionLocal", return_value=mock_session),
+            patch("app.jobs.monthly_report.get_dashboard_summary", new_callable=AsyncMock, return_value=_MOCK_SUMMARY),
+            patch(
+                "app.jobs.monthly_report._report_year_figures",
+                new_callable=AsyncMock,
+                return_value={"annual_dividends_received": 0.0, "deposit_achievement_pct": None},
+            ),
+            patch("app.jobs.monthly_report.get_net_deposits_between", new_callable=AsyncMock) as net,
+            patch("app.jobs.monthly_report.send_monthly_report_email", new_callable=AsyncMock) as mock_email,
+        ):
+            await _build_and_send(_make_user(), "a@test.com", "2026년 11월", "2026-11", AsyncMock())
+
+        net.assert_not_awaited()
+        assert mock_email.call_args.kwargs["mom_net_deposit_krw"] is None

@@ -31,6 +31,21 @@ export function isOrderableMarket(market: string): boolean {
 /** 실계좌 해외 시장가는 서버가 현재가 ± 이 비율의 지정가로 바꿔 보낸다 — 백엔드 `_order_executor_common`과 같게 */
 export const OVERSEAS_MARKET_LIMIT_BUFFER_PCT = 2;
 
+/** 시장가 매수 "최대"는 이 비율만큼 여유를 둔다 — 체결가가 현재가보다 높을 수 있고(실계좌 해외는 +2% 지정가) 수수료도 있다 */
+export const MARKET_BUY_MAX_BUFFER_PCT = 2;
+
+/** 주문가능 금액(시장 통화)으로 살 수 있는 최대 정수 수량. 금액·가격을 모르면 null */
+export function maxBuyQty(
+  available: number | null | undefined,
+  unitPrice: number | null,
+  orderType: OrderType,
+): number | null {
+  if (available == null || unitPrice == null || unitPrice <= 0 || available <= 0) return null;
+  const perShare =
+    orderType === "MARKET" ? unitPrice * (1 + MARKET_BUY_MAX_BUFFER_PCT / 100) : unitPrice;
+  return Math.max(0, Math.floor(available / perShare + 1e-9));
+}
+
 /** 해외는 지정가가 기본 — KIS 해외 시장가는 실계좌에서 불안정하다(`kis/order.py`) */
 export function defaultOrderType(market: string): OrderType {
   return isOverseasMarket(market) ? "LIMIT" : "MARKET";

@@ -719,21 +719,24 @@ class TestTacticalApi:
 
     def test_market_returns_inputs_without_portfolio_lookup(self, api_db):
         app = _setup(_user(), api_db)
-        market = {**_MARKET, "technicals": {"QQQ": {"trend": "UP", "close": 500.0}}}
+        market = {
+            "macro_level": _MARKET["macro_level"],
+            "macro_freshness": _MARKET["macro_freshness"],
+            "technicals": {"QQQ": {"trend": "UP", "close": 500.0}},
+        }
         owned = AsyncMock()
+        full = AsyncMock()
         with (
-            patch.object(tactical, "evaluate_market", AsyncMock(return_value=market)),
+            patch.object(tactical, "evaluate_market_conditions", AsyncMock(return_value=market)),
+            patch.object(tactical, "evaluate_market", full),
             patch.object(tactical, "get_owned_portfolio", owned),
             TestClient(app, raise_server_exceptions=False) as client,
         ):
             resp = client.get("/api/v1/tactical/market")
         assert resp.status_code == 200
-        assert resp.json() == {
-            "macro_level": market["macro_level"],
-            "macro_freshness": market["macro_freshness"],
-            "technicals": {"QQQ": {"trend": "UP", "close": 500.0}},
-        }
+        assert resp.json() == market
         owned.assert_not_awaited()
+        full.assert_not_awaited()  # 국면·틸트 계산은 하지 않는다(plans/212 D5)
         api_db.commit.assert_not_awaited()
 
     def test_status_404_for_foreign_portfolio(self, api_db):
@@ -1122,6 +1125,27 @@ class TestFetchWrappers:
         ):
             await tactical.evaluate_market(None, db)
         assert order[0] == "commit"
+
+    @pytest.mark.asyncio
+    async def test_market_conditions_skip_tilt_inputs(self):
+        """진단 탭 경량 조회는 틸트 입력(FRED·Yahoo)을 부르지 않는다 (plans/212 D5)."""
+        db = MagicMock()
+        db.new, db.dirty, db.deleted = [], [], []
+        db.in_transaction = MagicMock(return_value=True)
+        db.commit = AsyncMock()
+        tilt = AsyncMock()
+        with (
+            patch(
+                "app.services.market_signal.market_signal_service.get_confirmed_composite_level",
+                AsyncMock(return_value=("YELLOW", "FRESH")),
+            ),
+            patch.object(tactical, "get_technical_signals", AsyncMock(return_value={"QQQ": {"trend": "UP"}})),
+            patch.object(tactical, "get_tilt_inputs", tilt),
+        ):
+            market = await tactical.evaluate_market_conditions(None, db)
+        assert market == {"macro_level": "YELLOW", "macro_freshness": "FRESH", "technicals": {"QQQ": {"trend": "UP"}}}
+        tilt.assert_not_called()
+        db.commit.assert_awaited_once()  # 외부 조회 대기 전에 읽기 트랜잭션을 끝낸다
 
     @pytest.mark.asyncio
     async def test_evaluate_market_macro_failure_is_stale(self):

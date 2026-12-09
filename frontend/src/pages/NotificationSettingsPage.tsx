@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArrowLeft, Bell, Mail, Activity } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,6 +25,7 @@ import { REPORT_ALERT_FIELDS, countEnabled } from "@/utils/notificationAlertGrou
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { STALE_TIME } from "@/constants/queryConfig";
 import { TOUCH_HEIGHT_MIN, TOUCH_TARGET_ROW } from "@/constants/uiSizes";
+import { LABEL_SM, SELECT_SM } from "@/constants/inputStyles";
 import { invalidateSettingsData } from "@/utils/queryInvalidation";
 import { rebalancingUrl } from "@/utils/rebalancingUrl";
 import { investPlanUrl } from "@/utils/tabUrl";
@@ -55,12 +56,18 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
 const ALERT_HISTORY_PAGE_SIZE = 50;
 
 function AlertHistorySection() {
+  const typeSelectId = useId();
+  const [alertType, setAlertType] = useState<string | null>(null);
   // skip으로 다음 페이지를 이어 붙인다 — limit을 키우면 백엔드 상한(200)을 넘는 순간 422로 섹션 전체가 오류가 됐다(plans/90 B1)
   const { data, isLoading, isFetchingNextPage, isError, refetch, hasNextPage, fetchNextPage } =
     useInfiniteQuery({
-      queryKey: QUERY_KEYS.alertHistoryPages,
+      queryKey: QUERY_KEYS.alertHistoryPagesFor(alertType),
       queryFn: ({ pageParam }) =>
-        fetchAlertHistory({ skip: pageParam, limit: ALERT_HISTORY_PAGE_SIZE }),
+        fetchAlertHistory({
+          skip: pageParam,
+          limit: ALERT_HISTORY_PAGE_SIZE,
+          ...(alertType ? { alert_type: alertType } : {}),
+        }),
       initialPageParam: 0,
       getNextPageParam: (lastPage, pages) =>
         lastPage.length < ALERT_HISTORY_PAGE_SIZE
@@ -72,6 +79,24 @@ function AlertHistorySection() {
 
   return (
     <SectionCard title="알림 발송 이력">
+      <div className="mb-3 flex items-center gap-2">
+        <label htmlFor={typeSelectId} className={`${LABEL_SM} shrink-0`}>
+          유형
+        </label>
+        <select
+          id={typeSelectId}
+          value={alertType ?? ""}
+          onChange={(e) => setAlertType(e.target.value || null)}
+          className={SELECT_SM}
+        >
+          <option value="">전체</option>
+          {Object.entries(ALERT_TYPE_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
       {isLoading ? (
         <div className="h-20 bg-gray-50 dark:bg-gray-800 rounded-sm animate-pulse" />
       ) : isError ? (
@@ -82,7 +107,7 @@ function AlertHistorySection() {
         />
       ) : !history || history.length === 0 ? (
         <p className="text-xs text-gray-400 dark:text-gray-500 py-2">
-          발송된 알림 이력이 없습니다.
+          {alertType ? "이 유형으로 발송된 알림이 없습니다." : "발송된 알림 이력이 없습니다."}
         </p>
       ) : (
         <>

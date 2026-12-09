@@ -257,6 +257,62 @@ class TestRebalancingAnalyze:
             app.dependency_overrides.pop(get_db, None)
 
 
+def _execution(triggered_by: str):
+    from datetime import UTC, datetime
+
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        portfolio_id=None,
+        triggered_by=triggered_by,
+        strategy="FULL",
+        total_success=1,
+        total_fail=0,
+        total_skipped=0,
+        executed_at=datetime(2026, 12, 9, tzinfo=UTC),
+    )
+
+
+def _scalars_result(items):
+    r = MagicMock()
+    r.scalars.return_value.all.return_value = items
+    return r
+
+
+class TestRebalancingHistoryFilterAndDirectSummary:
+    """실행 이력 유형 필터·직접 주문 한 줄 요약(plans/212 D2)."""
+
+    def _get(self, db, **params):
+        app = setup_app(make_user(), db)
+        with TestClient(app, raise_server_exceptions=False) as client:
+            return client.get("/api/v1/rebalancing/history", params=params)
+
+    def test_direct_row_gets_order_line(self, override_settings):
+        direct, manual = _execution("DIRECT"), _execution("MANUAL")
+        line = SimpleNamespace(execution_id=direct.id, ticker="AAPL", name="Apple", action="BUY", quantity=3)
+        db = _make_mock_db()
+        db.execute = AsyncMock(side_effect=[_scalars_result([direct, manual]), _scalars_result([line])])
+
+        resp = self._get(db)
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body[0]["direct_order"] == {"ticker": "AAPL", "name": "Apple", "action": "BUY", "quantity": 3}
+        assert body[1]["direct_order"] is None
+
+    def test_no_direct_rows_skips_result_query(self, override_settings):
+        db = _make_mock_db()
+        db.execute = AsyncMock(return_value=_scalars_result([_execution("AUTO")]))
+
+        resp = self._get(db, triggered_by="AUTO")
+
+        assert resp.status_code == 200
+        assert db.execute.await_count == 1
+        assert "rebalancing_executions.triggered_by" in str(db.execute.await_args.args[0])
+
+    def test_unknown_trigger_is_422(self, override_settings):
+        assert self._get(_make_mock_db(), triggered_by="NOPE").status_code == 422
+
+
 class TestRebalancingHistory:
     def test_returns_401_without_auth(self, override_settings):
         from app.api.deps import get_current_user

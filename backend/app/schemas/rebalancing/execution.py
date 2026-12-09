@@ -185,6 +185,18 @@ class ExecutionResult(BaseModel):
     executed_at: str  # ISO timestamp
 
 
+ExecutionTrigger = Literal["MANUAL", "AUTO", "DIRECT"]
+
+
+class DirectOrderLine(BaseModel):
+    """직접 주문 이력 행 요약 — 펼치지 않아도 무슨 주문인지 보이게(plans/212 D2)."""
+
+    ticker: str | None
+    name: str | None
+    action: str  # BUY | SELL | SKIPPED
+    quantity: int | None
+
+
 class RebalancingExecutionSummary(BaseModel):
     id: uuid.UUID
     portfolio_id: uuid.UUID | None
@@ -194,6 +206,7 @@ class RebalancingExecutionSummary(BaseModel):
     total_fail: int
     total_skipped: int
     executed_at: datetime
+    direct_order: DirectOrderLine | None = None  # DIRECT 행만
 
     model_config = {"from_attributes": True}
 

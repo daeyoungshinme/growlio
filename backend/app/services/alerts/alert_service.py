@@ -153,10 +153,14 @@ async def list_alert_history(
     db: AsyncSession,
     skip: int = 0,
     limit: int = 50,
+    alert_type: str | None = None,
 ):
     result = await db.execute(
         select(AlertHistory)
-        .where(AlertHistory.user_id == user_id)
+        .where(
+            AlertHistory.user_id == user_id,
+            *([AlertHistory.alert_type == alert_type] if alert_type else []),
+        )
         .order_by(AlertHistory.created_at.desc())
         .offset(skip)
         .limit(limit)

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   defaultOrderType,
   isOrderableMarket,
+  maxBuyQty,
   orderBlockReason,
   parseLimitPrice,
 } from "@/components/assets/order/directOrder";
@@ -98,5 +99,26 @@ describe("계좌 판정 유틸", () => {
     expect(isTaxDeferredTaxType("IRP")).toBe(true);
     expect(isTaxDeferredTaxType("GENERAL")).toBe(false);
     expect(isTaxDeferredTaxType(undefined)).toBe(false);
+  });
+});
+
+describe("maxBuyQty (plans/212 D1)", () => {
+  it("지정가는 그 가격 그대로 나눈다", () => {
+    expect(maxBuyQty(1_000_000, 70_000, "LIMIT")).toBe(14);
+    expect(maxBuyQty(700_000, 70_000, "LIMIT")).toBe(10);
+  });
+
+  it("시장가는 2% 여유를 두고 나눈다", () => {
+    expect(maxBuyQty(700_000, 70_000, "MARKET")).toBe(9);
+  });
+
+  it("금액·가격을 모르거나 0 이하면 null", () => {
+    expect(maxBuyQty(null, 100, "LIMIT")).toBeNull();
+    expect(maxBuyQty(1000, null, "LIMIT")).toBeNull();
+    expect(maxBuyQty(0, 100, "LIMIT")).toBeNull();
+  });
+
+  it("한 주도 못 사면 0", () => {
+    expect(maxBuyQty(50, 100, "LIMIT")).toBe(0);
   });
 });

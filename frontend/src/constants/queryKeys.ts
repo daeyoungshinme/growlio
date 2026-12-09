@@ -66,6 +66,8 @@ export const QUERY_KEYS = {
   marketStatus: ["market-status"] as const,
   orderStockPrice: (ticker: string, market: string, accountId: string) =>
     ["order-stock-price", ticker, market, accountId] as const,
+  /** 직접 주문 매수의 주문가능 금액(증권사 실시간 잔고) — 주문·갱신 뒤 모달이 직접 다시 받는다 */
+  orderBrokerBalance: (accountId: string) => ["order-broker-balance", accountId] as const,
   exchangeRate: ["exchange-rate"] as const,
   usdKrwOn: (date: string) => ["usd-krw-on", date] as const,
   exchangeRateAlerts: ["exchange-rate-alerts"] as const,
@@ -80,6 +82,9 @@ export const QUERY_KEYS = {
   rebalancingHistory: ["rebalancing-history"] as const,
   /** 실행 이력 무한 목록 — 값 형태가 달라 키를 분리하고, `rebalancingHistory` 프리픽스로 함께 무효화된다 */
   rebalancingHistoryPages: ["rebalancing-history", "pages"] as const,
+  /** 유형 필터별 실행 이력 — 무효화는 `rebalancingHistory` 프리픽스로 */
+  rebalancingHistoryPagesFor: (trigger: string) =>
+    ["rebalancing-history", "pages", trigger] as const,
   /** 실행 1건 상세 — `rebalancingHistory` 프리픽스로 함께 무효화된다 */
   rebalancingExecutionDetail: (executionId: string) =>
     ["rebalancing-history", executionId] as const,
@@ -103,6 +108,9 @@ export const QUERY_KEYS = {
     ["allocation-history", months, accountId ?? "all"] as const,
   /** useInfiniteQuery 전용 — 예전 단일 조회 캐시(배열)와 데이터 모양이 달라 키를 분리한다(plans/90 B1) */
   alertHistoryPages: ["alert-history", "pages"] as const,
+  /** 유형 필터별 발송 이력 — 무효화는 `alertHistoryPages` 프리픽스로 */
+  alertHistoryPagesFor: (alertType: string | null) =>
+    ["alert-history", "pages", alertType ?? "ALL"] as const,
   insights: ["insights"] as const,
   monthlyOptimization: ["monthly-optimization"] as const,
   /** 유저 단위(전체 보유) 리스크 지표 — 포트폴리오별 조회는 없다 */

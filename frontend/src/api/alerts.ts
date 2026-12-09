@@ -213,5 +213,8 @@ export interface AlertHistoryItem {
   created_at: string;
 }
 
-export const fetchAlertHistory = (params?: { skip?: number; limit?: number }) =>
-  apiGet<AlertHistoryItem[]>("/alerts/history", { params });
+export const fetchAlertHistory = (params?: {
+  skip?: number;
+  limit?: number;
+  alert_type?: string;
+}) => apiGet<AlertHistoryItem[]>("/alerts/history", { params });

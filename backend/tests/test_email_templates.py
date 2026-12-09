@@ -376,3 +376,38 @@ class TestMonthlyReportPnlColors:
         html = self._render(-1)
         assert html.count("color:#3b82f6") == 3
         assert "#dc2626" not in html
+
+
+class TestMonthlyReportMomBreakdown:
+    """전월 대비를 순입금과 시장 손익으로 나눠 보인다 (plans/212 D4)."""
+
+    @staticmethod
+    def _render(mom: float, net_deposit: float | None) -> str:
+        from app.services.notifications.email_templates import monthly_report_template
+
+        _, html = monthly_report_template(
+            report_month="2026-11",
+            total_assets_krw=100_000_000,
+            mom_change_krw=mom,
+            mom_change_pct=1.0,
+            annual_return_pct=None,
+            xirr_pct=None,
+            goal_amount=None,
+            goal_achievement_pct=None,
+            annual_deposit_goal=None,
+            deposit_achievement_pct=None,
+            annual_dividends_received=0,
+            asset_allocation=[],
+            mom_net_deposit_krw=net_deposit,
+        )
+        return html
+
+    def test_deposit_larger_than_change_shows_market_loss(self):
+        html = self._render(1_000_000, 3_000_000)
+        assert "순입금" in html
+        assert "+3,000,000원" in html
+        assert "-2,000,000원" in html
+        assert "color:#3b82f6;'>-2,000,000원" in html  # 시장 손실은 파랑
+
+    def test_without_net_deposit_no_breakdown(self):
+        assert "순입금" not in self._render(1_000_000, None)

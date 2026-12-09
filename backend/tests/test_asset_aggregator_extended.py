@@ -1165,3 +1165,32 @@ class TestBuildAssetTotals:
 
         # gain=-2M, weighted_base=47.5M → -2/47.5×100 ≈ -4.211%
         assert result["cumulative_return_pct"] == pytest.approx(-2_000_000 / 47_500_000 * 100, abs=0.01)
+
+
+class TestNetDepositsBetween:
+    """월간 리포트 순입금(plans/212 D4) — 연간 순입금과 같은 계좌 조건, 끝 날짜는 미포함."""
+
+    async def test_sums_with_total_account_filter(self, mock_db):
+        from app.services.portfolio.asset_aggregator import get_net_deposits_between
+
+        result = MagicMock()
+        result.first.return_value = MagicMock(net=1_234.5)
+        mock_db.execute.return_value = result
+
+        net = await get_net_deposits_between(uuid.uuid4(), mock_db, date(2026, 11, 1), date(2026, 12, 1))
+
+        assert net == 1_234.5
+        stmt, params = mock_db.execute.await_args.args
+        assert "include_in_total = TRUE" in str(stmt)
+        assert "t.transaction_date < :end" in str(stmt)
+        assert params["start"] == date(2026, 11, 1)
+        assert params["end"] == date(2026, 12, 1)
+
+    async def test_no_row_is_zero(self, mock_db):
+        from app.services.portfolio.asset_aggregator import get_net_deposits_between
+
+        result = MagicMock()
+        result.first.return_value = None
+        mock_db.execute.return_value = result
+
+        assert await get_net_deposits_between(uuid.uuid4(), mock_db, date(2026, 1, 1), date(2026, 2, 1)) == 0.0
