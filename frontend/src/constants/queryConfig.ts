@@ -79,4 +79,6 @@ export const REFETCH_INTERVAL = {
   PORTFOLIO: 300_000,
   /** 서버 환율 캐시가 5분마다 갱신된다 — 앱 전역 환율 구독은 다시 마운트되지 않아 이게 없으면 부팅 값에 머문다(plans/134) */
   EXCHANGE_RATE: 300_000,
+  /** 서버가 지난 추천(`is_stale`)을 주고 뒤에서 다시 계산하는 동안(콜드 수십 초) 새 결과를 받으러 가는 간격(plans/212 B4) */
+  STALE_RECOMMENDATION: 20_000,
 } as const;

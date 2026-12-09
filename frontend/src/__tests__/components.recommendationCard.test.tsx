@@ -321,6 +321,17 @@ describe("RecommendationCard", () => {
       await waitFor(() => expect(fetchAgeGoalRecommendation).toHaveBeenCalled());
     });
 
+    it("계산 시각을 보여 주고, 지난 결과(is_stale)면 다시 계산 중이라고 알린다 (plans/212 B4)", async () => {
+      const threeHoursAgo = new Date(Date.now() - 3 * 3_600_000).toISOString();
+      fetchOverallGoalRecommendation.mockResolvedValue(
+        makeOverallRecommendation({ generated_at: threeHoursAgo, is_stale: true }),
+      );
+      renderWithProviders(<RecommendationCard />);
+
+      expect(await screen.findByText(/3시간 전 계산/)).toBeDefined();
+      expect(screen.getByText(/다시 계산 중/)).toBeDefined();
+    });
+
     it("shows a retry action inside the card when the overall recommendation fails", async () => {
       fetchOverallGoalRecommendation.mockRejectedValue(new Error("boom"));
       renderWithProviders(<RecommendationCard />);

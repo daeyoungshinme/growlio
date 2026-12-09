@@ -39,6 +39,13 @@
 3. nestlio: `ExternalAccountBalance.include_in_total: bool = True` 추가(`external.py:83-122`에서 채움), `/external/goal`에 `actual_return_basis: Literal["xirr","annualized","cumulative"] | None` 추가(`external.py:213-226`). 기존 필드 계약 불변
 4. 추천 계산 시각: `RecommendationCard`에 `generated_at` 기준 "N시간 전 계산" 표시, 백엔드가 stale 결과를 줄 때 `is_stale: true` → 프론트가 짧은 `staleTime`으로 한 번 더 받기(`api/v1/rebalancing.py:115-118`)
 
+### 배치 B 결과 (2026-12-09)
+
+- B1 손익 부호 색만 바꿨다(`_shared._pnl_color` = 앱 red-500·blue-500). 목표 달성·성공/실패 초록은 의미가 달라 그대로
+- B2 축소 결과 TTL은 1분이 아니라 10분(`TTL_TACTICAL_BACKTEST_DEGRADED`) — 계산이 수 초라. 매크로를 끈 설정의 VIX 실패는 축소로 보지 않는다
+- B3 `include_in_total`은 기본 True(구버전 nestlio는 그대로 합산), `actual_return_basis`는 xirr·annualized·cumulative
+- B4 `is_stale`은 응답 사본에만(캐시 값 불변). 화면은 계산 시각("N시간 전 계산 · 다시 계산 중")을 보이고, `is_stale`인 동안 20초마다 다시 받는다(`staleRecommendationRefetch` — 전체·기간별·연령대 공통)
+
 ## 배치 C — 백테스트 정확성 (PR 3)
 
 1. 중간 상장: 상장 전 구간은 그 종목 비중을 **현금(수익 0)**으로 두고 상장일에 그 시점 포트폴리오 가치로 합류(재정규화 제거) — 시작일을 자르는 방식은 "최대" 기간 의미가 바뀌어 채택 안 함. 응답에 `late_listed: [{symbol, first_date}]`, `BacktestTab`에 안내

@@ -147,11 +147,15 @@ def _months_until_year_end(target_year: int) -> int:
 # ── 비교/저장 ─────────────────────────────────────────────────────────────────
 
 
+# 계산 결과가 아니라 응답 시점 표시 — 스냅샷 비교에서 뺀다(is_stale은 plans/212 B4)
+_TRANSPORT_FIELDS = frozenset({"generated_at", "is_stale"})
+
+
 def _normalize(value: Any) -> Any:
     if hasattr(value, "model_dump"):
         value = value.model_dump(mode="json")
     if isinstance(value, dict):
-        return {k: _normalize(v) for k, v in value.items() if k != "generated_at"}
+        return {k: _normalize(v) for k, v in value.items() if k not in _TRANSPORT_FIELDS}
     if isinstance(value, list | tuple):
         return [_normalize(v) for v in value]
     return value

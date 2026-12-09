@@ -1,6 +1,7 @@
 """외부 서비스(nestlio) API(`api/v1/external.py`) 요청·응답 스키마."""
 
 from datetime import date
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -18,6 +19,9 @@ class ExternalAccountBalance(BaseModel):
     # 최신 스냅샷의 투자 원금/평가손익 — 스냅샷이 없거나 원금을 추적하지 않는 계좌(예금 등)는 None.
     invested_amount_krw: float | None = None
     unrealized_pnl_krw: float | None = None
+    # growlio "합산 제외" 계좌는 False — 중복·가족 계좌라 순자산에 더하면 두 앱의 총액이 달라진다(plans/212 B3).
+    # 기본 True라 이 칸을 모르는 nestlio 구버전은 지금처럼 모두 더한다
+    include_in_total: bool = True
 
 
 class ExternalPerformance(BaseModel):
@@ -61,6 +65,8 @@ class ExternalGoalSettings(BaseModel):
     annual_deposit_current: float | None = None
     estimated_annual_dividend: float | None = None
     actual_return_pct: float | None = None  # XIRR → 연환산 → 누적 순(목표 수익률과 비교하는 값)
+    # actual_return_pct가 어느 지표인지 — "cumulative"는 연 단위가 아니라 목표 연수익률과 바로 비교할 수 없다
+    actual_return_basis: Literal["xirr", "annualized", "cumulative"] | None = None
 
 
 class ExternalTransactionCreate(BaseModel):

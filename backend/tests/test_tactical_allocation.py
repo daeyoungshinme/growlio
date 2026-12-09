@@ -1014,6 +1014,43 @@ class TestFetchWrappers:
         assert cached == result
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("vix_fails", "cash_fails", "use_macro", "degraded"),
+        [
+            (False, False, True, False),
+            (True, False, True, True),
+            (False, True, True, True),
+            # 매크로를 안 쓰는 설정이면 VIX 실패는 결과를 바꾸지 않는다
+            (True, False, False, False),
+        ],
+    )
+    async def test_backtest_degraded_result_is_cached_briefly(self, vix_fails, cash_fails, use_macro, degraded):
+        """외부 입력을 못 받은 결과는 사용자 간 공유 키라 하루가 아니라 짧게만 캐시한다 (plans/212 B2)."""
+        from app.services.tactical import tactical_backtest as bt
+        from app.utils.cache_keys import TTL_TACTICAL_BACKTEST, TTL_TACTICAL_BACKTEST_DEGRADED
+
+        ok_series = pd.Series([18.0], index=[pd.Timestamp("2026-01-02")])
+        store = AsyncMock()
+        with (
+            patch.object(bt, "fetch_close_history", AsyncMock(return_value=_trend_closes())),
+            patch.object(
+                bt,
+                "_fetch_vix_history",
+                AsyncMock(side_effect=RuntimeError("fred")) if vix_fails else AsyncMock(return_value=ok_series),
+            ),
+            patch.object(
+                bt,
+                "_fetch_cash_yield_history",
+                AsyncMock(side_effect=RuntimeError("fred")) if cash_fails else AsyncMock(return_value=ok_series),
+            ),
+            patch.object(bt, "get_cached_json", AsyncMock(return_value=None)),
+            patch.object(bt, "set_cached_json", store),
+        ):
+            await bt.run_tactical_backtest(tactical.DEFAULT_REGIME_WEIGHTS, 1, object(), use_macro=use_macro)
+        ttl = store.await_args.args[3]
+        assert ttl == (TTL_TACTICAL_BACKTEST_DEGRADED if degraded else TTL_TACTICAL_BACKTEST)
+
+    @pytest.mark.asyncio
     async def test_backtest_simulate_runs_off_event_loop(self):
         """simulate는 CPU 루프라 이벤트 루프를 막지 않도록 asyncio.to_thread로 실행돼야 한다."""
         from app.services.tactical import tactical_backtest as bt

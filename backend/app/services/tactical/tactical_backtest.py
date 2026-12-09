@@ -49,7 +49,13 @@ from app.services.tactical.tactical_regime import (
     step_confirmation,
 )
 from app.services.tactical.tactical_tilt import REAL_YIELD_LOOKBACK, RS_SMA, apply_tilt, classify_tilt
-from app.utils.cache_keys import TTL_TACTICAL_BACKTEST, get_cached_json, set_cached_json, tactical_backtest_key
+from app.utils.cache_keys import (
+    TTL_TACTICAL_BACKTEST,
+    TTL_TACTICAL_BACKTEST_DEGRADED,
+    get_cached_json,
+    set_cached_json,
+    tactical_backtest_key,
+)
 
 if TYPE_CHECKING:
     from app.core.cache_store import CacheStore
@@ -386,6 +392,8 @@ async def run_tactical_backtest(
         cash_yield = cash_res
     if cash_yield.empty:
         macro_note += " 국채 금리 이력을 받지 못해 현금 수익률은 0으로 계산했습니다."
+    # 쓰려던 외부 입력 중 하나라도 비면 축소 결과 — 짧게만 캐시해 곧 다시 계산한다
+    degraded = (use_macro and vix.empty) or cash_yield.empty
 
     real_yield: pd.Series | None = None
     if tilt_shift_pct > 0:
@@ -395,6 +403,7 @@ async def run_tactical_backtest(
             real_yield = real_res
         if real_yield is None or real_yield.empty:
             macro_note += " 실질금리 이력을 받지 못해 나스닥/S&P 틸트는 반영하지 않았습니다."
+            degraded = True
 
     start = closes.index[-1] - timedelta(days=years * 365)
     # 일 단위 파이썬 루프(20년이면 약 5,000회 × pandas 접근)라 Render 저사양 CPU에서 수 초 걸린다 —
@@ -424,5 +433,5 @@ async def run_tactical_backtest(
         + ("현금은 미국 3개월 국채 금리 · " if not cash_yield.empty else "현금 수익률 0 · ")
         + f"거래비용 매매금액의 {_COST_RATE * 100:g}% · 세금·환율 미반영"
     )
-    await set_cached_json(cache, key, result, TTL_TACTICAL_BACKTEST)
+    await set_cached_json(cache, key, result, TTL_TACTICAL_BACKTEST_DEGRADED if degraded else TTL_TACTICAL_BACKTEST)
     return result
