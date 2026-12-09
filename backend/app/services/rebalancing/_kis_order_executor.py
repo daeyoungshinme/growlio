@@ -12,7 +12,12 @@ from app.services.rebalancing._broker_order_flow import (
     execute_buys_with_cash_check,
     execute_sells_with_clamp,
 )
-from app.services.rebalancing._order_executor_common import execute_single_order, snap_domestic_limit_price
+from app.services.rebalancing._order_executor_common import (
+    OVERSEAS_MARKET_NO_PRICE_MSG,
+    execute_single_order,
+    overseas_market_to_limit,
+    snap_domestic_limit_price,
+)
 from app.services.rebalancing._order_quantity_guard import (
     budget_skipped_result,
     budget_unit_price,
@@ -32,6 +37,11 @@ async def _execute_single_order(
     is_mock: bool,
 ) -> OrderResult:
     order = snap_domestic_limit_price(order)
+    if not is_mock:
+        converted = overseas_market_to_limit(order)
+        if converted is None:
+            return OrderResult.for_order(order, "SKIPPED", error_msg=OVERSEAS_MARKET_NO_PRICE_MSG)
+        order = converted
 
     async def _place() -> dict:
         if is_overseas_market(order.market):

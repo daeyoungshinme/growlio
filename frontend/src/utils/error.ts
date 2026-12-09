@@ -3,12 +3,18 @@ type FastApiDetail = string | { msg: string; loc?: unknown[]; type?: string }[];
 export interface AxiosLikeError {
   response?: {
     status?: number;
-    data?: { detail?: FastApiDetail };
+    data?: { detail?: FastApiDetail; code?: string };
   };
 }
 
 export function getHttpStatus(error: unknown): number | undefined {
   return (error as AxiosLikeError)?.response?.status;
+}
+
+/** 백엔드 `AppError.code` — 문구 대신 분기에 쓰는 기계용 코드(없으면 undefined) */
+export function getErrorCode(error: unknown): string | undefined {
+  const code = (error as AxiosLikeError)?.response?.data?.code;
+  return typeof code === "string" ? code : undefined;
 }
 
 function parseDetail(detail: FastApiDetail): string {

@@ -9,11 +9,34 @@ import structlog
 from app.core.logging import public_error_message, redact_secrets
 from app.kis.order import is_overseas_market
 from app.schemas.rebalancing import ExecutionOrderItem, OrderResult
+from app.services.rebalancing._order_quantity_guard import MARKET_BUY_PRICE_BUFFER
 from app.services.rebalancing.krx_tick import domestic_limit_price
 
 logger = structlog.get_logger()
 
 PlaceOrderFn = Callable[[], Awaitable[dict]]
+
+# 실계좌 해외 시장가를 지정가로 바꿀 때 참고 시세에 곱하는 여유 — 매수는 위, 매도는 아래로 걸어 체결 확률을 유지한다.
+# 매수는 예산 계산과 같은 여유(`MARKET_BUY_PRICE_BUFFER`)라 주문가가 예산 판정 단가를 넘지 않는다.
+OVERSEAS_MARKET_SELL_LIMIT_BUFFER = 0.98
+OVERSEAS_MARKET_NO_PRICE_MSG = (
+    "현재가를 몰라 해외 시장가 주문을 지정가로 바꿀 수 없어 건너뜁니다. 지정가로 다시 주문해주세요."
+)
+
+
+def overseas_market_to_limit(order: ExecutionOrderItem) -> ExecutionOrderItem | None:
+    """해외 시장가 주문을 참고 시세 ± 여유의 지정가 사본으로 바꾼다. 해외 시장가가 아니면 그대로, 시세를 모르면 None.
+
+    KIS 해외 주문 API는 실계좌 시장가 코드가 거래소마다 달라 `place_overseas_order`가 지정가 코드에 가격 "0"을
+    보낸다(모의에서만 안정). AUTO 플랜은 생성 때 이미 지정가로 바꾸므로(`plan_generation`), 여기에 오는 해외
+    시장가는 수동 실행·직접 주문뿐이고 그 `reference_price`는 현지 통화(달러)다(plans/212 A1).
+    """
+    if order.order_type != "MARKET" or not is_overseas_market(order.market):
+        return order
+    if not order.reference_price or order.reference_price <= 0:
+        return None
+    buffer = MARKET_BUY_PRICE_BUFFER if order.side == "BUY" else OVERSEAS_MARKET_SELL_LIMIT_BUFFER
+    return order.model_copy(update={"order_type": "LIMIT", "limit_price": round(order.reference_price * buffer, 2)})
 
 
 def snap_domestic_limit_price(order: ExecutionOrderItem) -> ExecutionOrderItem:

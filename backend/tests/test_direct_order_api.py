@@ -122,9 +122,10 @@ class TestPlaceDirectOrder:
     @pytest.mark.asyncio
     async def test_duplicate_key_returns_409_without_ordering(self, mock_db, mock_request):
         from app.api.v1 import direct_order as api
+        from app.exceptions import OrderAlreadyAcceptedError
 
         execute = AsyncMock()
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(OrderAlreadyAcceptedError) as exc_info:
             await _call(api, _body(), claim=False, execute=execute, mock_db=mock_db, mock_request=mock_request)
         assert exc_info.value.status_code == 409
         execute.assert_not_awaited()
@@ -222,3 +223,88 @@ class TestDirectExecutionHistory:
         assert args[2] is None  # portfolio_id
         assert args[3] == "DIRECT"
         invalidate.assert_not_awaited()
+
+
+class TestDirectOrderHttp:
+    """라우트 등록·인증·레이트리밋·오류 본문까지 HTTP로 확인한다(plans/212 A7)."""
+
+    URL = "/api/v1/orders/direct"
+
+    @staticmethod
+    def _payload(**order) -> dict:
+        return {
+            "account_id": str(uuid.uuid4()),
+            "order": {"ticker": "005930", "name": "삼성전자", "market": "KOSPI", "side": "BUY", "quantity": 1, **order},
+            "idempotency_key": "abcdefgh-1234",
+        }
+
+    @staticmethod
+    def _client(claim: bool = True):
+        from contextlib import ExitStack
+
+        from fastapi.testclient import TestClient
+
+        from app.api.v1 import direct_order as api
+        from tests.api_helpers import make_mock_db, make_user, setup_app
+
+        app = setup_app(make_user(), make_mock_db())
+        stack = ExitStack()
+        execute = AsyncMock(return_value=([], uuid.uuid4()))
+        stack.enter_context(patch.object(api, "get_owned_account", new=AsyncMock(return_value=_account())))
+        stack.enter_context(patch.object(api, "claim_durable", new=AsyncMock(return_value=claim)))
+        stack.enter_context(patch.object(api, "execute_rebalancing", new=execute))
+        client = stack.enter_context(TestClient(app, raise_server_exceptions=False))
+        return stack, client, execute
+
+    def test_requires_auth(self, override_settings):
+        from fastapi.testclient import TestClient
+
+        from app.api.deps import get_current_user
+        from app.main import app
+
+        app.dependency_overrides.pop(get_current_user, None)
+        with TestClient(app, raise_server_exceptions=False) as client:
+            resp = client.post(self.URL, json=self._payload())
+        assert resp.status_code == 401
+
+    def test_places_order(self, override_settings):
+        stack, client, execute = self._client()
+        with stack:
+            resp = client.post(self.URL, json=self._payload())
+        assert resp.status_code == 200
+        assert resp.json() == []
+        execute.assert_awaited_once()
+
+    def test_duplicate_key_body_carries_code(self, override_settings):
+        """화면은 문구가 아니라 `code`로 '접수 불명'을 가른다 — 키움 차단 409와 구분된다."""
+        stack, client, execute = self._client(claim=False)
+        with stack:
+            resp = client.post(self.URL, json=self._payload())
+        assert resp.status_code == 409
+        assert resp.json()["code"] == "ORDER_ALREADY_ACCEPTED"
+        assert "이미 접수된 주문" in resp.json()["detail"]
+        execute.assert_not_awaited()
+
+    def test_paused_broker_conflict_has_no_code(self, override_settings):
+        from app.exceptions import ConflictError
+
+        stack, client, execute = self._client()
+        execute.side_effect = ConflictError(detail="paused")
+        with stack:
+            resp = client.post(self.URL, json=self._payload())
+        assert resp.status_code == 409
+        assert "code" not in resp.json()
+
+    def test_limit_without_price_is_422(self, override_settings):
+        stack, client, execute = self._client()
+        with stack:
+            resp = client.post(self.URL, json=self._payload(order_type="LIMIT"))
+        assert resp.status_code == 422
+        execute.assert_not_awaited()
+
+    def test_rate_limited_after_five_per_minute(self, override_settings):
+        stack, client, _execute = self._client()
+        with stack:
+            codes = [client.post(self.URL, json=self._payload()).status_code for _ in range(6)]
+        assert codes[:5] == [200] * 5
+        assert codes[5] == 429

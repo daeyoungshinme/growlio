@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.schemas.rebalancing.execution import ExecutionRequest
@@ -290,13 +289,14 @@ class TestManualExecuteIdempotency:
     @pytest.mark.asyncio
     async def test_duplicate_key_returns_409_without_ordering(self, mock_db, mock_request):
         from app.api.v1 import rebalancing_execution as api
+        from app.exceptions import OrderAlreadyAcceptedError
 
         execute = AsyncMock()
         with (
             patch.object(api, "get_owned_or_404", new=AsyncMock()),
             patch.object(api, "claim_durable", new=AsyncMock(return_value=False)),
             patch.object(api, "execute_rebalancing", new=execute),
-            pytest.raises(HTTPException) as exc_info,
+            pytest.raises(OrderAlreadyAcceptedError) as exc_info,
         ):
             await api.execute_portfolio_rebalancing(
                 request=mock_request,

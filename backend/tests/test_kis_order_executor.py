@@ -64,6 +64,63 @@ class TestDomesticLimitTickRounding:
         assert place.call_args.kwargs["limit_price"] == 190.37
 
 
+class TestOverseasMarketToLimit:
+    """KIS 실계좌 해외 시장가는 가격 "0"으로 나가므로 기준가±2% 지정가로 바꿔 보낸다 (plans/212 A1)."""
+
+    @staticmethod
+    def _market_order(side: str, reference_price: float | None) -> ExecutionOrderItem:
+        return ExecutionOrderItem(
+            ticker="AAPL",
+            name="Apple",
+            market="NASDAQ",
+            side=side,
+            quantity=2,
+            order_type="MARKET",
+            reference_price=reference_price,
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("side", "expected"), [("BUY", 204.0), ("SELL", 196.0)])
+    async def test_real_account_market_becomes_buffered_limit(self, side, expected):
+        place = AsyncMock(return_value={"order_no": "1"})
+        with patch.object(_kis_order_executor, "place_overseas_order", place):
+            result = await _kis_order_executor._execute_single_order(
+                self._market_order(side, 200.0), "k", "s", "t", "12345678-01", False
+            )
+        assert place.call_args.kwargs["order_type"] == "LIMIT"
+        assert place.call_args.kwargs["limit_price"] == expected
+        assert result.status == "SUCCESS"
+        assert result.price == expected
+
+    @pytest.mark.asyncio
+    async def test_real_account_market_without_price_is_skipped(self):
+        place = AsyncMock(return_value={"order_no": "1"})
+        with patch.object(_kis_order_executor, "place_overseas_order", place):
+            result = await _kis_order_executor._execute_single_order(
+                self._market_order("BUY", None), "k", "s", "t", "12345678-01", False
+            )
+        place.assert_not_called()
+        assert result.status == "SKIPPED"
+        assert "지정가" in (result.error_msg or "")
+
+    @pytest.mark.asyncio
+    async def test_mock_account_keeps_market(self):
+        place = AsyncMock(return_value={"order_no": "1"})
+        with patch.object(_kis_order_executor, "place_overseas_order", place):
+            await _kis_order_executor._execute_single_order(
+                self._market_order("BUY", 200.0), "k", "s", "t", "12345678-01", True
+            )
+        assert place.call_args.kwargs["order_type"] == "MARKET"
+
+    @pytest.mark.asyncio
+    async def test_real_account_domestic_market_is_untouched(self):
+        order = _make_order(side="BUY", quantity=1)
+        place = AsyncMock(return_value={"order_no": "1"})
+        with patch.object(_kis_order_executor, "place_domestic_order", place):
+            await _kis_order_executor._execute_single_order(order, "k", "s", "t", "12345678-01", False)
+        assert place.call_args.kwargs["order_type"] == "MARKET"
+
+
 class TestExecuteSingleOrderPrice:
     """OrderResult.price는 limit_price를 우선하고, 없으면 reference_price로 채워져야 한다."""
 

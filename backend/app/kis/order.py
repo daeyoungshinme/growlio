@@ -108,7 +108,8 @@ async def place_overseas_order(
     """해외주식 매수·매도 주문.
 
     해외 시장가(ORD_DVSN="00", price="0")는 mock 모드에서만 안정 동작.
-    실계좌 시장가 코드는 거래소별로 상이하므로 limit_price 사용 권장.
+    실계좌 시장가 코드는 거래소별로 상이하므로 실계좌는 이 함수에 시장가를 넘기지 않는다 — AUTO 플랜은 생성 때,
+    수동·직접 주문은 실행기(`_order_executor_common.overseas_market_to_limit`)가 지정가로 바꾼다.
     """
     if side == "BUY":
         tr_id = TR_OVERSEAS_BUY_MOCK if is_mock else TR_OVERSEAS_BUY_REAL

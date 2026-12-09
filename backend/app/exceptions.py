@@ -8,6 +8,8 @@ class AppError(Exception):
 
     status_code: int = 500
     detail: str = "서버 오류가 발생했습니다."
+    # 화면이 문구 대신 분기에 쓰는 기계용 코드 — 있으면 응답 본문에 `code`로 실린다(plans/212 A6)
+    code: str | None = None
 
     def __init__(self, detail: str | None = None) -> None:
         self.detail = detail or self.__class__.detail
@@ -27,6 +29,13 @@ class NotFoundError(AppError):
 class ConflictError(AppError):
     status_code = 409
     detail = "요청이 현재 상태와 충돌합니다."
+
+
+class OrderAlreadyAcceptedError(ConflictError):
+    """같은 멱등 키의 주문이 이미 처리됨 — 접수 여부를 알 수 없으니 화면은 키를 유지하고 이력 확인을 안내한다."""
+
+    detail = "이미 접수된 주문입니다. 실행 이력에서 결과를 확인해주세요."
+    code = "ORDER_ALREADY_ACCEPTED"
 
 
 class UnprocessableError(AppError):

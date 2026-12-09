@@ -1,12 +1,13 @@
 import { useId, useMemo, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Modal, { ModalBody, ModalFooter } from "@/components/common/Modal";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import SegmentedControl from "@/components/common/SegmentedControl";
 import { OrderResultList } from "@/components/rebalancing/OrderResultList";
-import { fetchStockPrice, type AssetAccount } from "@/api/assets";
+import { fetchStockPrice, syncAccount, type AssetAccount } from "@/api/assets";
 import { fetchMarketStatus } from "@/api/orders";
-import type { ExecutionOrderItem } from "@/api/rebalancing";
+import type { ExecutionOrderItem, ExecutionResult } from "@/api/rebalancing";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { STALE_TIME } from "@/constants/queryConfig";
 import { FORM_LABEL, INPUT_SM } from "@/constants/inputStyles";
@@ -19,9 +20,14 @@ import { isOverseasMarket, marketLabel } from "@/constants/markets";
 import { useStockSearch } from "@/hooks/useStockSearch";
 import { useDirectOrder } from "@/hooks/useDirectOrder";
 import { useExchangeRate } from "@/hooks/useExchangeRate";
-import { usesMockTrading } from "@/utils/accounts";
+import { SYNC_PAUSED_MESSAGE, usesMockTrading } from "@/utils/accounts";
+import { extractErrorMessage } from "@/utils/error";
 import { fmtKrw, fmtNativePrice, fmtUsdPrice } from "@/utils/format";
+import { invalidateSyncData } from "@/utils/queryInvalidation";
+import { rebalancingUrl } from "@/utils/rebalancingUrl";
+import { toast } from "@/utils/toast";
 import {
+  OVERSEAS_MARKET_LIMIT_BUFFER_PCT,
   defaultOrderType,
   isOrderableMarket,
   orderBlockReason,
@@ -45,6 +51,16 @@ const SIDE_OPTIONS = [
   { value: "BUY", label: "매수" },
   { value: "SELL", label: "매도" },
 ] as const satisfies readonly { value: OrderSide; label: string }[];
+
+const HISTORY_URL = rebalancingUrl({ tab: "이력" });
+
+/** 이번 응답에서 접수된 매도 수량 — 동기화 전까지 보유 수량에서 뺀다(같은 수량을 다시 내면 서버가 SKIPPED) */
+function acceptedSellQty(results: ExecutionResult[], key: string): number {
+  return results
+    .flatMap((r) => r.orders)
+    .filter((o) => o.side === "SELL" && o.status === "SUCCESS" && orderHoldingKey(o) === key)
+    .reduce((sum, o) => sum + o.quantity, 0);
+}
 
 const TYPE_OPTIONS = [
   { value: "MARKET", label: "시장가" },
@@ -73,15 +89,27 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
 
   const { suggestions, isSearching, search, clearSuggestions } = useStockSearch();
   const order = useDirectOrder(account.id);
+  const queryClient = useQueryClient();
+  const [syncing, setSyncing] = useState(false);
+  // 동기화 전까지 이 창에서 접수된 매도 수량(종목 키별)
+  const [soldByKey, setSoldByKey] = useState<ReadonlyMap<string, number>>(() => new Map());
 
   const heldByKey = useMemo(
     () => new Map(holdings.map((h) => [orderHoldingKey(h), h.qty])),
     [holdings],
   );
-  const heldQty = stock ? (heldByKey.get(orderHoldingKey(stock)) ?? 0) : 0;
+  const stockKey = stock ? orderHoldingKey(stock) : null;
+  const syncedQty = stockKey ? (heldByKey.get(stockKey) ?? 0) : 0;
+  const pendingSold = stockKey ? (soldByKey.get(stockKey) ?? 0) : 0;
+  // 소수 보유(1주 미만 포함)는 정수 주문만 낼 수 있어 내림 — "전량"이 소수를 넣어 정수 검증에 막히지 않게
+  const heldQty = Math.max(0, Math.floor(syncedQty - pendingSold));
   const overseas = stock ? isOverseasMarket(stock.market) : false;
 
-  const { data: price } = useQuery({
+  const {
+    data: price,
+    isError: priceError,
+    refetch: refetchPrice,
+  } = useQuery({
     queryKey: QUERY_KEYS.orderStockPrice(stock?.ticker ?? "", stock?.market ?? "", account.id),
     queryFn: () =>
       stock
@@ -119,6 +147,9 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
         : unitPrice * qtyNum
       : null;
 
+  // 실계좌 해외 시장가는 서버가 현재가 ±2% 지정가로 바꿔 보낸다
+  const convertedMarket = overseas && orderType === "MARKET" && !usesMockTrading(account);
+
   const marketClosed =
     stock && marketStatus ? (overseas ? !marketStatus.us_open : !marketStatus.kr_open) : false;
   const isMock = usesMockTrading(account);
@@ -131,6 +162,8 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
     orderType,
     limitPrice,
     taxType: account.tax_type,
+    referencePrice: nativePrice,
+    isMock,
   });
 
   function selectStock(s: OrderStock) {
@@ -171,7 +204,32 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
     const built = buildOrder();
     setConfirming(false);
     if (!built) return;
-    await order.submit(built);
+    const res = await order.submit(built);
+    if (res && stockKey) {
+      const sold = acceptedSellQty(res, stockKey);
+      if (sold > 0) {
+        setSoldByKey((prev) => new Map(prev).set(stockKey, (prev.get(stockKey) ?? 0) + sold));
+      }
+    }
+  }
+
+  async function handleSync() {
+    if (account.sync_paused) {
+      toast(SYNC_PAUSED_MESSAGE);
+      return;
+    }
+    setSyncing(true);
+    try {
+      await syncAccount(account.id);
+      await invalidateSyncData(queryClient);
+      // 동기화한 보유 수량이 접수된 매도를 이미 반영한다
+      setSoldByKey(new Map());
+      toast("계좌를 갱신했어요", "success");
+    } catch (e) {
+      toast(extractErrorMessage(e, "계좌 동기화에 실패했습니다"), "error");
+    } finally {
+      setSyncing(false);
+    }
   }
 
   function startNewOrder() {
@@ -185,9 +243,17 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
   const priceText =
     orderType === "LIMIT" && limitPrice != null && stock
       ? `지정가 ${fmtNativePrice(limitPrice, stock.market)}`
-      : "시장가";
+      : convertedMarket
+        ? `시장가(현재가 ${side === "BUY" ? "+" : "−"}${OVERSEAS_MARKET_LIMIT_BUFFER_PCT}% 지정가)`
+        : "시장가";
+  const estimateText =
+    estimateKrw != null
+      ? ` 예상 금액은 약 ${fmtKrw(estimateKrw)}${
+          overseas && unitPrice != null ? `(${fmtUsdPrice(unitPrice * qtyNum)})` : ""
+        }입니다.`
+      : "";
   const confirmMessage = stock
-    ? `${account.name}${isMock ? "(모의)" : ""}에서 ${stock.name} ${qtyNum.toLocaleString("ko-KR")}주를 ${priceText}로 ${sideLabel}합니다.${
+    ? `${account.name}${isMock ? "(모의)" : ""}에서 ${stock.name} ${qtyNum.toLocaleString("ko-KR")}주를 ${priceText}로 ${sideLabel}합니다.${estimateText}${
         isMock ? "" : " 실제 계좌 주문이며 체결되면 되돌릴 수 없습니다."
       }`
     : "";
@@ -201,9 +267,24 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
           <div className="space-y-3">
             <OrderResultList results={order.results} />
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              보유 종목·예수금은 계좌를 갱신해야 반영됩니다. 접수된 주문은 리밸런싱 › 이력에서도 볼
-              수 있어요.
+              보유 종목·예수금은 계좌를 갱신해야 반영됩니다. 접수된 주문은{" "}
+              <Link
+                to={HISTORY_URL}
+                onClick={onClose}
+                className="text-blue-600 dark:text-blue-400 underline"
+              >
+                리밸런싱 › 이력
+              </Link>
+              에서도 볼 수 있어요.
             </p>
+            <button
+              type="button"
+              onClick={() => void handleSync()}
+              disabled={syncing}
+              className={`${TOUCH_TARGET_MIN} w-full px-4 py-2 rounded-lg text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 disabled:opacity-50`}
+            >
+              {syncing ? "계좌 갱신 중..." : "지금 계좌 갱신"}
+            </button>
           </div>
         ) : (
           <form id={formId} onSubmit={handleSubmit} className="space-y-4">
@@ -301,8 +382,28 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
               {stock && (
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400 tabular-nums">
                   현재가{" "}
-                  {nativePrice != null ? fmtNativePrice(nativePrice, stock.market) : "조회 중…"}
+                  {nativePrice != null
+                    ? fmtNativePrice(nativePrice, stock.market)
+                    : priceError
+                      ? "불러오지 못함"
+                      : "조회 중…"}
                   {" · "}보유 {heldQty.toLocaleString("ko-KR")}주
+                  {pendingSold > 0 &&
+                    ` (방금 매도 접수 ${pendingSold.toLocaleString("ko-KR")}주 제외)`}
+                  {nativePrice == null && priceError && (
+                    <button
+                      type="button"
+                      onClick={() => void refetchPrice()}
+                      className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} ml-1 text-blue-600 dark:text-blue-400`}
+                    >
+                      다시 시도
+                    </button>
+                  )}
+                </p>
+              )}
+              {stock && nativePrice == null && priceError && (
+                <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                  현재가 없이도 지정가를 직접 입력해 주문할 수 있어요.
                 </p>
               )}
             </div>
@@ -326,8 +427,11 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
             />
             {overseas && orderType === "MARKET" && (
               <p className="text-xs text-amber-700 dark:text-amber-400">
-                해외 시장가는 증권사에 따라 체결 가격이 크게 벗어나거나 거부될 수 있어 지정가를
-                권장합니다.
+                {convertedMarket
+                  ? `실계좌 해외 시장가는 현재가보다 ${OVERSEAS_MARKET_LIMIT_BUFFER_PCT}% ${
+                      side === "BUY" ? "높은" : "낮은"
+                    } 지정가로 주문돼요. 원하는 가격이 있으면 지정가를 고르세요.`
+                  : "해외 시장가는 증권사에 따라 체결 가격이 크게 벗어나거나 거부될 수 있어 지정가를 권장합니다."}
               </p>
             )}
 
@@ -403,6 +507,23 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
               <p role="alert" className="text-sm text-red-600 dark:text-red-400">
                 {formError ?? order.error}
               </p>
+            )}
+            {order.uncertain && (
+              <div className="rounded-lg bg-amber-50 dark:bg-amber-950 px-3 py-2 text-xs text-amber-700 dark:text-amber-400 space-y-2">
+                <p>
+                  같은 주문이 두 번 나가지 않도록 이 계좌 주문을 잠시 막았어요.{" "}
+                  <Link to={HISTORY_URL} onClick={onClose} className="underline">
+                    이력 확인
+                  </Link>
+                </p>
+                <button
+                  type="button"
+                  onClick={order.acknowledgeUncertain}
+                  className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} px-2 rounded-lg border border-amber-300 dark:border-amber-700`}
+                >
+                  확인했어요 — 다시 주문하기
+                </button>
+              </div>
             )}
           </form>
         )}
