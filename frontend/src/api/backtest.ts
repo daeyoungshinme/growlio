@@ -11,7 +11,7 @@ export interface BacktestRunRequest {
 
 export interface SeriesData {
   name: string;
-  values: (number | null)[]; // null = 해당 날짜 데이터 없음 (실제 포트폴리오 시작 전 구간)
+  values: (number | null)[]; // null = 해당 날짜 데이터 없음
 }
 
 export interface PortfolioMetrics {
@@ -24,10 +24,19 @@ export interface PortfolioMetrics {
   sortino_ratio: number;
 }
 
+export interface LateListedSymbol {
+  symbol: string;
+  first_date: string; // 첫 가격일 — 그 전 구간은 그 종목 비중을 현금(수익 0)으로 계산
+}
+
 export interface BacktestResult {
   dates: string[];
   series: SeriesData[];
   metrics: PortfolioMetrics[];
+  // 계산 품질 안내 — 옛 캐시 응답엔 없을 수 있다
+  late_listed?: LateListedSymbol[];
+  missing_symbols?: string[];
+  approximated_symbols?: string[]; // pykrx 종가로 대신 계산 — 배당 재투자 미반영
 }
 
 export const runBacktest = (req: BacktestRunRequest) =>

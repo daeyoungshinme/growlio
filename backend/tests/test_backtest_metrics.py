@@ -117,3 +117,70 @@ class TestHolidayForwardFill:
         }
         series, _ = compute_portfolio_series("p", holdings, price_data, dates)
         assert series.values == [100.0, 110.0, 110.0]
+
+
+class TestLateListedContinuity:
+    """기간 중간에 상장된 종목 — 상장 전 비중은 현금, 상장일에 가짜 낙폭이 없어야 한다(plans/212 C1)."""
+
+    def test_late_listing_does_not_drop_portfolio_value(self):
+        dates = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]
+        holdings = [
+            {"ticker": "AAA", "market": "NASDAQ", "weight": 50.0},
+            {"ticker": "BBB", "market": "NASDAQ", "weight": 50.0},
+        ]
+        price_data = {
+            "AAA": [("2024-01-02", 100.0), ("2024-01-03", 150.0), ("2024-01-04", 150.0), ("2024-01-05", 150.0)],
+            # BBB는 01-04에 상장
+            "BBB": [("2024-01-04", 10.0), ("2024-01-05", 10.0)],
+        }
+        series, _ = compute_portfolio_series("p", holdings, price_data, dates)
+        # AAA 절반이 +50% → 125, BBB 절반은 현금 50 유지. 상장일에도 그대로 125여야 한다
+        assert series.values == [100.0, 125.0, 125.0, 125.0]
+
+    def test_late_listed_symbol_then_moves_with_its_price(self):
+        dates = ["2024-01-02", "2024-01-03", "2024-01-04"]
+        holdings = [
+            {"ticker": "AAA", "market": "NASDAQ", "weight": 50.0},
+            {"ticker": "BBB", "market": "NASDAQ", "weight": 50.0},
+        ]
+        price_data = {
+            "AAA": [("2024-01-02", 100.0), ("2024-01-03", 100.0), ("2024-01-04", 100.0)],
+            "BBB": [("2024-01-03", 10.0), ("2024-01-04", 12.0)],
+        }
+        series, _ = compute_portfolio_series("p", holdings, price_data, dates)
+        assert series.values == [100.0, 100.0, 110.0]
+
+    def test_late_listed_symbols_skips_grace_days(self):
+        from app.services.backtest.backtest_metrics import late_listed_symbols
+
+        dates = ["2024-01-02", "2024-01-03", "2024-03-01"]
+        holdings = [
+            {"ticker": "AAA", "market": "NASDAQ", "weight": 50.0},
+            {"ticker": "BBB", "market": "NASDAQ", "weight": 30.0},
+            {"ticker": "CCC", "market": "NASDAQ", "weight": 20.0},
+        ]
+        price_data = {
+            "AAA": [("2024-01-02", 1.0)],
+            "BBB": [("2024-01-05", 1.0)],  # 7일 이내 — 휴장일 차이로 본다
+            "CCC": [("2024-03-01", 1.0)],
+        }
+        assert late_listed_symbols(holdings, price_data, dates) == [("CCC", "2024-03-01")]
+
+
+class TestRiskFreeRate:
+    _values = [100.0 * (1.0005**i) * (1.0 + (0.01 if i % 2 else -0.01)) for i in range(253)]
+
+    def test_none_matches_zero_rate(self):
+        zero = [0.0] * (len(self._values) - 1)
+        assert compute_metrics("a", self._values) == compute_metrics("a", self._values, zero)
+
+    def test_positive_rate_lowers_sharpe(self):
+        rf = [0.04 / 252] * (len(self._values) - 1)
+        base = compute_metrics("a", self._values)
+        excess = compute_metrics("a", self._values, rf)
+        assert excess.sharpe_ratio < base.sharpe_ratio
+        assert excess.volatility_pct == base.volatility_pct  # 변동성은 원래 수익률 기준
+
+    def test_length_mismatch_raises(self):
+        with pytest.raises(ValueError, match="risk_free_daily"):
+            compute_metrics("a", [100.0, 101.0, 102.0], [0.0])

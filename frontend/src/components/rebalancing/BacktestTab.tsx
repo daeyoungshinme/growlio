@@ -4,6 +4,8 @@ import { BacktestResult, runBacktest } from "@/api/backtest";
 import BacktestResultChart from "@/components/backtest/BacktestResultChart";
 import BacktestMetricsTable from "@/components/backtest/BacktestMetricsTable";
 import SkeletonCard from "@/components/common/SkeletonCard";
+import InfoTip from "@/components/common/InfoTip";
+import BacktestDataNotes from "@/components/backtest/BacktestDataNotes";
 import { toast } from "@/utils/toast";
 import { extractErrorMessage } from "@/utils/error";
 import { backtestDefaultEndDate } from "@/constants/defaults";
@@ -13,6 +15,9 @@ import {
   TOUCH_HEIGHT_MIN_MOBILE_ONLY,
   TOUCH_TARGET_COMPACT_MOBILE_ONLY,
 } from "@/constants/uiSizes";
+
+const REAL_PORTFOLIO_TIP =
+  "지금 보유 종목의 비중(최신 동기화 기준)을 시작일부터 그대로 들고 있었다고 가정한 결과예요. 실제 매매 이력이나 입출금은 반영하지 않고, 예수금과 합산 제외 계좌는 빠져요.";
 
 interface Props {
   /** 처음 체크해 둘 포트폴리오 — 분석 패널에서 열면 지금 보는 포트폴리오(plans/64 S3) */
@@ -204,7 +209,8 @@ export default function BacktestTab({ defaultPortfolioIds }: Props = {}) {
                 onChange={(e) => setIncludeReal(e.target.checked)}
                 className="rounded-sm text-blue-600"
               />
-              실제 포트폴리오 포함
+              현재 보유 비중 그대로
+              <InfoTip label="현재 보유 비중 그대로 설명" content={REAL_PORTFOLIO_TIP} />
             </label>
             <label
               className={`${TOUCH_HEIGHT_MIN_MOBILE_ONLY} flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer`}
@@ -241,6 +247,7 @@ export default function BacktestTab({ defaultPortfolioIds }: Props = {}) {
 
       {backtestResult && backtestResult.dates.length > 0 && (
         <div className="card space-y-6">
+          <BacktestDataNotes result={backtestResult} />
           <BacktestResultChart dates={backtestResult.dates} series={backtestResult.series} />
           <div className="border-t border-gray-100 dark:border-gray-700 pt-4">
             <BacktestMetricsTable metrics={backtestResult.metrics} />

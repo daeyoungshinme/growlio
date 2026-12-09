@@ -3,7 +3,7 @@
 Buy & Hold 전략으로 가상 포트폴리오의 과거 수익률을 시뮬레이션한다.
 - yfinance 히스토리컬 가격 사용
 - 벤치마크: S&P500 (SPY)
-- 실제 포트폴리오: 최신 AssetSnapshot positions 비중 기반 yfinance 백테스팅 (성장형과 동일 방식)
+- 현재 보유 비중 그대로: 최신 AssetSnapshot positions 비중(합산 제외 계좌·예수금 제외)을 시작일부터 보유했다고 가정
 
 순수 계산 함수는 backtest_metrics.py 참고.
 """
@@ -26,10 +26,11 @@ from app.models.portfolio import Portfolio
 from app.schemas.backtest import (
     BacktestResult,
     BacktestRunRequest,
+    LateListedSymbol,
     PortfolioMetrics,
     SeriesData,
 )
-from app.services.backtest.backtest_metrics import compute_metrics, compute_portfolio_series
+from app.services.backtest.backtest_metrics import compute_metrics, compute_portfolio_series, late_listed_symbols
 from app.services.market_data.price_sync_sources import sync_pykrx_close_series, yf_symbol_to_krx_ticker
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yf_symbol
 from app.services.market_data.yahoo_price import yf_download
@@ -37,10 +38,7 @@ from app.utils.circuit_breaker import yahoo_circuit
 
 logger = structlog.get_logger()
 
-
-# 테스트 backward-compatibility 별칭
-_compute_metrics = compute_metrics
-_compute_portfolio_series = compute_portfolio_series
+REAL_PORTFOLIO_SERIES_NAME = "현재 보유 비중 그대로"
 
 
 # ── yfinance 히스토리컬 다운로드 (동기) ──────────────────────
@@ -51,11 +49,13 @@ def _sync_download_history(
     start: date,
     end: date,
     reinvest_dividends: bool = True,
+    approximated: set[str] | None = None,
 ) -> dict[str, list[tuple[str, float]]]:
     """symbol → [(date_str, price), ...] 반환. 동기 함수.
 
     Yahoo가 실패/차단된 국내(.KS/.KQ) 심볼은 pykrx로 보완한다
-    (배당 재투자 조정은 미반영 — Yahoo 완전 차단 시의 근사치).
+    (배당 재투자 조정은 미반영 — Yahoo 완전 차단 시의 근사치). `approximated`를 넘기면
+    pykrx로 채운 심볼을 담는다(배당 재투자를 요청했을 때만 — 끈 요청은 원래 종가 기준이다).
     """
     import pandas as pd
 
@@ -99,17 +99,28 @@ def _sync_download_history(
                     continue
                 result[sym] = [(idx.strftime("%Y-%m-%d"), float(val)) for idx, val in series.items() if val > 0]
 
-    missing = [sym for sym in symbols if sym not in result]
-    for sym in missing:
-        ticker = yf_symbol_to_krx_ticker(sym)
-        if ticker is None:
+    for sym in symbols:
+        if sym in result:
             continue
-        series = sync_pykrx_close_series(ticker, start, end)
-        if series is None:
+        rows = _pykrx_rows(sym, start, end)
+        if not rows:
             continue
-        result[sym] = [(idx.strftime("%Y-%m-%d"), float(val)) for idx, val in series.items() if val > 0]
+        result[sym] = rows
+        if approximated is not None and reinvest_dividends:
+            approximated.add(sym)
 
     return result
+
+
+def _pykrx_rows(sym: str, start: date, end: date) -> list[tuple[str, float]]:
+    """국내 심볼의 pykrx 종가(배당 미조정). 국내가 아니거나 못 받으면 빈 목록."""
+    ticker = yf_symbol_to_krx_ticker(sym)
+    if ticker is None:
+        return []
+    series = sync_pykrx_close_series(ticker, start, end)
+    if series is None:
+        return []
+    return [(idx.strftime("%Y-%m-%d"), float(val)) for idx, val in series.items() if val > 0]
 
 
 # ── 실제 보유 포트폴리오 holdings 조회 ──────────────────────────
@@ -134,6 +145,7 @@ async def _get_real_portfolio_holdings(
         .where(
             AssetSnapshot.user_id == user_id,
             AssetAccount.is_active == True,
+            AssetAccount.include_in_total == True,
             *([AssetAccount.asset_type.in_(asset_types)] if asset_types else []),
         )
         .group_by(AssetSnapshot.account_id)
@@ -191,6 +203,7 @@ async def _download_price_data(
     portfolios: list[Portfolio],
     req: BacktestRunRequest,
     real_holdings: list[dict] | None,
+    approximated: set[str] | None = None,
 ) -> dict[str, list[tuple[str, float]]]:
     """모든 포트폴리오 심볼과 실제 보유 종목의 가격 데이터를 yfinance로 다운로드한다."""
     all_symbols: list[str] = []
@@ -213,7 +226,14 @@ async def _download_price_data(
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(
         None,
-        partial(_sync_download_history, all_symbols, req.start_date, req.end_date, req.reinvest_dividends),
+        partial(
+            _sync_download_history,
+            all_symbols,
+            req.start_date,
+            req.end_date,
+            req.reinvest_dividends,
+            approximated,
+        ),
     )
 
 
@@ -245,7 +265,7 @@ def _compute_performance_metrics(
     req: BacktestRunRequest,
     real_holdings: list[dict] | None,
 ) -> tuple[list[SeriesData], list[PortfolioMetrics]]:
-    """포트폴리오별 시리즈·메트릭, SPY 벤치마크, 실제 포트폴리오 시리즈를 계산한다."""
+    """포트폴리오별 시리즈·메트릭, SPY 벤치마크, 현재 보유 비중 시리즈를 계산한다."""
     all_series: list[SeriesData] = []
     all_metrics: list[PortfolioMetrics] = []
 
@@ -277,9 +297,9 @@ def _compute_performance_metrics(
         all_series.append(spy_series)
         all_metrics.append(compute_metrics("S&P 500", spy_vals))
 
-    # 실제 포트폴리오 시리즈 — 최신 스냅샷 positions 비중 기반 yfinance 백테스팅
+    # 현재 보유 비중 그대로 — 최신 스냅샷 positions 비중을 시작일부터 들고 있었다고 가정
     if req.include_real_portfolio and real_holdings:
-        s, m = compute_portfolio_series("실제 포트폴리오", real_holdings, price_data, dates)
+        s, m = compute_portfolio_series(REAL_PORTFOLIO_SERIES_NAME, real_holdings, price_data, dates)
         all_series.append(s)
         all_metrics.append(m)
 
@@ -302,7 +322,7 @@ async def run_backtest(
     )
     portfolios: list[Portfolio] = list(port_rows.scalars().all())
 
-    # 2. 실제 포트폴리오 보유 종목 조회
+    # 2. 현재 보유 종목 비중 조회
     real_asset_types: list[str] | None = None
     if portfolios and all(p.base_type == "STOCK_ONLY" for p in portfolios):
         real_asset_types = sorted(POSITION_STOCK_ASSET_TYPES)
@@ -312,7 +332,8 @@ async def run_backtest(
         real_holdings = await _get_real_portfolio_holdings(user_id, db, asset_types=real_asset_types)
 
     # 3. yfinance 히스토리컬 일괄 다운로드
-    price_data = await _download_price_data(portfolios, req, real_holdings)
+    approximated: set[str] = set()
+    price_data = await _download_price_data(portfolios, req, real_holdings, approximated)
 
     # 4. 공통 날짜 축 구성
     all_symbols = list(price_data.keys())
@@ -324,4 +345,50 @@ async def run_backtest(
     # 5–7. 시리즈 및 성능 메트릭 계산
     all_series, all_metrics = _compute_performance_metrics(portfolios, price_data, dates, req, real_holdings)
 
-    return BacktestResult(dates=dates, series=all_series, metrics=all_metrics)
+    holdings = _all_investable_holdings(portfolios, real_holdings if req.include_real_portfolio else None)
+    return BacktestResult(
+        dates=dates,
+        series=all_series,
+        metrics=all_metrics,
+        **_data_quality_notes(holdings, price_data, dates, approximated),
+    )
+
+
+def _all_investable_holdings(portfolios: list[Portfolio], real_holdings: list[dict] | None) -> list[dict]:
+    holdings = [
+        {"ticker": h.ticker, "market": h.market}
+        for p in portfolios
+        for h in p.items
+        if not is_non_tradable(h.ticker, h.market)
+    ]
+    holdings.extend({"ticker": h["ticker"], "market": h["market"]} for h in real_holdings or [])
+    return holdings
+
+
+def _data_quality_notes(
+    holdings: list[dict],
+    price_data: dict[str, list[tuple[str, float]]],
+    dates: list[str],
+    approximated: set[str],
+) -> dict:
+    """화면 안내용 — 중간 상장·가격 없음·pykrx 근사 종목(티커 기준, 중복 제거)."""
+    seen: set[str] = set()
+    unique: list[dict] = []
+    for h in holdings:
+        if h["ticker"] not in seen:
+            seen.add(h["ticker"])
+            unique.append(h)
+
+    missing: list[str] = []
+    approx: list[str] = []
+    for h in unique:
+        sym = _to_yf_symbol(h["ticker"], h["market"])
+        if not price_data.get(sym):
+            missing.append(h["ticker"])
+        elif sym in approximated:
+            approx.append(h["ticker"])
+    late = [
+        LateListedSymbol(symbol=ticker, first_date=first)
+        for ticker, first in late_listed_symbols(unique, price_data, dates)
+    ]
+    return {"late_listed": late, "missing_symbols": missing, "approximated_symbols": approx}

@@ -189,7 +189,7 @@ class TestRunBacktestWithPortfolio:
             result = await run_backtest(uuid.uuid4(), req, mock_db)
 
         names = [s.name for s in result.series]
-        assert "실제 포트폴리오" in names
+        assert "현재 보유 비중 그대로" in names
 
     @pytest.mark.asyncio
     async def test_include_real_portfolio_no_holdings(self, mock_db, override_settings):
@@ -228,7 +228,7 @@ class TestRunBacktestWithPortfolio:
             result = await run_backtest(uuid.uuid4(), req, mock_db)
 
         names = [s.name for s in result.series]
-        assert "실제 포트폴리오" not in names
+        assert "현재 보유 비중 그대로" not in names
 
     @pytest.mark.asyncio
     async def test_cash_ticker_skipped_in_symbols(self, mock_db, override_settings):
@@ -264,3 +264,73 @@ class TestRunBacktestWithPortfolio:
             await run_backtest(uuid.uuid4(), req, mock_db)
 
         assert "CASH" not in captured_symbols
+
+
+class TestDataQualityNotes:
+    """응답의 계산 품질 안내 — 가격 없음·근사·중간 상장(plans/212 C1·C2)."""
+
+    def test_notes_dedupe_by_ticker(self):
+        from app.services.backtest.backtest_service import _data_quality_notes
+
+        holdings = [
+            {"ticker": "AAPL", "market": "NASDAQ"},
+            {"ticker": "AAPL", "market": "NASDAQ"},
+            {"ticker": "MSFT", "market": "NASDAQ"},
+            {"ticker": "005930", "market": "KOSPI"},
+            {"ticker": "NEW", "market": "NASDAQ"},
+        ]
+        price_data = {
+            "AAPL": [("2024-01-02", 1.0), ("2024-06-03", 1.0)],
+            "005930.KS": [("2024-01-02", 1.0)],
+            "NEW": [("2024-03-04", 1.0)],
+        }
+        dates = ["2024-01-02", "2024-06-03"]
+        with patch(
+            "app.services.backtest.backtest_service._to_yf_symbol",
+            side_effect=lambda t, m: f"{t}.KS" if m == "KOSPI" else t,
+        ):
+            notes = _data_quality_notes(holdings, price_data, dates, {"005930.KS"})
+        assert notes["missing_symbols"] == ["MSFT"]
+        assert notes["approximated_symbols"] == ["005930"]
+        assert [(n.symbol, n.first_date) for n in notes["late_listed"]] == [("NEW", "2024-03-04")]
+
+    @pytest.mark.asyncio
+    async def test_run_backtest_reports_missing_symbol(self, mock_db, override_settings):
+        from app.services.backtest.backtest_service import run_backtest
+
+        port = _make_portfolio(
+            items=[
+                SimpleNamespace(ticker="AAPL", market="NASDAQ", weight=50.0, name="Apple"),
+                SimpleNamespace(ticker="MSFT", market="NASDAQ", weight=50.0, name="Microsoft"),
+            ]
+        )
+        mock_db.execute = AsyncMock(return_value=_exec_result([port]))
+        req = BacktestRunRequest(
+            portfolio_ids=[port.id],
+            start_date=date(2024, 1, 1),
+            end_date=date(2024, 1, 10),
+            include_spy=False,
+            include_real_portfolio=False,
+        )
+        price_data = {"AAPL": [("2024-01-02", 185.0), ("2024-01-03", 190.0)]}
+        with patch("app.services.backtest.backtest_service.asyncio.get_running_loop") as mock_loop:
+            mock_loop.return_value.run_in_executor = AsyncMock(return_value=price_data)
+            result = await run_backtest(uuid.uuid4(), req, mock_db)
+
+        assert result.missing_symbols == ["MSFT"]
+        assert result.late_listed == []
+
+
+class TestRealHoldingsIncludeInTotal:
+    @pytest.mark.asyncio
+    async def test_query_excludes_out_of_total_accounts(self, mock_db):
+        """합산 제외 계좌는 '현재 보유 비중 그대로'에서 빠진다(plans/212 C3)."""
+        from app.services.backtest.backtest_service import _get_real_portfolio_holdings
+
+        snap_exec = MagicMock()
+        snap_exec.all.return_value = []
+        mock_db.execute = AsyncMock(return_value=snap_exec)
+
+        assert await _get_real_portfolio_holdings(uuid.uuid4(), mock_db) is None
+        stmt = mock_db.execute.await_args.args[0]
+        assert "include_in_total" in str(stmt)
