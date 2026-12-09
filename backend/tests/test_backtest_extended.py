@@ -81,3 +81,31 @@ class TestFetchPricesSync:
 
         assert "005930.KS" in result
         assert len(result["005930.KS"]) == 3
+
+
+class TestApproximatedSymbols:
+    """pykrx로 채운 심볼은 배당 재투자 미반영 근사로 보고된다(plans/212 C2)."""
+
+    def _run(self, reinvest: bool) -> tuple[dict, set[str]]:
+        import pandas as pd
+
+        from app.services.backtest.backtest_service import _sync_download_history
+
+        idx = pd.date_range("2020-01-01", periods=2)
+        pykrx_df = pd.DataFrame({"종가": [70000.0, 71000.0]}, index=idx)
+        approximated: set[str] = set()
+        with (
+            patch("yfinance.download", side_effect=Exception("401 Unauthorized")),
+            patch("pykrx.stock.get_market_ohlcv_by_date", return_value=pykrx_df),
+        ):
+            result = _sync_download_history(["005930.KS"], date(2020, 1, 1), date(2020, 1, 2), reinvest, approximated)
+        return result, approximated
+
+    def test_pykrx_fill_is_reported_when_reinvesting(self, override_settings):
+        result, approximated = self._run(True)
+        assert "005930.KS" in result
+        assert approximated == {"005930.KS"}
+
+    def test_not_reported_without_dividend_reinvestment(self, override_settings):
+        _, approximated = self._run(False)
+        assert approximated == set()

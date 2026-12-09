@@ -45,7 +45,16 @@ class PortfolioMetrics(BaseModel):
     sortino_ratio: float = 0.0
 
 
+class LateListedSymbol(BaseModel):
+    symbol: str
+    first_date: str  # 첫 가격일 "YYYY-MM-DD" — 그 전 구간은 그 종목 비중을 현금(수익 0)으로 계산했다
+
+
 class BacktestResult(BaseModel):
     dates: list[str]  # "YYYY-MM-DD" 목록
     series: list[SeriesData]
     metrics: list[PortfolioMetrics]
+    # 계산 품질 안내 — 화면이 결과 해석에 단서를 붙인다
+    late_listed: list[LateListedSymbol] = []  # 기간 중간에 상장(가격 시작)된 종목
+    missing_symbols: list[str] = []  # 가격을 못 받아 계산에서 빠진 종목(남은 종목 비중으로 나눴다)
+    approximated_symbols: list[str] = []  # Yahoo 대신 pykrx 종가로 계산 — 배당 재투자 미반영

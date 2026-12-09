@@ -53,6 +53,13 @@
 3. "실제 포트폴리오" 라벨 → "현재 보유 비중 그대로" + `InfoTip`(최신 스냅샷 비중 고정·예수금 제외), 합산 제외 계좌는 `include_in_total`로 거름. `backtest_service.py:41-43` 테스트 전용 별칭 정리
 4. 전술 백테스트 샤프: 비교 대상(단순 보유)과 같은 무위험 수익률 기준으로 맞춤(`compute_metrics`에 `risk_free` 선택 인자) — 계산 변경이므로 `tactical_backtest_key` 버전 올림
 
+### 배치 C 결과 (2026-12-09)
+
+- C1 상장 전 비중은 첫 가격일까지 현금으로 남겼다가 그날 가격으로 매수(단위 고정 buy-and-hold). 시작일 뒤 7일 이내 첫 가격은 휴장일 차이로 보고 안내하지 않는다(`late_listed_symbols(grace_days=7)`)
+- C2 근사 표시는 배당 재투자를 요청한 실행에서 pykrx로 채운 종목만 — 재투자를 끈 실행은 원래 종가 기준이라 근사가 아니다. 안내 목록은 티커 기준 중복 제거
+- C3 시리즈 이름도 "현재 보유 비중 그대로"로 바꿨다(프론트는 이름으로 분기하지 않음). 사용자 캐시 `backtest_key`에 버전(v2)을 넣어 옛 결과(옛 이름·안내 필드 없음)를 버린다 — 무효화 패턴 `backtest:{user_id}:*` 안쪽이라 그대로 맞는다
+- C4 인자 이름은 `risk_free_daily`(일별 국채 이자 — 전술 시뮬레이션의 `cash_daily`와 같은 값). 변동성은 원래 수익률 기준 그대로, 샤프·소르티노만 초과수익. 일반 백테스트는 무위험 0 유지. `tactical_backtest_key` v5
+
 ## 배치 D — 고도화·품질 (PR 4)
 
 1. 직접 주문 주문가능금액: 모달에 `fetchBrokerBalance`(`api/rebalancing.ts:203`)의 `orderable_krw`/`deposit_usd`와 "최대 수량" 버튼

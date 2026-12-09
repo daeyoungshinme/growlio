@@ -255,6 +255,8 @@ def simulate(
     avg_weights["CASH"] = round(100.0 - sum(v for a, v in avg_weights.items() if a != "CASH"), 1)
     static_values = simulate_static(rets, cash_daily, avg_weights, first)
     eval_years = max(len(strat_values) - 1, 1) / 252
+    # 샤프·소르티노는 전부 같은 국채 이자 대비 초과수익 — 0 기준이면 현금 이자를 받는 전술만 유리해 보인다
+    rf_daily = [float(v) for v in cash_daily.iloc[first + 1 :]]
     dates = [ts.date().isoformat() for ts in eval_closes.index]
 
     step = max(1, len(dates) // _MAX_SERIES_POINTS)
@@ -267,9 +269,9 @@ def simulate(
         "start_date": dates[0],
         "end_date": dates[-1],
         "metrics": [
-            compute_metrics("전술 배분", strat_values).model_dump(),
-            compute_metrics("평균 비중 고정", static_values).model_dump(),
-            *(compute_metrics(f"{t} 보유", bench[t]).model_dump() for t in bench_tickers),
+            compute_metrics("전술 배분", strat_values, rf_daily).model_dump(),
+            compute_metrics("평균 비중 고정", static_values, rf_daily).model_dump(),
+            *(compute_metrics(f"{t} 보유", bench[t], rf_daily).model_dump() for t in bench_tickers),
         ],
         "series": [
             {
