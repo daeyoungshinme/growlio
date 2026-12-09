@@ -342,3 +342,37 @@ def test_stock_price_alert_template_usd():
     assert "$27.50" in subject
     assert "$27.20" in html
     assert "원" not in subject.split("—")[1]
+
+
+class TestMonthlyReportPnlColors:
+    """월간 리포트 손익 색은 앱과 같은 한국 관례 — 수익 빨강·손실 파랑 (plans/212 B1)."""
+
+    @staticmethod
+    def _render(sign: float) -> str:
+        from app.services.notifications.email_templates import monthly_report_template
+
+        _, html = monthly_report_template(
+            report_month="2026-11",
+            total_assets_krw=100_000_000,
+            mom_change_krw=1_000_000 * sign,
+            mom_change_pct=1.0 * sign,
+            annual_return_pct=5.0 * sign,
+            xirr_pct=4.0 * sign,
+            goal_amount=None,
+            goal_achievement_pct=None,
+            annual_deposit_goal=None,
+            deposit_achievement_pct=None,
+            annual_dividends_received=0,
+            asset_allocation=[],
+        )
+        return html
+
+    def test_gain_is_red(self):
+        html = self._render(1)
+        assert html.count("color:#ef4444") == 3
+        assert "#16a34a" not in html
+
+    def test_loss_is_blue(self):
+        html = self._render(-1)
+        assert html.count("color:#3b82f6") == 3
+        assert "#dc2626" not in html

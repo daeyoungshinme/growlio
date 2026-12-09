@@ -8,6 +8,7 @@ from typing import Any
 
 import structlog
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -94,7 +95,7 @@ async def analyze_portfolio(
     )
 
 
-async def _serve_recommendation[R](
+async def _serve_recommendation[R: BaseModel](
     background_tasks: BackgroundTasks,
     user_id: uuid.UUID,
     cache: Any,
@@ -115,7 +116,8 @@ async def _serve_recommendation[R](
     stale = await get_stale(cache, user_id, gen)
     if stale is not None:
         background_tasks.add_task(refresh_in_background, user_id, cache)
-        return stale
+        # 사본에만 표시 — 캐시에 남은 값은 그대로 둔다
+        return stale.model_copy(update={"is_stale": True})
     return await compute(gen)
 
 

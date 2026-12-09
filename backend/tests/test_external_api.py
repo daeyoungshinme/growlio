@@ -29,6 +29,7 @@ def _make_account(user_id, **overrides):
         deposit_usd=None,
         manual_updated_at=None,
         tx_import_enabled=False,
+        include_in_total=True,
     )
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -97,6 +98,24 @@ class TestListAccountBalances:
         body = resp.json()
         assert body[0]["current_value_krw"] == 500_000.0
         assert body[0]["as_of"] is None
+        assert body[0]["include_in_total"] is True
+
+    def test_marks_accounts_excluded_from_total(self, override_settings):
+        """합산 제외 계좌도 내려주되 표시한다 — nestlio가 순자산에서 거른다(plans/212 B3)."""
+        user = _make_user()
+        kept = _make_account(user.id)
+        excluded = _make_account(user.id, include_in_total=False)
+        app = setup_app(user, AsyncMock())
+
+        with (
+            patch("app.api.v1.external._list_accounts", AsyncMock(return_value=[kept, excluded])),
+            patch("app.api.v1.external.get_latest_snapshots_by_account", AsyncMock(return_value={})),
+            TestClient(app, raise_server_exceptions=False) as client,
+        ):
+            resp = client.get("/api/v1/external/accounts")
+
+        flags = {row["id"]: row["include_in_total"] for row in resp.json()}
+        assert flags == {str(kept.id): True, str(excluded.id): False}
 
 
 class TestListRealEstateItems:
@@ -624,6 +643,16 @@ class TestExternalGoal:
         assert body["estimated_annual_dividend"] == 1_500_000.0
         # XIRR이 없으면 연환산 수익률로 폴백(대시보드의 목표 수익률 비교와 같은 순서)
         assert body["actual_return_pct"] == 7.2
+        assert body["actual_return_basis"] == "annualized"
+
+    def test_return_basis_names_the_metric_used(self, override_settings):
+        """누적 수익률은 연 단위가 아니다 — nestlio가 목표 연수익률과 바로 비교하지 않게 기준을 알린다(plans/212 B3)."""
+        body, _ = self._get(_goal_row(), {"xirr_pct": 6.1, "annual_return_pct": 7.2})
+        assert (body["actual_return_pct"], body["actual_return_basis"]) == (6.1, "xirr")
+        body, _ = self._get(_goal_row(), {"cumulative_return_pct": 15.0})
+        assert (body["actual_return_pct"], body["actual_return_basis"]) == (15.0, "cumulative")
+        body, _ = self._get(_goal_row(), {})
+        assert (body["actual_return_pct"], body["actual_return_basis"]) == (None, None)
 
     def test_goal_start_date_serialized_as_date(self, override_settings):
         """nestlio는 date("2024-01-01")로 받는다 — 시각·타임존이 붙으면 안 된다(plans/114 B)."""

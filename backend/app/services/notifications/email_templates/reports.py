@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from html import escape
 from typing import Any
 
-from app.services.notifications.email_templates._shared import _email_div, _kv_table
+from app.services.notifications.email_templates._shared import _email_div, _kv_table, _pnl_color
 
 _ASSET_TYPE_LABEL: dict[str, str] = {
     "BANK_ACCOUNT": "예금/적금",
@@ -41,7 +41,7 @@ def monthly_report_template(
 
     mom_row = ""
     if mom_change_krw is not None and mom_change_pct is not None:
-        mom_color = "#16a34a" if mom_change_krw >= 0 else "#dc2626"
+        mom_color = _pnl_color(mom_change_krw)
         sign = "+" if mom_change_krw >= 0 else ""
         mom_row = (
             f"<tr><td style='padding:8px;background:#f1f5f9;font-weight:bold;'>전월 대비</td>"
@@ -51,14 +51,14 @@ def monthly_report_template(
 
     return_rows = ""
     if annual_return_pct is not None:
-        c = "#16a34a" if annual_return_pct >= 0 else "#dc2626"
+        c = _pnl_color(annual_return_pct)
         s = "+" if annual_return_pct >= 0 else ""
         return_rows += (
             f"<tr><td style='padding:8px;background:#f1f5f9;font-weight:bold;'>연환산 수익률</td>"
             f"<td style='padding:8px;color:{c};'>{s}{annual_return_pct:.1f}%</td></tr>"
         )
     if xirr_pct is not None:
-        c = "#16a34a" if xirr_pct >= 0 else "#dc2626"
+        c = _pnl_color(xirr_pct)
         s = "+" if xirr_pct >= 0 else ""
         return_rows += (
             f"<tr><td style='padding:8px;background:#f1f5f9;font-weight:bold;'>XIRR (내부수익률)</td>"

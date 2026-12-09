@@ -79,6 +79,13 @@ from app.utils.numbers import opt_float
 router = APIRouter(prefix="/external", tags=["external"])
 logger = structlog.get_logger()
 
+# 목표 실제 수익률 후보 — 앞에서부터 처음 있는 값(요약 키, nestlio에 알리는 지표 이름)
+_ACTUAL_RETURN_SOURCES = (
+    ("xirr_pct", "xirr"),
+    ("annual_return_pct", "annualized"),
+    ("cumulative_return_pct", "cumulative"),
+)
+
 
 @router.get("/accounts", response_model=list[ExternalAccountBalance])
 @limiter.limit("20/minute")
@@ -117,6 +124,7 @@ async def list_account_balances(
                 as_of=as_of,
                 invested_amount_krw=opt_float(invested),
                 unrealized_pnl_krw=opt_float(pnl),
+                include_in_total=account.include_in_total is not False,
             )
         )
     return result
@@ -210,13 +218,9 @@ async def get_investment_goal(
     progress: dict = {}
     try:
         summary = await get_dashboard_summary(current_user.id, db, await get_cache_store())
-        actual_return = next(
-            (
-                summary.get(key)
-                for key in ("xirr_pct", "annual_return_pct", "cumulative_return_pct")
-                if summary.get(key) is not None
-            ),
-            None,
+        basis, actual_return = next(
+            ((basis, summary[key]) for key, basis in _ACTUAL_RETURN_SOURCES if summary.get(key) is not None),
+            (None, None),
         )
         progress = {
             "investable_assets_krw": summary.get("investable_assets_krw"),
@@ -224,6 +228,7 @@ async def get_investment_goal(
             "annual_deposit_current": summary.get("annual_deposit_current"),
             "estimated_annual_dividend": summary.get("estimated_annual_dividends"),
             "actual_return_pct": actual_return,
+            "actual_return_basis": basis,
         }
     except Exception as e:
         # 진행 상황은 부가 정보 — 요약 계산이 실패해도 목표 설정값(폼 프리필)은 내려준다. 다만 실패가 조용히 묻히면

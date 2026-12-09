@@ -17,6 +17,7 @@ import { STALE_TIME } from "@/constants/queryConfig";
 import { invalidatePortfolioData, invalidateSettingsData } from "@/utils/queryInvalidation";
 import { toast } from "@/utils/toast";
 import { extractErrorMessage } from "@/utils/error";
+import { relativeTime } from "@/utils/format";
 import { toPortfolioItemsPreservingGroups } from "@/utils/recommendationDrift";
 import {
   TOUCH_HEIGHT_MIN_MOBILE_ONLY,
@@ -41,7 +42,11 @@ import {
   type OverallTargetSelection,
   type RecommendationTabActions,
 } from "@/components/rebalancing/recommendationCardModel";
-import { goalRecommendationOverallQuery, settingsQuery } from "@/api/queryOptions";
+import {
+  goalRecommendationOverallQuery,
+  settingsQuery,
+  staleRecommendationRefetch,
+} from "@/api/queryOptions";
 import { useRecommendationTargets, type ActiveTab } from "./useRecommendationTargets";
 
 /** 적용 확인창 안내 — 자동 실행이 켜진 포트폴리오면 다음 자동 실행이 새 목표로 주문함을 알린다(plans/63 P4-4) */
@@ -102,6 +107,7 @@ export default function RecommendationCard({
     queryKey: QUERY_KEYS.goalRecommendationByHorizon,
     queryFn: fetchHorizonGoalRecommendations,
     staleTime: STALE_TIME.LONG,
+    refetchInterval: staleRecommendationRefetch,
     enabled: activeTab !== "전체" && activeTab !== "연령대",
   });
 
@@ -109,6 +115,7 @@ export default function RecommendationCard({
     queryKey: QUERY_KEYS.goalRecommendationByAge,
     queryFn: fetchAgeGoalRecommendation,
     staleTime: STALE_TIME.LONG,
+    refetchInterval: staleRecommendationRefetch,
     enabled: activeTab === "연령대",
   });
 
@@ -211,12 +218,22 @@ export default function RecommendationCard({
     confirmTarget: overallConfirmTarget,
   };
 
+  // 지금 탭이 보여 주는 결과의 계산 시각 — 최대 하루 지난 결과가 올 수 있어 언제 값인지 알린다(plans/212 B4)
+  const shownResult =
+    effectiveTab === "전체" ? overallData : effectiveTab === "연령대" ? ageData : horizonData;
+
   return (
     <>
       <div className="rounded-xl border border-teal-200 dark:border-teal-800/50 bg-teal-50 dark:bg-teal-900/20 p-4 space-y-2">
         <div className="flex items-center gap-2">
           <Target size={13} className="text-teal-500 shrink-0" />
           <span className="text-xs font-semibold text-teal-700 dark:text-teal-400">추천 비중</span>
+          {shownResult?.generated_at && (
+            <span className="ml-auto text-xs text-gray-500 dark:text-gray-400">
+              {relativeTime(shownResult.generated_at)} 계산
+              {shownResult.is_stale && " · 다시 계산 중"}
+            </span>
+          )}
         </div>
 
         {/* 탭 위계: 페이지 pill → 목표 조정 underline(추천/전술) → 여기 segmented가 3단. 세제유형은

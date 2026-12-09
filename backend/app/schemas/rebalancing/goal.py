@@ -43,6 +43,8 @@ class GoalRecommendation(BaseModel):
     """목표 역산 추천 — 로드맵 A 3단계. 자동 반영되지 않으며 사용자가 확인 후 수동 적용한다."""
 
     generated_at: str  # ISO timestamp
+    # 1시간 캐시가 끝나 마지막 정상 결과(최대 1일)를 주고 뒤에서 다시 계산 중 — 화면이 곧 다시 받는다(plans/212 B4)
+    is_stale: bool = False
     # 일부 후보 시세를 못 가져와 빼고 계산함 — 캐시 시간을 정할 때만 쓰고 응답에는 싣지 않는다
     data_incomplete: bool = Field(default=False, exclude=True)
     is_configured: bool  # 목표금액/목표연도 미설정 시 False
@@ -105,6 +107,8 @@ class HorizonGoalRecommendation(BaseModel):
 
 class HorizonRecommendationResponse(BaseModel):
     generated_at: str  # ISO timestamp
+    # 1시간 캐시가 끝나 마지막 정상 결과(최대 1일)를 주고 뒤에서 다시 계산 중 — 화면이 곧 다시 받는다(plans/212 B4)
+    is_stale: bool = False
     recommendations: list[HorizonGoalRecommendation] = []
 
 

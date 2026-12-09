@@ -351,6 +351,8 @@ export type DividendGoalStatus = "unreachable" | "improvable" | "optimal" | null
 
 export interface GoalRecommendation {
   generated_at: string;
+  /** 1시간 캐시가 끝나 지난 결과를 주고 서버가 다시 계산 중 — 구버전 서버는 없음 */
+  is_stale?: boolean;
   is_configured: boolean;
   required_return_pct: number | null;
   required_dividend_yield_pct: number | null;
@@ -466,6 +468,7 @@ export interface HorizonGoalRecommendation {
 
 export interface HorizonRecommendationResponse {
   generated_at: string;
+  is_stale?: boolean;
   recommendations: HorizonGoalRecommendation[];
 }
 

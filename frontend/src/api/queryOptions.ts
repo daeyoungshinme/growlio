@@ -167,10 +167,18 @@ export const rebalancingAlertsQuery = queryOptions({
   staleTime: STALE_TIME.MEDIUM,
 });
 
+/** 지난 추천(`is_stale`)을 받았으면 서버가 다시 계산을 마칠 때까지 짧게 다시 받는다 — 아니면 끈다(plans/212 B4) */
+export function staleRecommendationRefetch(query: {
+  state: { data?: { is_stale?: boolean } | undefined };
+}): number | false {
+  return query.state.data?.is_stale ? REFETCH_INTERVAL.STALE_RECOMMENDATION : false;
+}
+
 export const goalRecommendationOverallQuery = queryOptions({
   queryKey: QUERY_KEYS.goalRecommendationOverall,
   queryFn: () => fetchOverallGoalRecommendation(),
   staleTime: STALE_TIME.LONG,
+  refetchInterval: staleRecommendationRefetch,
   // 영속 캐시(main.tsx PERSIST_QUERY_KEYS)에 남도록 — 기본 30분 gcTime이면 탭을 한동안 안 열 때
   // 저장본에서 빠져 재방문이 다시 콜드 계산(수십 초)을 기다렸다
   gcTime: STALE_TIME.DAY,

@@ -30,6 +30,17 @@ def _email_div(heading: str, heading_color: str, body: str, footer: str = "") ->
     )
 
 
+# 손익 색 — 앱(`frontend/src/utils/colors.ts` PROFIT_COLOR·LOSS_COLOR = red-500·blue-500)과 같은 한국 관례.
+# 초록/빨강을 쓰면 손실이 빨갛게 보여 수익으로 읽힌다(plans/212 B1)
+PROFIT_COLOR = "#ef4444"
+LOSS_COLOR = "#3b82f6"
+
+
+def _pnl_color(value: float) -> str:
+    """수익(0 포함)은 빨강, 손실은 파랑 — 앱 `pnlColor`와 같다."""
+    return PROFIT_COLOR if value >= 0 else LOSS_COLOR
+
+
 _SIGNAL_LEVEL_LABEL: dict[str, str] = {"GREEN": "안정", "YELLOW": "주의", "RED": "위험"}
 _SIGNAL_LEVEL_COLOR: dict[str, str] = {"GREEN": "#16a34a", "YELLOW": "#d97706", "RED": "#dc2626"}
 

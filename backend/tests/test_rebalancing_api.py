@@ -435,6 +435,8 @@ class TestGoalRecommendationEndpoint:
                 )
             assert resp.status_code == 200
             assert resp.json()["required_return_pct"] == 7.0
+            # 화면이 "다시 계산 중"을 알고 곧 다시 받는다(plans/212 B4)
+            assert resp.json()["is_stale"] is True
             mock_compute.assert_not_called()
             mock_refresh.assert_awaited_once()
             assert mock_refresh.call_args.args[0] == user.id
@@ -485,6 +487,7 @@ class TestSubRecommendationStaleWhileRevalidate:
                 resp = client.get(path, headers={"Authorization": "Bearer fake"})
             assert resp.status_code == 200
             assert resp.json()["generated_at"] == stale["generated_at"]
+            assert resp.json()["is_stale"] is True
             mock_compute.assert_not_called()
             mock_refresh.assert_awaited_once()
             assert mock_refresh.call_args.args[0] == user.id
