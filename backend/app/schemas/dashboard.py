@@ -35,3 +35,5 @@ class DashboardResponse(BaseModel):
     daily_change_krw: float | None = None
     daily_change_pct: float | None = None
     daily_change_base_date: str | None = None  # "YYYY-MM-DD" — 비교 기준(직전 스냅샷일)
+    # 콜드 캐시에서 배당 추정을 기다리지 않고 먼저 응답했다 — 배당 값은 비어 있고 서버가 계산 중(plans/213 A2)
+    dividend_pending: bool = False

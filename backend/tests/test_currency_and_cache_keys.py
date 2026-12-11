@@ -771,3 +771,22 @@ class TestTransactionCacheYears:
             await api.invalidate_transaction_caches(None, uuid.uuid4(), 2025, None, 2026)
 
         assert sorted(calls) == [2025, 2026]
+
+    async def test_transaction_caches_keep_ticker_dividends_when_unchanged(self):
+        """배당이 안 바뀐 가져오기는 실수령 요약만 지운다 — 종목별 배당 추정은 남긴다(plans/213 A3)."""
+        import app.utils.cache_invalidation as api
+
+        flags: list[bool] = []
+
+        async def _record(_cache, _uid, _year, *, positions_changed=True):
+            flags.append(positions_changed)
+
+        with (
+            patch.object(api, "invalidate_user_caches", new=AsyncMock()),
+            patch.object(api, "invalidate_tax_action_items_cache", new=AsyncMock()),
+            patch.object(api, "invalidate_dividend_caches", side_effect=_record),
+            patch.object(api, "today_kst", return_value=date(2026, 1, 5)),
+        ):
+            await api.invalidate_transaction_caches(None, uuid.uuid4(), 2026, dividends_changed=False)
+
+        assert flags == [False]

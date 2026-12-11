@@ -61,6 +61,18 @@ describe("InvestmentGoalCard", () => {
     localStorage.removeItem("growlio:goalCard:showAllGoalsMobile");
   });
 
+  it("배당 추정 계산 중이면 미설정 대신 '계산 중'으로 보인다 (plans/213 A2)", () => {
+    const data = {
+      ...baseDashboard,
+      annual_dividend_goal: 3_000_000,
+      dividend_goal_achievement_pct: null,
+      estimated_annual_dividends: null,
+      dividend_pending: true,
+    };
+    renderGoalCard(<InvestmentGoalCard data={data} />);
+    expect(screen.getAllByText("예상 배당 계산 중")[0]).toBeInTheDocument();
+  });
+
   it("목표가 없으면 설정 안내 메시지를 표시한다", () => {
     const data = {
       ...baseDashboard,

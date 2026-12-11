@@ -245,10 +245,14 @@ async def invalidate_tax_action_items_cache(cache: CacheStoreType, user_id: uuid
     await _scan_unlink(cache, f"{_env_prefix()}tax:action_items:{user_id}:*")
 
 
-async def invalidate_transaction_caches(cache: CacheStoreType, user_id: uuid.UUID, *tx_years: int | None) -> None:
+async def invalidate_transaction_caches(
+    cache: CacheStoreType, user_id: uuid.UUID, *tx_years: int | None, dividends_changed: bool = True
+) -> None:
     """입출금·배당 내역 변경 — 직접 입력(transactions 라우터)과 증권사 가져오기(plans/203)가 같이 쓴다.
 
-    배당 종목별 캐시는 연도 키라 올해와 거래 연도(수정이면 옛·새 연도) 모두 지운다.
+    배당 종목별 캐시는 연도 키라 올해와 거래 연도(수정이면 옛·새 연도) 모두 지운다. 종목별 캐시는 올해 받은 배당도
+    담아 배당 행이 바뀌면 지워야 한다 — 배당이 안 바뀐 가져오기(입출금·이자만)는 `dividends_changed=False`로
+    실수령 요약만 지운다(plans/213 A3).
     """
     await invalidate_user_caches(
         cache,
@@ -260,6 +264,6 @@ async def invalidate_transaction_caches(cache: CacheStoreType, user_id: uuid.UUI
         insights_key(user_id),
     )
     for year in {today_kst().year, *(y for y in tx_years if y is not None)}:
-        await invalidate_dividend_caches(cache, user_id, year)
+        await invalidate_dividend_caches(cache, user_id, year, positions_changed=dividends_changed)
     # 입금·배당은 연금/ISA 납입·금융소득 판정에 들어간다
     await invalidate_tax_action_items_cache(cache, user_id)

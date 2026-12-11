@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import date
 from typing import Any
@@ -12,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import POSITION_STOCK_ASSET_TYPES
+from app.core.database import AsyncSessionLocal
 from app.core.job_runner import report_handled_failure
 from app.core.timing import StepTimer
 from app.models.user import UserSettings
@@ -33,6 +35,7 @@ from app.utils.cache_keys import (
     CacheStoreType,
     dashboard_home_extras_key,
     dashboard_summary_key,
+    dividend_summary_key,
     get_cached_json,
     monthly_trend_key,
     set_cached_json,
@@ -301,7 +304,11 @@ async def get_dashboard_summary(user_id: uuid.UUID, db: AsyncSession, cache: Cac
     return result
 
 
-async def _compute_dashboard_summary(user_id: uuid.UUID, db: AsyncSession, cache: CacheStoreType) -> dict[str, Any]:
+async def _compute_dashboard_summary(
+    user_id: uuid.UUID, db: AsyncSession, cache: CacheStoreType, *, pending_dividends: bool = False
+) -> dict[str, Any]:
+    """`pending_dividends`면 종목별 배당 외부 조회를 건너뛴 홈 전용 부분 결과 — 배당 칸은 비우고 캐시하지 않는다
+    (공용 요약 키에 넣으면 챌린지·인사이트·nestlio가 빈 배당을 받는다)."""
     # 1단계: 서로 논리적으로는 독립적이지만 같은 AsyncSession을 쓰므로 순차 실행
     # (asyncpg/SQLAlchemy AsyncSession은 하나의 커넥션에서 동시 쿼리 실행을 지원하지
     # 않음 — asyncio.gather로 묶으면 병렬화 이득 없이 간헐적 InterfaceError 위험만 생김)
@@ -315,7 +322,11 @@ async def _compute_dashboard_summary(user_id: uuid.UUID, db: AsyncSession, cache
     settings_row = await get_settings_row(db, user_id)
     timer.mark("init")
     # 월별 추이는 응답 스키마에 없다 — 월간 리포트 잡이 get_monthly_trend로 직접 읽는다(plans/151 B1)
-    div_summary = await get_dividend_summary(user_id, db, cache)
+    if pending_dividends:
+        # 응답 스키마에 남는 배당 값은 추정 연배당·목표 달성률뿐이라 받은 배당 집계도 건너뛴다
+        div_summary: dict[str, Any] = {"annual_received": None, "monthly_breakdown": [], "estimated_annual": None}
+    else:
+        div_summary = await get_dividend_summary(user_id, db, cache)
     timer.mark("dividends")
 
     # 2단계: 내부에서 4개 쿼리를 실행하므로 1단계와 분리해 session 충돌 방지
@@ -402,6 +413,9 @@ async def _compute_dashboard_summary(user_id: uuid.UUID, db: AsyncSession, cache
         "annual_dividend_goal": annual_dividend_goal,
         "dividend_goal_achievement_pct": dividend_goal_achievement_pct,
     }
+    if pending_dividends:
+        timer.log(pending_dividends=True)
+        return result
     await set_cached_json(cache, dashboard_summary_key(user_id), result, TTL_DASHBOARD_SUMMARY)
     timer.log()
     return result
@@ -413,7 +427,7 @@ async def get_home_dashboard(user_id: uuid.UUID, db: AsyncSession, cache: CacheS
     부가 필드는 요약에 넣지 않는다 — 요약을 같이 쓰는 챌린지·인사이트·nestlio·잡은 이 값을 안 쓰는데 콜드 계산과
     DB 오류 전파만 떠안았다(plans/152 B3). 부가 필드는 따로 캐시하고, 계산이 실패하면 짧게만 캐시한다.
     """
-    summary = await get_dashboard_summary(user_id, db, cache)
+    summary, dividend_pending = await _home_summary(user_id, db, cache)
     key = dashboard_home_extras_key(user_id)
     extras: dict[str, Any] | None = await get_cached_json(cache, key)
     if extras is None:
@@ -428,7 +442,45 @@ async def get_home_dashboard(user_id: uuid.UUID, db: AsyncSession, cache: CacheS
         )
         ttl = TTL_DASHBOARD_HOME_EXTRAS if ok else TTL_DASHBOARD_HOME_EXTRAS_FAILED
         await set_cached_json(cache, key, extras, ttl)
-    return {**summary, **extras}
+    return {**summary, **extras, "dividend_pending": dividend_pending}
+
+
+# 사용자별 배당 데우기 작업 — 같은 사용자의 홈 재요청이 작업을 또 띄우지 않게 하고, 참조를 쥐어 GC로 끊기지 않게 한다
+_dividend_warmups: dict[uuid.UUID, asyncio.Task[None]] = {}
+
+
+async def _home_summary(user_id: uuid.UUID, db: AsyncSession, cache: CacheStoreType) -> tuple[dict[str, Any], bool]:
+    """홈 요약 — (요약, 배당 계산 대기 여부).
+
+    콜드 캐시에서 요약은 종목마다 배당 외부 체인(Naver→Yahoo→KIS→…)을 기다려 첫 홈이 수 초~수십 초 걸렸다.
+    배당 요약이 아직 없으면 배당 칸만 비운 부분 요약을 바로 돌려주고, 전체 요약은 별도 세션에서 데운다 —
+    프론트는 `dividend_pending`인 동안 다시 받는다(plans/213 A2, 151 B2). 공용 `get_dashboard_summary`는 그대로다.
+    """
+    if cache is None or await get_cached_json(cache, dashboard_summary_key(user_id)) is not None:
+        return await get_dashboard_summary(user_id, db, cache), False
+    if await get_cached_json(cache, dividend_summary_key(user_id)) is not None:
+        return await get_dashboard_summary(user_id, db, cache), False
+    _start_summary_warmup(user_id, cache)
+    return await _compute_dashboard_summary(user_id, db, cache, pending_dividends=True), True
+
+
+def _start_summary_warmup(user_id: uuid.UUID, cache: CacheStoreType) -> None:
+    if user_id in _dividend_warmups:
+        return
+    task = asyncio.create_task(_warm_dashboard_summary(user_id, cache))
+    _dividend_warmups[user_id] = task
+    task.add_done_callback(lambda _t: _dividend_warmups.pop(user_id, None))
+
+
+async def _warm_dashboard_summary(user_id: uuid.UUID, cache: CacheStoreType) -> None:
+    """요청 세션은 응답과 함께 닫히므로 자기 세션을 연다.
+
+    요약 single-flight를 타서 동시에 온 챌린지 요청과 계산을 나눈다."""
+    try:
+        async with AsyncSessionLocal() as db:
+            await get_dashboard_summary(user_id, db, cache)
+    except Exception as e:
+        report_handled_failure("dashboard_summary_warmup_failed", e, user_id=str(user_id))
 
 
 async def _home_extras(
@@ -450,9 +502,12 @@ async def _home_extras(
         "daily_change_pct": None,
         "daily_change_base_date": None,
     }
+    timer = StepTimer("dashboard_home_extras_timing")
     try:
         extras.update(await _get_daily_change(user_id, db, total_assets_krw))
+        timer.mark("daily_change")
         overview = await build_portfolio_overview(user_id, db, cache=cache, lite=True, exclude_out_of_total=True)
+        timer.mark("overview")
         if overview["total_stock_krw"] > 0:
             extras["stock_pnl"] = {
                 "total_stock_krw": overview["total_stock_krw"],
@@ -463,11 +518,14 @@ async def _home_extras(
             extras["goal_expected_month"] = await compute_goal_expected_month(
                 user_id, db, goal_settings, investable_assets_krw
             )
+            timer.mark("goal_month")
     except SQLAlchemyError:
         # 다른 집계 쿼리와 같게 올린다 — 여기서 rollback하면 같은 세션을 이어 쓰는 호출부(챌린지 루프 등)의
         # ORM 객체가 만료돼 그쪽이 깨진다
         raise
     except Exception as e:
         report_handled_failure("dashboard_home_extras_failed", e, user_id=str(user_id))
+        timer.log(ok=False)
         return extras, False
+    timer.log(ok=True)
     return extras, True

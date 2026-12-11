@@ -1,9 +1,23 @@
+import { useEffect } from "react";
 import { NavLink } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { NAV_ITEMS } from "@/constants/nav";
 import { navBadgeLabel, useNavBadges } from "@/hooks/useNavBadges";
+import { prefetchForTab } from "@/api/prefetch";
+import { preloadAllRoutesWhenIdle, preloadRoute } from "@/lib/routePreload";
 
 export default function BottomNav() {
   const badges = useNavBadges();
+  const queryClient = useQueryClient();
+
+  // 탭 청크는 부팅 뒤 유휴 시간에 미리 — 첫 탭 이동이 청크 다운로드를 기다리지 않게(plans/213 C1)
+  useEffect(() => preloadAllRoutesWhenIdle(), []);
+
+  // 누르는 순간(click보다 수십~백 ms 먼저) 청크와 그 탭의 첫 쿼리를 시작한다
+  const warmTab = (to: string) => {
+    preloadRoute(to);
+    prefetchForTab(queryClient, to);
+  };
 
   return (
     <nav
@@ -14,6 +28,8 @@ export default function BottomNav() {
         <NavLink
           key={to}
           to={to}
+          onPointerDown={() => warmTab(to)}
+          onFocus={() => warmTab(to)}
           className={({ isActive }) =>
             `flex flex-col items-center justify-center gap-0.5 px-2 h-(--bottom-nav-h) sm:px-4 min-w-0 flex-1 text-xs font-medium transition-colors ${
               isActive

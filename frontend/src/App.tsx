@@ -16,6 +16,9 @@ import BiometricGuard from "./components/common/BiometricGuard";
 import { isHomeEntryPath, prefetchDashboardData as prefetchQueries } from "./api/prefetch";
 import { storageRemove } from "./utils/safeStorage";
 import { CACHE_OWNER_CHANGED_EVENT } from "./utils/cacheOwner";
+import { runWhenIdle } from "./lib/idle";
+import { loadAssetsPage } from "./lib/routePreload";
+import { readValidStoredToken } from "./lib/storedSession";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const RegisterPage = lazy(() => import("./pages/RegisterPage"));
@@ -24,7 +27,8 @@ const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
 const AuthCallbackPage = lazy(() => import("./pages/AuthCallbackPage"));
 const RebalancingPlanConfirmPage = lazy(() => import("./pages/RebalancingPlanConfirmPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
-const AssetsPage = lazy(() => import("./pages/AssetsPage"));
+// 하위 페이지(투자현황·계좌관리)를 부모 청크와 동시에 받는다(plans/213 C2)
+const AssetsPage = lazy(() => loadAssetsPage());
 const InvestPlanPage = lazy(() => import("./pages/InvestPlanPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const NotificationSettingsPage = lazy(() => import("./pages/NotificationSettingsPage"));
@@ -123,12 +127,16 @@ export default function App() {
 
   useEffect(() => {
     // 세션이 감지되는 순간(localStorage, 네트워크 전) prefetch를 /auth/me와 병렬 실행
-    void checkAuth(prefetchDashboardData);
+    const run = () => void checkAuth(prefetchDashboardData);
+    // 낙관적 로그인 + 유효한 저장 토큰이면 화면과 API가 SDK 없이 돈다 — SDK(약 200KB) 로드·세션 확인을 첫 렌더·
+    // 데이터 요청과 경쟁시키지 않고 유휴 시간에(plans/213 B2). 홈 데이터는 persist 복원 직후 이미 받기 시작한다
+    if (useAuthStore.getState().isAuthenticated && readValidStoredToken()) runWhenIdle(run);
+    else run();
   }, [checkAuth, prefetchDashboardData]);
 
   useEffect(() => {
     const handleSessionExpired = () => {
-      // clear()의 제거 이벤트를 persister가 받아 빈 상태를 다시 저장하므로(2s throttle) persist 캐시도
+      // clear()의 제거 이벤트를 persister가 받아 빈 상태를 다시 저장하므로(5s throttle) persist 캐시도
       // 사실상 비워진다 — 공용 기기에서 다음 사용자에게 이전 데이터가 보이지 않는 쪽이라 의도대로 둔다.
       // 저장소 키 자체 삭제는 명시적 로그아웃(useLogout.ts)·탈퇴에서 한다.
       queryClient.clear();

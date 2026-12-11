@@ -64,6 +64,9 @@ class ImportResult:
     matched: int = 0
     updated: int = 0
     skipped_fx: int = 0
+    # 배당 행이 생기거나 바뀌거나 취소됐는지 — 아니면 종목별 배당 캐시(외부 추정 포함)를 남긴다(plans/213 A3).
+    # 동기화마다 이자 월 행이 갱신돼 매번 배당 캐시까지 지우던 것을 막는다
+    dividends_changed: bool = False
 
 
 def supports_tx_import(data_source: str) -> bool:
@@ -316,6 +319,7 @@ async def apply_cash_events(
             year = await _cancel(db, account, event, amount_krw)
             if year is not None:
                 years.add(year)
+                result.dividends_changed |= event.kind == "DIVIDEND"
             db.add(
                 BrokerTransactionImport(
                     user_id=account.user_id, account_id=account.id, broker_key=event.broker_key, status=STATUS_DELETED
@@ -336,6 +340,7 @@ async def apply_cash_events(
             match.amount = round(float(match.amount) + amount_krw, 2)
             years.add(match.transaction_date.year)
             result.updated += 1
+            result.dividends_changed = True
         if match is not None:
             db.add(
                 BrokerTransactionImport(
@@ -378,6 +383,7 @@ async def apply_cash_events(
         await db.flush()
         years.add(event.day.year)
         result.created += 1
+        result.dividends_changed |= event.kind == "DIVIDEND"
     return result, years
 
 
@@ -410,7 +416,7 @@ async def import_account_cash_events(
         await db.rollback()
         raise
     if result.created or result.updated or years:
-        await invalidate_transaction_caches(cache, account.user_id, *years)
+        await invalidate_transaction_caches(cache, account.user_id, *years, dividends_changed=result.dividends_changed)
     logger.info(
         "broker_tx_imported",
         account_id=str(account.id),

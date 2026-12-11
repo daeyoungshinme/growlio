@@ -135,13 +135,15 @@ describe("PortfolioPage", () => {
     useSyncStore.getState().reset();
   });
 
-  it("로딩 중일 때 스켈레톤을 렌더링한다", async () => {
+  it("로딩 중에도 머리말·하위 탭은 먼저 그리고 값 자리만 스켈레톤 (plans/213 C3)", async () => {
     // Make api.get hang forever (pending)
     vi.mocked(api.get).mockReturnValue(new Promise(() => {}));
     renderPortfolio();
     await waitFor(() => {
-      expect(screen.getAllByTestId("skeleton-stat-box").length).toBeGreaterThan(0);
+      expect(screen.getByRole("status", { name: "로딩 중" })).toBeInTheDocument();
     });
+    expect(screen.getByText("주식 총평가액")).toBeInTheDocument();
+    expect(screen.queryByTestId("stock-holdings-table")).not.toBeInTheDocument();
   });
 
   it("에러 시 오류 메시지와 재시도 버튼을 표시한다", async () => {
@@ -162,10 +164,11 @@ describe("PortfolioPage", () => {
       return Promise.resolve({ data: {} });
     });
     renderPortfolio();
+    // 머리말은 로딩 중에도 보이므로 표가 그려질 때까지 기다린다
     await waitFor(() => {
-      expect(screen.getByText("주식 총평가액")).toBeInTheDocument();
+      expect(screen.getByTestId("stock-holdings-table")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("stock-holdings-table")).toBeInTheDocument();
+    expect(screen.getByText("주식 총평가액")).toBeInTheDocument();
   });
 
   it("unrealized_pnl_krw가 양수일 때 + 기호를 표시한다", async () => {

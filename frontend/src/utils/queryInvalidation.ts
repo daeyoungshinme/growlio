@@ -9,6 +9,8 @@ const HOLDINGS_QUERY_KEYS = [
   QUERY_KEYS.accounts,
   QUERY_KEYS.accountPositionsBase,
   QUERY_KEYS.portfolioOverviewBase,
+  // 종목 등락률 — overview 프리픽스 밖이라 따로(plans/213 C4)
+  QUERY_KEYS.dailyChanges,
   QUERY_KEYS.indexExposureBase,
   // 기간별 매수 추정은 스냅샷 포지션 기준
   QUERY_KEYS.periodPurchasesBase,

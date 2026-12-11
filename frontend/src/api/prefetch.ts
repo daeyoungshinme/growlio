@@ -4,7 +4,12 @@ import {
   actionItemsQuery,
   challengesQuery,
   dashboardQuery,
+  dcaAnalysisQuery,
   exchangeRateQuery,
+  marketSignalQuery,
+  portfolioOverviewQuery,
+  portfoliosQuery,
+  settingsQuery,
 } from "@/api/queryOptions";
 
 /**
@@ -20,6 +25,37 @@ export function prefetchDashboardData(qc: QueryClient): void {
   void qc.prefetchQuery(exchangeRateQuery);
   void qc.prefetchQuery(actionItemsQuery);
   void qc.prefetchQuery(challengesQuery);
+  // 홈 첫 화면의 새 사용자 판정·목표 포트폴리오 배너가 쓴다 — 페이지 청크를 받은 뒤에야 시작하지 않게(plans/213 B5)
+  void qc.prefetchQuery(portfoliosQuery);
+}
+
+/**
+ * 하단 탭을 누르는 순간(pointerdown) 그 탭의 첫 화면 쿼리를 시작한다 — 청크 다운로드·마운트를 기다린 뒤에야
+ * 시작하던 것을 앞당긴다(plans/213 C1). 신선한 캐시는 prefetchQuery가 건너뛴다.
+ */
+export function prefetchForTab(qc: QueryClient, path: string): void {
+  switch (path) {
+    case "/dashboard":
+      prefetchDashboardData(qc);
+      break;
+    case "/assets":
+      void qc.prefetchQuery(accountsQuery);
+      void qc.prefetchQuery(portfolioOverviewQuery());
+      break;
+    case "/rebalancing":
+      void qc.prefetchQuery(portfoliosQuery);
+      void qc.prefetchQuery(accountsQuery);
+      void qc.prefetchQuery(marketSignalQuery);
+      break;
+    case "/invest-plan":
+      void qc.prefetchQuery(settingsQuery);
+      void qc.prefetchQuery(dcaAnalysisQuery);
+      break;
+    case "/settings":
+      void qc.prefetchQuery(settingsQuery);
+      void qc.prefetchQuery(accountsQuery);
+      break;
+  }
 }
 
 // App.tsx 라우트 중 홈이 아닌 화면 — 여기 없는 경로("/", "/dashboard", 모르는 경로)는 홈으로 간다

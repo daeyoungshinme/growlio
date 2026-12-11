@@ -21,13 +21,26 @@ import { getLocalStorageOrUndefined } from "./utils/safeStorage";
 import { removeLegacyDeviceKeys } from "./constants/storageKeys";
 import { setupPreloadErrorReload, setupServiceWorker } from "./lib/serviceWorker";
 import { initSentryDeferred } from "./lib/sentry";
-import { readValidStoredToken } from "./lib/storedSession";
+import { markBootOnce, markFirstFetch } from "./lib/bootTiming";
+import { QUERY_KEYS } from "./constants/queryKeys";
+import { hasStoredSession, readValidStoredToken } from "./lib/storedSession";
 import { isHomeEntryPath, prefetchDashboardData } from "./api/prefetch";
 import { shouldRetryQuery, retryDelayMs } from "./api/retryPolicy";
 
 setupServiceWorker();
 setupPreloadErrorReload();
 removeLegacyDeviceKeys();
+
+// 저장 세션은 있는데 토큰이 만료됐으면 첫 API가 Supabase 토큰 갱신을 기다린다 — 그 연결(DNS·TLS)을 SDK 로드와
+// 겹쳐 미리 연다(plans/213 B3). 토큰이 유효한 부팅은 Supabase를 바로 부르지 않아 열지 않는다
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+if (supabaseUrl && hasStoredSession() && !readValidStoredToken()) {
+  const link = document.createElement("link");
+  link.rel = "preconnect";
+  link.href = new URL(supabaseUrl).origin;
+  link.crossOrigin = "anonymous";
+  document.head.appendChild(link);
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -55,12 +68,16 @@ for (const prefix of persistQueryPrefixes()) {
   queryClient.setQueryDefaults(prefix, { gcTime: STALE_TIME.DAY });
 }
 
+markFirstFetch(queryClient, QUERY_KEYS.dashboard, "first-dashboard");
+
 // 앱 재시작 시 대시보드·포트폴리오·계좌 캐시를 즉시 표시하기 위한 persistence (24h TTL)
 const persister = createSyncStoragePersister({
   // 사이트 데이터 차단 시 window.localStorage 접근 자체가 throw해 앱이 부팅조차 못 한다 — 캐시 없이 부팅
   storage: getLocalStorageOrUndefined(),
   key: PERSIST_CACHE_KEY,
-  throttleTime: 2000,
+  // 저장 대상(전 계좌 overview 포함)을 통째로 JSON.stringify해 localStorage에 쓴다 — 저사양 폰에서 갱신마다 메인
+  // 스레드를 잡지 않게 묶음 간격을 늘렸다(plans/213 C7). 닫기 직전 5초 안의 변경은 다음 부팅에 서버에서 다시 받는다
+  throttleTime: 5000,
   // localStorage 용량 초과(QuotaExceededError) 시 가장 오래된 쿼리부터 제거하고 재시도
   retry: removeOldestQuery,
 });
@@ -80,6 +97,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       // 복원 직후 저장 토큰이 유효하면 바로 홈 데이터를 받기 시작한다 — 예전엔 Supabase SDK(약 200KB) 로드와 getSession을
       // 기다린 뒤에야 시작했다(plans/125 C3). 복원된 신선한 쿼리는 prefetch가 건너뛰고, checkAuth의 같은 호출은 dedupe된다
       onSuccess={() => {
+        markBootOnce("persist-restored");
         if (readValidStoredToken() && isHomeEntryPath(window.location.pathname))
           prefetchDashboardData(queryClient);
       }}

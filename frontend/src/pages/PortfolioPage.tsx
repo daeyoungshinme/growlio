@@ -23,7 +23,6 @@ import { toast } from "@/utils/toast";
 import { extractErrorMessage } from "@/utils/error";
 import { pnlColor } from "@/utils/colors";
 import SkeletonCard from "@/components/common/SkeletonCard";
-import SkeletonStatBox from "@/components/common/SkeletonStatBox";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { REFETCH_INTERVAL } from "@/constants/queryConfig";
 import { isNativePlatform } from "@/utils/platform";
@@ -145,6 +144,7 @@ export default function PortfolioPage() {
   // 등락률은 외부 시세라 overview와 따로 늦게 — 종목 현황 탭에서만
   const { data: dayChangeMap } = useQuery({ ...dailyChangesQuery, enabled: tab === "종목 현황" });
 
+  // 배당 조회는 종목마다 외부 배당 체인을 탈 수 있다 — 콜드 서버에서 overview와 다투지 않게 그 뒤에(plans/213 C3)
   const {
     dividendPositions: dividendData,
     dividendSummary: divSummary,
@@ -152,7 +152,7 @@ export default function PortfolioPage() {
     isLoading: divLoading,
     isError: divError,
     retry: retryDividends,
-  } = useDividendData(true, selectedAccountId, tab === "배당");
+  } = useDividendData(data !== undefined, selectedAccountId, tab === "배당");
 
   const handleSyncAll = async () => {
     try {
@@ -247,37 +247,22 @@ export default function PortfolioPage() {
     [orderAccount?.id],
   );
 
-  if (isLoading)
-    return (
-      <div className="space-y-6">
-        <div className="card">
-          <div
-            role="status"
-            aria-label="로딩 중"
-            aria-busy="true"
-            className="grid grid-cols-2 gap-px bg-gray-100 dark:bg-gray-700 sm:flex sm:divide-x sm:divide-gray-100 sm:dark:divide-gray-700 sm:bg-transparent sm:gap-0"
-          >
-            {[0, 1, 2, 3].map((i) => (
-              <SkeletonStatBox key={i} />
-            ))}
-          </div>
-        </div>
-        <SkeletonCard rows={5} height="h-4" />
-        <SkeletonCard rows={3} height="h-4" />
-      </div>
-    );
-  if (error || !data)
+  // overview가 오기 전에도 계좌 선택·갱신 버튼·실패 배너·하위 탭은 계좌 목록만으로 그린다 — 콜드 서버에서 overview
+  // 하나가 페이지 전체를 스켈레톤으로 막았다(plans/213 C3). 값 자리만 스켈레톤
+  if (!isLoading && (error || !data))
     return <PageLoadError message="데이터를 불러오지 못했습니다" onRetry={() => void refetch()} />;
 
-  const hasHorizonTags = horizonTaggedAccounts(data.accounts).some(
-    (a) => !!selectedAccountId || a.include_in_total !== false,
-  );
+  const hasHorizonTags =
+    !!data &&
+    horizonTaggedAccounts(data.accounts).some(
+      (a) => !!selectedAccountId || a.include_in_total !== false,
+    );
   // 전체 보기에선 서버가 합산 제외 계좌를 합계·보유종목에서 뺀다(plans/144 A2) — 빠진 사실을 알린다
   const excludedCount = selectedAccountId
     ? 0
     : stockAccounts.filter((a) => a.include_in_total === false).length;
   const stockSharePct =
-    data.total_assets_krw > 0 ? (data.total_stock_krw / data.total_assets_krw) * 100 : null;
+    data && data.total_assets_krw > 0 ? (data.total_stock_krw / data.total_assets_krw) * 100 : null;
 
   // 모바일은 좁은 헤더에 맞춰 짧은 라벨을 보이고, 접근 이름(aria-label)은 전체 문구를 유지한다.
   const syncAction = selectedAccount
@@ -326,7 +311,9 @@ export default function PortfolioPage() {
                 className={`${SELECT_SM} min-w-0 max-w-40 sm:max-w-none truncate`}
                 aria-label="계좌 선택"
               >
-                <option value="">전체 계좌 ({stockAccounts.length}개)</option>
+                <option value="">
+                  전체 계좌 ({data ? stockAccounts.length : accountOptions.length}개)
+                </option>
                 {accountOptions.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -347,16 +334,25 @@ export default function PortfolioPage() {
             </button>
           </div>
         </div>
-        <p className="text-2xl sm:text-3xl font-bold mt-1 leading-tight tabular-nums text-blue-600 dark:text-blue-400">
-          {fmtKrw(data.total_stock_krw)}
-        </p>
-        <p
-          className={`mt-2 text-sm font-semibold tabular-nums ${pnlColor(data.unrealized_pnl_krw)}`}
-        >
-          평가손익 <span>{fmtSigned(data.unrealized_pnl_krw, fmtKrw)}</span> (
-          <span>{fmtPct(data.stock_return_pct)}</span>)
-        </p>
-        {(stockSharePct !== null || data.total_non_stock_krw > 0 || excludedCount > 0) && (
+        {data ? (
+          <>
+            <p className="text-2xl sm:text-3xl font-bold mt-1 leading-tight tabular-nums text-blue-600 dark:text-blue-400">
+              {fmtKrw(data.total_stock_krw)}
+            </p>
+            <p
+              className={`mt-2 text-sm font-semibold tabular-nums ${pnlColor(data.unrealized_pnl_krw)}`}
+            >
+              평가손익 <span>{fmtSigned(data.unrealized_pnl_krw, fmtKrw)}</span> (
+              <span>{fmtPct(data.stock_return_pct)}</span>)
+            </p>
+          </>
+        ) : (
+          <div role="status" aria-label="로딩 중" aria-busy="true" className="mt-2 space-y-2">
+            <div className="h-8 w-40 bg-gray-200 dark:bg-gray-700 rounded-sm animate-pulse" />
+            <div className="h-4 w-32 bg-gray-200 dark:bg-gray-700 rounded-sm animate-pulse" />
+          </div>
+        )}
+        {data && (stockSharePct !== null || data.total_non_stock_krw > 0 || excludedCount > 0) && (
           <p className="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
             {[
               stockSharePct !== null && `전체 자산 중 ${stockSharePct.toFixed(1)}%`,
@@ -370,7 +366,7 @@ export default function PortfolioPage() {
         )}
         {/* 특정 계좌 선택 시 overview.accounts가 해당 계좌 1건으로 축소되어
             상단 "주식 총평가액"과 동일한 값만 나오므로 전체 계좌 뷰에서만 표시 */}
-        {!selectedAccountId && hasHorizonTags && (
+        {data && !selectedAccountId && hasHorizonTags && (
           <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700">
             <HorizonSummaryCard overview={data} accountSelected={!!selectedAccountId} />
           </div>
@@ -441,7 +437,13 @@ export default function PortfolioPage() {
       </div>
 
       <div ref={tabContentRef}>
-        {tab === "종목 현황" && (
+        {!data && (
+          <div className="space-y-4">
+            <SkeletonCard rows={5} height="h-4" />
+            <SkeletonCard rows={3} height="h-4" />
+          </div>
+        )}
+        {data && tab === "종목 현황" && (
           <ErrorBoundary variant="section">
             <div className="space-y-4">
               <Suspense fallback={<SkeletonCard rows={3} height="h-10" />}>
@@ -471,7 +473,7 @@ export default function PortfolioPage() {
           </ErrorBoundary>
         )}
 
-        {tab === "배당" && (
+        {data && tab === "배당" && (
           <ErrorBoundary variant="section">
             <DividendTab
               dividendData={dividendData}

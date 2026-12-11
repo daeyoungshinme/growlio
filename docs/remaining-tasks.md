@@ -50,6 +50,7 @@
 - [x] **회원 탈퇴 뒤 재로그인** — 2026-12-07 사용자 확인: 같은 이메일·비밀번호로 로그인되고 빈 계정의 "Growlio 시작하기" 화면이 뜬다(의도대로). 탈퇴하면 growlio 데이터만 지우고 Supabase 로그인 계정은 남는다. 같은 계정으로 다시 로그인하면 빈 계정이 생기고 nestlio 로그인은 그대로인지 (184 E2). nestlio에 연결해 둔 growlio 계좌는 탈퇴로 계좌 id가 사라져 연동 조회가 502("growlio 반영 실패")로 보이고 입출금 전송 대기 행은 확정 실패로 끝난다 — 재가입해도 새 계좌라 nestlio에서 다시 연결해야 한다(185)
 - [ ] **사용 기록 4~6주 뒤 확인** (158 C) — `GET /api/v1/usage/summary?days=42` 또는 `usage_daily` 직접 조회로 저사용 화면·도구를 보고 150 E3(저사용 도구 유지)·리밸런싱 5단·백테스트 2벌 정리 여부를 정한다
 - [ ] **계획 151 기준선 로그 수집** — `dashboard_summary_timing`(특히 `dividends_ms`)·`http_request duration_ms`·`db_queries`를 `scripts/summarize_timing_logs.py`로 요약 → P3-F 착수 여부 판단 (151)
+- [ ] **계획 213 모바일 웹 실측** — 배포 전후로 ① 주말 콜드 진입: Render 로그 `app_started startup_cpu_ms`·`cold_start_first_request`·`/dashboard duration_ms`(`dividend_pending` 응답이면 배당 칩 "계산 중" → 15초 뒤 채워지는지) ② 1시간 이상 백그라운드 뒤 복귀: 모바일 Chrome 원격 디버깅에서 401 0건 ③ 탭 이동: 탭 누름 → 첫 데이터 표시. 프론트 구간은 개발자도구 성능 탭 `growlio:*` measure (213)
 - [ ] **완전 탈퇴(로그인 계정 삭제)** — 테스트 계정으로 탈퇴 창의 "로그인 계정까지 삭제"를 골라 탈퇴 → 같은 이메일로 Growlio·nestlio 로그인이 모두 거부되는지 (191)
 
 ## P2. 운영·일정 (트리거 대기)
@@ -73,7 +74,7 @@
   - 비USD 해외시장(TSE·HKEX 등)은 `risk_service._USD_MARKETS` 밖이라 현지 통화 수익률을 그대로 쓴다.
   - 현금성 non-tradable 포지션은 현금으로도 종목으로도 잡히지 않는다.
   - 위험 계산마다 `get_index_exposure`를 조회한다(콜드 캐시면 최대 20초).
-- [ ] **P3-F 계획 151 배치 C·D** (151) — 조건: P1의 151 기준선 로그. C 공용 보유 로더·overview single-flight·drift 캐시·종가 캐시 공유, D 사용자 행 캐시·공용 HTTP 클라이언트·중복 인덱스, B2 `/dashboard` 배당 분리. 동등성 테스트 선행
+- [ ] **P3-F 계획 151 배치 C·D** (151) — 조건: P1의 151 기준선 로그. C 공용 보유 로더·overview single-flight·drift 캐시·종가 캐시 공유, D 사용자 행 캐시·공용 HTTP 클라이언트·중복 인덱스(B2 `/dashboard` 배당 분리는 213 A2에서 홈 경로만 처리). 동등성 테스트 선행
 - [x] **P3-G 낙폭 추매 `mark_completed` 실 DB 동시성 테스트** (153) — 두 커넥션이 실제 commit해야 해 `pg` 픽스처(롤백)로는 안 된다. 정리 로직 있는 별도 픽스처로 Docker DB에서 확인 후 추가 → 154 B에서 추가(CI 실 DB)
 - [ ] **P3-H 챌린지 결산 발송 후 커밋 실패 시 재발송** (156 A6) — 조건: 운영에서 중복 결산 메일 신고·로그가 보일 때. `jobs/challenge_monthly_wrap.py`의 claim은 savepoint 안 미커밋 INSERT라 동시 실행 락 역할도 한다. 발송 뒤 커밋이 실패하면 claim이 사라져 catch-up이 다시 보낸다. 월간 리포트처럼 발송 확정을 따로 커밋하려면 락 방식부터 바꿔야 한다. `jobs/challenge_deposit_reminder.py`도 같은 claim 방식이라 같은 위험이 있다 — 함께 처리한다 (159)
 - [ ] **P3-I 사용자 단위 생성 개수 상한** (159) — 조건: 운영에서 한 사용자의 행 수가 비정상적으로 늘 때. 계좌·포트폴리오·챌린지·전술 전략·리밸런싱 알림에는 상한이 없다(환율·주가 알림·추가 환전만 `constants.py`에 있음). 스케줄 잡이 이 행 전체를 돌므로 비용이 사용자 수가 아니라 행 수에 비례한다

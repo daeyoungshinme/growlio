@@ -32,7 +32,7 @@ const PERSIST_QUERY_KEY_SET = new Set(PERSIST_QUERY_KEYS);
 
 /**
  * 변형이 많은 키는 첫 화면에 쓰는 두 번째 키만 저장한다 — 기간별·연령대 추천, 계좌별 전체 overview(`all_positions`
- * 포함 큰 응답)까지 저장하면 매 저장(2초 throttle)마다 메인 스레드 직렬화와 localStorage 용량이 커진다(plans/151 A10).
+ * 포함 큰 응답)까지 저장하면 매 저장(5초 throttle)마다 메인 스레드 직렬화와 localStorage 용량이 커진다(plans/151 A10).
  */
 const PERSIST_SUBKEYS: Readonly<Record<string, readonly string[]>> = {
   "goal-recommendation": ["overall"],
@@ -81,4 +81,6 @@ export const REFETCH_INTERVAL = {
   EXCHANGE_RATE: 300_000,
   /** 서버가 지난 추천(`is_stale`)을 주고 뒤에서 다시 계산하는 동안(콜드 수십 초) 새 결과를 받으러 가는 간격(plans/212 B4) */
   STALE_RECOMMENDATION: 20_000,
+  /** 홈이 배당 추정을 기다리지 않고 먼저 받은 동안(`dividend_pending`) 서버가 데운 결과를 받으러 가는 간격(plans/213 A2) */
+  DIVIDEND_PENDING: 15_000,
 } as const;

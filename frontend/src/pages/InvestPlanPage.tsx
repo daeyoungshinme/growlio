@@ -37,7 +37,15 @@ import { useInView } from "@/hooks/useInView";
 const GoalSettingWizard = lazy(() => import("@/components/invest/GoalSettingWizard"));
 import Tabs from "@/components/common/Tabs";
 import { rebalancingUrl } from "@/utils/rebalancingUrl";
-import { FX_PLAN_DEFAULT_MONTHS, fxPlanQuery, settingsQuery } from "@/api/queryOptions";
+import {
+  FX_PLAN_DEFAULT_MONTHS,
+  accountsQuery,
+  fxPlanQuery,
+  portfoliosQuery,
+  rebalancingAlertsQuery,
+  rebalancingPlansQuery,
+  settingsQuery,
+} from "@/api/queryOptions";
 import { INVEST_PLAN_TABS, type InvestPlanTab } from "@/constants/tabs";
 import { legacyInvestPlanTab } from "@/utils/legacyTabRedirect";
 import { trackUsage } from "@/utils/usageTracking";
@@ -204,6 +212,17 @@ export default function InvestPlanPage() {
   useEffect(() => {
     if (fxPlanVisible) void queryClient.prefetchQuery(fxPlanQuery(FX_PLAN_DEFAULT_MONTHS, null));
   }, [fxPlanVisible, queryClient]);
+
+  // 자동 매수 상태 배너는 적립 분석(dca-analysis) 응답 뒤에야 마운트된다 — 배너가 쓰는 쿼리는 분석과 무관하므로
+  // 탭에 들어오는 순간 함께 출발시킨다(plans/213 C5). 같은 공용 쿼리라 배너가 마운트되면 그대로 이어 받는다
+  const dcaTabVisible = activeTab === "적립 계획";
+  useEffect(() => {
+    if (!dcaTabVisible) return;
+    void queryClient.prefetchQuery(portfoliosQuery);
+    void queryClient.prefetchQuery(rebalancingAlertsQuery);
+    void queryClient.prefetchQuery(accountsQuery);
+    void queryClient.prefetchQuery(rebalancingPlansQuery);
+  }, [dcaTabVisible, queryClient]);
 
   // 낙폭 추매 카드는 적립 분석(dca-analysis)을 쓰지 않는다 — 분석이 실패해도 알림 링크(#dip-buy)로 들어온 사람이
   // 카드를 볼 수 있게 실패 화면 아래에도 그린다(plans/152 C2). 로딩 중엔 위 내용 높이가 바뀌어 스크롤이 어긋나므로 기다린다

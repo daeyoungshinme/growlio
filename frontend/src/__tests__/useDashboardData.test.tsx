@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
-import { useDashboardData } from "@/hooks/useDashboardData";
+import { dashboardRefetchInterval, useDashboardData } from "@/hooks/useDashboardData";
+import { REFETCH_INTERVAL } from "@/constants/queryConfig";
 import { ExchangeRateProvider } from "@/context/ExchangeRateContext";
 import type { DashboardData } from "../api/dashboard";
 import type { PortfolioOverview } from "@/types";
@@ -112,5 +113,24 @@ describe("useDashboardData", () => {
     });
     await waitFor(() => expect(result.current.accountsLoading).toBe(false));
     expect(result.current.accounts).toEqual([]);
+  });
+});
+
+describe("dashboardRefetchInterval (plans/213 A2)", () => {
+  it("배당 계산 대기 중이면 짧게 다시 받는다", () => {
+    expect(
+      dashboardRefetchInterval({ state: { data: { dividend_pending: true }, dataUpdateCount: 1 } }),
+    ).toBe(REFETCH_INTERVAL.DIVIDEND_PENDING);
+  });
+
+  it("대기가 아니거나 상한을 넘으면 평소 주기로 돌아간다", () => {
+    expect(dashboardRefetchInterval({ state: { data: {}, dataUpdateCount: 1 } })).toBe(
+      REFETCH_INTERVAL.DASHBOARD,
+    );
+    expect(
+      dashboardRefetchInterval({
+        state: { data: { dividend_pending: true }, dataUpdateCount: 20 },
+      }),
+    ).toBe(REFETCH_INTERVAL.DASHBOARD);
   });
 });

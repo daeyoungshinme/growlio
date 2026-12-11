@@ -17,7 +17,8 @@ const RECENT_LIMIT = 3;
  * 홈 첫 요청을 늘리지 않도록 화면 근처에 왔을 때만 3건을 받는다. 전체 목록·편집은 내역 탭이 주인.
  */
 export default function RecentTransactionsCard() {
-  const [ref, inView] = useInView<HTMLElement>();
+  // 여유 마진 없이 — 위쪽 카드가 스켈레톤인 첫 화면에선 기본 200px 안에 들어와 부팅 요청에 끼었다(plans/213 B5)
+  const [ref, inView] = useInView<HTMLElement>("0px");
   const { data, isError } = useQuery({
     queryKey: QUERY_KEYS.recentTransactions,
     queryFn: () => fetchTransactions({ limit: RECENT_LIMIT }),

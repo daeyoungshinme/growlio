@@ -1,5 +1,6 @@
 import type * as SentryNs from "@sentry/react";
 
+import { runWhenIdle } from "./idle";
 import { scrubSentryBreadcrumb, scrubSentryEvent } from "./sentryScrub";
 
 /**
@@ -57,12 +58,7 @@ export function initSentryDeferred(): void {
   if (!sentryDsn) return;
   window.addEventListener("error", onWindowError);
   window.addEventListener("unhandledrejection", onUnhandledRejection);
-  const start = () => void load().catch(() => {});
-  if (typeof window.requestIdleCallback === "function") {
-    window.requestIdleCallback(start, { timeout: 3000 });
-  } else {
-    setTimeout(start, 1500);
-  }
+  runWhenIdle(() => void load().catch(() => {}));
 }
 
 export function captureException(error: unknown, context?: CaptureContext): void {

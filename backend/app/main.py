@@ -61,13 +61,27 @@ if settings.sentry_dsn:
     )
 
 
+# 기동 완료 시각과 첫 API 요청 기록 여부 — 슬립에서 깨어난 뒤 첫 화면이 얼마나 걸렸는지 본다(plans/213 배치 0)
+_ready_at: float | None = None
+_first_api_request_logged = False
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if settings.app_env == "production" and not settings.metrics_token:
         logger.warning("metrics_token_unset", message="/metrics 엔드포인트가 차단됩니다. METRICS_TOKEN을 설정하세요.")
 
     init_scheduler()
-    logger.info("app_started", env=settings.app_env, scheduler_scope=settings.scheduler_scope)
+    global _ready_at
+    _ready_at = time.monotonic()
+    # 프로세스가 여기까지 쓴 CPU — 대부분 import 비용이다. 0.1 CPU 콜드 스타트에서 바이트코드 컴파일 여부가
+    # 여기 드러난다(plans/213 A1)
+    logger.info(
+        "app_started",
+        env=settings.app_env,
+        scheduler_scope=settings.scheduler_scope,
+        startup_cpu_ms=round(time.process_time() * 1000),
+    )
     yield
     scheduler.shutdown()
     await close_http_client()
@@ -168,12 +182,27 @@ async def log_requests(request: Request, call_next):
         db_ms=round(metrics.db_ms),
         request_id=request_id,
     )
+    _log_first_api_request(request, duration_ms)
     http_request_duration.labels(
         method=request.method,
         path_prefix=_route_label(request),
         status_class=status_class,
     ).observe(elapsed)
     return response
+
+
+def _log_first_api_request(request: Request, duration_ms: int) -> None:
+    """기동 뒤 첫 `/api/` 요청 한 번만 — 헬스체크(`/health`)는 사용자가 기다린 시간이 아니라 뺀다."""
+    global _first_api_request_logged
+    if _first_api_request_logged or _ready_at is None or not request.url.path.startswith("/api/"):
+        return
+    _first_api_request_logged = True
+    logger.info(
+        "cold_start_first_request",
+        path=redact_url_path(request.url.path),
+        since_ready_ms=round((time.monotonic() - _ready_at) * 1000),
+        duration_ms=duration_ms,
+    )
 
 
 def _json_safe(value: object) -> object:

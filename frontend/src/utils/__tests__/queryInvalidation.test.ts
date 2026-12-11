@@ -79,6 +79,13 @@ describe("보유 기반 쿼리 공용 목록 (plans/113 B3)", () => {
     }
   });
 
+  it("종목 등락률은 overview 프리픽스 밖이라 sync·계좌 CUD가 따로 지운다 (plans/213 C4)", async () => {
+    expect(QUERY_KEYS.dailyChanges[0]).not.toBe(QUERY_KEYS.portfolioOverviewBase[0]);
+    for (const fn of [invalidateSyncData, invalidateAccountData]) {
+      expect(await keysOf(fn)).toContain(QUERY_KEYS.dailyChanges[0]);
+    }
+  });
+
   it("계좌 CUD는 sync가 지우는 키를 모두 지운다", async () => {
     const syncKeys = await keysOf(invalidateSyncData);
     const accountKeys = await keysOf(invalidateAccountData);
