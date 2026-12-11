@@ -53,29 +53,36 @@ def sync_fdr_kosdaq_tickers() -> frozenset[str] | None:
         return None
 
 
-def sync_naver_price(ticker: str) -> float | None:
-    """Naver Finance 모바일 API(basic)로 국내 종목 현재가(종가) 조회. 국내 종목 전용."""
+def _parse_number(raw: object) -> float | None:
+    if raw is None or raw == "":
+        return None
+    return float(str(raw).replace(",", ""))
+
+
+def sync_naver_quote(ticker: str) -> tuple[float | None, float | None]:
+    """Naver Finance 모바일 API(basic) 한 번으로 (현재가, 전일 대비 등락률%). 국내 종목 전용.
+
+    현재가 경로와 등락률 경로가 같은 응답을 각자 받던 것을 한 번으로 — 호출부가 받은 쪽 값을 서로의 캐시에도
+    채운다(plans/213 후속). 등락률은 장중엔 오늘, 장 마감·휴장 뒤엔 직전 거래일 기준이고 0%도 값이다.
+    필드 하나만 깨져도 다른 하나는 살린다.
+    """
     try:
-        raw_price = naver_get_json(ticker, "basic").get("closePrice")
-        if not raw_price:
-            return None
-        price = float(str(raw_price).replace(",", ""))
-        return price if price > 0 else None
+        data = naver_get_json(ticker, "basic")
+    except NAVER_FAILURES as exc:
+        log_naver_failure("naver_quote", ticker, exc)
+        return None, None
+    price: float | None = None
+    change: float | None = None
+    try:
+        parsed = _parse_number(data.get("closePrice"))
+        price = parsed if parsed and parsed > 0 else None
     except NAVER_FAILURES as exc:
         log_naver_failure("naver_price", ticker, exc)
-        return None
-
-
-def sync_naver_daily_change(ticker: str) -> float | None:
-    """Naver Finance 모바일 API(basic)의 전일 대비 등락률(%) — 장중엔 오늘, 장 마감·휴장 뒤엔 직전 거래일 기준."""
     try:
-        raw = naver_get_json(ticker, "basic").get("fluctuationsRatio")
-        if raw is None or raw == "":
-            return None
-        return float(str(raw).replace(",", ""))
+        change = _parse_number(data.get("fluctuationsRatio"))
     except NAVER_FAILURES as exc:
         log_naver_failure("naver_daily_change", ticker, exc)
-        return None
+    return price, change
 
 
 def sync_pykrx_price(ticker: str) -> float | None:

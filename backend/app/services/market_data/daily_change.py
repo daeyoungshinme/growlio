@@ -23,12 +23,13 @@ from app.services.market_data.price_service import (
     _domestic_price_sem,
     resolve_misses,
 )
-from app.services.market_data.price_sync_sources import sync_naver_daily_change
+from app.services.market_data.price_sync_sources import sync_naver_quote
 from app.services.market_data.yahoo_price import fetch_yahoo_daily_changes
 from app.utils.cache_keys import (
     TTL_PRICE_CURRENT,
     TTL_PRICE_MISS,
     CacheStoreType,
+    current_price_key,
     daily_change_key,
     daily_change_miss_key,
     price_miss_key,
@@ -41,18 +42,19 @@ logger = structlog.get_logger()
 MAX_DAILY_CHANGE_ITEMS = 200
 
 
-async def _naver_change(ticker: str, loop: asyncio.AbstractEventLoop) -> float | None:
+async def _naver_quote(ticker: str, loop: asyncio.AbstractEventLoop) -> tuple[float | None, float | None]:
+    """(현재가, 등락률%) — 같은 Naver 응답의 현재가는 현재가 캐시에도 넣는다(plans/213 후속)."""
     async with _domestic_price_sem:
         try:
-            result: float | None = await naver_circuit.call(
-                loop.run_in_executor, None, partial(sync_naver_daily_change, ticker)
+            result: tuple[float | None, float | None] = await naver_circuit.call(
+                loop.run_in_executor, None, partial(sync_naver_quote, ticker)
             )
             return result
         except CircuitOpenError:
-            return None
+            return None, None
         except Exception as e:
             logger.warning("naver_daily_change_failed", ticker=ticker, error=str(e))
-            return None
+            return None, None
 
 
 async def fetch_daily_changes(items: list[tuple[str, str]], cache: CacheStoreType = None) -> dict[str, float]:
@@ -77,12 +79,15 @@ async def fetch_daily_changes(items: list[tuple[str, str]], cache: CacheStoreTyp
     fetched: dict[str, float] = {}
 
     domestic = [(t, m) for t, m in remaining if m in DOMESTIC_MARKETS]
+    prices: dict[tuple[str, str], float] = {}
     if domestic:
         loop = asyncio.get_running_loop()
-        results = await asyncio.gather(*(_naver_change(t, loop) for t, _ in domestic))
-        for (ticker, _), pct in zip(domestic, results, strict=False):
+        results = await asyncio.gather(*(_naver_quote(t, loop) for t, _ in domestic))
+        for (ticker, market), (price, pct) in zip(domestic, results, strict=False):
             if pct is not None:
                 fetched[ticker] = pct
+            if price:
+                prices[(ticker, market)] = price
 
     yahoo_targets = [(t, m) for t, m in remaining if t not in fetched]
     if yahoo_targets:
@@ -95,6 +100,11 @@ async def fetch_daily_changes(items: list[tuple[str, str]], cache: CacheStoreTyp
                 for t, m in remaining
                 if t in fetched
             )
+        )
+    if cache and prices:
+        # 같은 응답의 현재가 — 뒤이은 현재가 조회(fetch_prices_batch)가 Naver를 다시 부르지 않게 같은 수명으로
+        await asyncio.gather(
+            *(cache.set(current_price_key(t, m), str(p), ex=TTL_PRICE_CURRENT) for (t, m), p in prices.items())
         )
     misses = await resolve_misses(cache, "daychg", remaining, lambda tm: tm[0] in fetched, _current_price_sources_ok)
     if cache and misses:

@@ -32,7 +32,7 @@ class TestYfSymbolToKrxTicker:
         assert yf_symbol_to_krx_ticker("^GSPC") is None
 
 
-# ── sync_naver_price ────────────────────────────────────────────
+# ── sync_naver_quote ────────────────────────────────────────────
 
 
 class TestSyncNaverPrice:
@@ -42,9 +42,9 @@ class TestSyncNaverPrice:
         mock_resp.json.return_value = {"closePrice": "286,000"}
 
         with patch("requests.get", return_value=mock_resp):
-            from app.services.market_data.price_sync_sources import sync_naver_price
+            from app.services.market_data.price_sync_sources import sync_naver_quote
 
-            result = sync_naver_price("005930")
+            result = sync_naver_quote("005930")[0]
 
         assert result == pytest.approx(286000.0)
 
@@ -54,9 +54,9 @@ class TestSyncNaverPrice:
         mock_resp.json.return_value = {}
 
         with patch("requests.get", return_value=mock_resp):
-            from app.services.market_data.price_sync_sources import sync_naver_price
+            from app.services.market_data.price_sync_sources import sync_naver_quote
 
-            result = sync_naver_price("005930")
+            result = sync_naver_quote("005930")[0]
 
         assert result is None
 
@@ -64,9 +64,9 @@ class TestSyncNaverPrice:
         import requests.exceptions as _req_exc
 
         with patch("requests.get", side_effect=_req_exc.ConnectionError("network down")):
-            from app.services.market_data.price_sync_sources import sync_naver_price
+            from app.services.market_data.price_sync_sources import sync_naver_quote
 
-            result = sync_naver_price("005930")
+            result = sync_naver_quote("005930")[0]
 
         assert result is None
 
@@ -76,9 +76,9 @@ class TestSyncNaverPrice:
         mock_resp.json.side_effect = ValueError("bad json")
 
         with patch("requests.get", return_value=mock_resp):
-            from app.services.market_data.price_sync_sources import sync_naver_price
+            from app.services.market_data.price_sync_sources import sync_naver_quote
 
-            result = sync_naver_price("005930")
+            result = sync_naver_quote("005930")[0]
 
         assert result is None
 
