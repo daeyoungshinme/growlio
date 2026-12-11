@@ -196,6 +196,26 @@ class TestImportAccount:
         db.rollback.assert_awaited_once()
         db.commit.assert_not_awaited()
 
+    @pytest.mark.parametrize("dividends_changed", [True, False])
+    async def test_invalidation_keeps_dividend_caches_unless_dividends_changed(self, make_account, dividends_changed):
+        """이자·입출금만 바뀐 가져오기는 종목별 배당 캐시를 남긴다(plans/213 A3)."""
+        account = make_account(data_source="KIWOOM_API", tx_import_enabled=True, tx_import_since=date(2026, 12, 1))
+        provider = MagicMock()
+        provider.fetch_cash_events = AsyncMock(return_value=[_event()])
+        db = MagicMock()
+        db.commit = AsyncMock()
+        result = svc.ImportResult(updated=1, dividends_changed=dividends_changed)
+        with (
+            patch.object(svc, "today_kst", return_value=date(2026, 12, 8)),
+            patch.object(svc, "apply_cash_events", AsyncMock(return_value=(result, {2026}))),
+            patch.object(svc, "get_durable", AsyncMock(return_value=None)),
+            patch.object(svc, "release_read_connection", AsyncMock()),
+            patch.object(svc, "invalidate_transaction_caches", AsyncMock()) as invalidate,
+        ):
+            await svc.import_account_cash_events(account, provider, db, None)
+        assert invalidate.await_args.args[2:] == (2026,)
+        assert invalidate.await_args.kwargs == {"dividends_changed": dividends_changed}
+
 
 async def test_sync_swallows_import_failure(make_account):
     """가져오기 실패가 잔고 동기화를 실패로 만들지 않는다 — Sentry에만 남긴다."""

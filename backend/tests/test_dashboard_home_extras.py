@@ -95,7 +95,7 @@ async def _home(cache, extras_result):
 
     user_id = uuid.UUID(int=1)
     with (
-        patch(f"{_AGG}.get_dashboard_summary", new=AsyncMock(return_value=dict(_SUMMARY))),
+        patch(f"{_AGG}._home_summary", new=AsyncMock(return_value=(dict(_SUMMARY), False))),
         patch(f"{_AGG}.get_settings_row", new=AsyncMock(return_value=SimpleNamespace(goal_amount=1))),
         patch(f"{_AGG}._home_extras", new=AsyncMock(return_value=extras_result)) as extras,
     ):
@@ -133,3 +133,114 @@ async def test_home_dashboard_failed_extras_cached_briefly(override_settings):
         result, _ = await _home(cache, failed)
     assert result["stock_pnl"] is None
     assert setex.call_args.args[1] == TTL_DASHBOARD_HOME_EXTRAS_FAILED
+
+
+@pytest.mark.asyncio
+async def test_home_dashboard_reports_dividend_pending(override_settings):
+    from app.core.cache_store import CacheStore
+    from app.services.portfolio.asset_aggregator import get_home_dashboard
+
+    with (
+        patch(f"{_AGG}._home_summary", new=AsyncMock(return_value=(dict(_SUMMARY), True))),
+        patch(f"{_AGG}.get_settings_row", new=AsyncMock(return_value=None)),
+        patch(f"{_AGG}._home_extras", new=AsyncMock(return_value=({}, True))),
+    ):
+        result = await get_home_dashboard(uuid.UUID(int=1), AsyncMock(), CacheStore())
+    assert result["dividend_pending"] is True
+
+
+# ── _home_summary — 콜드 배당은 기다리지 않는다(plans/213 A2) ──
+
+
+async def _home_summary_with(cache, user_id):
+    from app.services.portfolio import asset_aggregator as agg
+
+    full = AsyncMock(return_value={"estimated_annual_dividends": 120_000.0})
+    partial = AsyncMock(return_value={"estimated_annual_dividends": None})
+    warm = AsyncMock()
+    with (
+        patch(f"{_AGG}.get_dashboard_summary", new=full),
+        patch(f"{_AGG}._compute_dashboard_summary", new=partial),
+        patch(f"{_AGG}._warm_dashboard_summary", new=warm),
+    ):
+        result = await agg._home_summary(user_id, AsyncMock(), cache)
+        # 띄운 데우기 작업이 patch 안에서 끝나게 한다
+        for task in list(agg._dividend_warmups.values()):
+            await task
+    return result, full, partial, warm
+
+
+@pytest.mark.asyncio
+async def test_home_summary_cold_dividends_returns_partial_and_warms_once(override_settings):
+    from app.core.cache_store import CacheStore
+
+    user_id = uuid.uuid4()
+    (summary, pending), full, partial, warm = await _home_summary_with(CacheStore(), user_id)
+    assert pending is True
+    assert summary["estimated_annual_dividends"] is None
+    full.assert_not_awaited()  # 요청은 배당 외부 체인을 기다리지 않는다
+    assert partial.await_args.kwargs == {"pending_dividends": True}
+    warm.assert_awaited_once()
+    assert warm.await_args.args[0] == user_id
+
+
+@pytest.mark.asyncio
+async def test_home_summary_waits_when_dividends_cached(override_settings):
+    from app.core.cache_store import CacheStore
+    from app.utils.cache_keys import dividend_summary_key, set_cached_json
+
+    user_id = uuid.uuid4()
+    cache = CacheStore()
+    await set_cached_json(cache, dividend_summary_key(user_id), {"estimated_annual": 1.0}, 60)
+    (summary, pending), full, partial, warm = await _home_summary_with(cache, user_id)
+    assert pending is False
+    assert summary["estimated_annual_dividends"] == 120_000.0
+    partial.assert_not_awaited()
+    warm.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_home_summary_warmup_deduped_per_user(override_settings):
+    import asyncio
+
+    from app.services.portfolio import asset_aggregator as agg
+
+    gate = asyncio.Event()
+
+    async def _slow(*_a):
+        await gate.wait()
+
+    user_id = uuid.uuid4()
+    with patch(f"{_AGG}._warm_dashboard_summary", new=AsyncMock(side_effect=_slow)) as warm:
+        agg._start_summary_warmup(user_id, None)
+        agg._start_summary_warmup(user_id, None)
+        await asyncio.sleep(0)
+        assert warm.await_count == 1
+        gate.set()
+        await agg._dividend_warmups[user_id]
+    await asyncio.sleep(0)
+    assert user_id not in agg._dividend_warmups
+
+
+@pytest.mark.asyncio
+async def test_compute_summary_pending_skips_dividends_and_cache(override_settings):
+    from datetime import date
+
+    from app.core.cache_store import CacheStore
+    from app.services.portfolio.asset_aggregator import _compute_dashboard_summary
+    from app.utils.cache_keys import dashboard_summary_key, get_cached_json
+
+    user_id = uuid.uuid4()
+    cache = CacheStore()
+    with (
+        patch(f"{_AGG}._get_scalar_init_data", new=AsyncMock(return_value=(date(2025, 1, 1), 0.0, 0.0, 0.0))),
+        patch(f"{_AGG}.get_settings_row", new=AsyncMock(return_value=None)),
+        patch(f"{_AGG}.get_dividend_summary", new=AsyncMock()) as dividends,
+        patch(f"{_AGG}.build_asset_totals", new=AsyncMock(return_value=(1_000.0, 800.0, 900.0, {"STOCK": 900.0}))),
+        patch(f"{_AGG}._calc_xirr", new=AsyncMock(return_value=(None, False))),
+    ):
+        result = await _compute_dashboard_summary(user_id, AsyncMock(), cache, pending_dividends=True)
+    dividends.assert_not_awaited()
+    assert result["estimated_annual_dividends"] is None
+    assert result["dividend_goal_achievement_pct"] is None
+    assert await get_cached_json(cache, dashboard_summary_key(user_id)) is None  # 공용 키에 부분 결과를 넣지 않는다

@@ -29,6 +29,16 @@ async def _warm_jwks() -> None:
     await asyncio.to_thread(_get_jwks_client().get_signing_keys)
 
 
+# 홈 첫 화면이 쓰지 않는 예열(환전 탭·전술 탭)은 이만큼 늦춘다 — 깨어난 직후 0.1 CPU와 yfinance 다운로드 락
+# (`_yf_download_lock`)을 첫 홈 요청과 다투지 않게(plans/213 A4)
+DEFERRED_WARMUP_DELAY_SEC = 20
+
+
+async def _run_group(tasks: dict[str, Callable[[], Awaitable[Any]]]) -> dict[str, str]:
+    results = await asyncio.gather(*(fn() for fn in tasks.values()), return_exceptions=True)
+    return {name: str(r) for name, r in zip(tasks, results, strict=True) if isinstance(r, BaseException)}
+
+
 async def run_startup_warmup() -> None:
     from app.services.fx_plan_service import fetch_usd_krw_closes
     from app.services.market_signal.market_signal_service import get_market_signal
@@ -37,18 +47,22 @@ async def run_startup_warmup() -> None:
     from app.utils.currency import fetch_usd_krw
 
     cache = await get_cache_store()
-    tasks: dict[str, Callable[[], Awaitable[Any]]] = {
+    # 홈이 바로 쓰는 것 — 환율(총자산 환산)·JWKS(인증)·시장 신호·기술적 신호(지금 할 일의 낙폭 추매)
+    immediate: dict[str, Callable[[], Awaitable[Any]]] = {
         "usd_krw": lambda: fetch_usd_krw(cache, force_refresh=True),
         "jwks": _warm_jwks,
         "market_signal": lambda: get_market_signal(cache),
         "technical_signals": lambda: get_technical_signals(cache),
+    }
+    deferred: dict[str, Callable[[], Awaitable[Any]]] = {
         # 환전 계획·추가 환전의 1년 위치 계산용 일봉 — 슬립 후 첫 진입이 Yahoo 1년 다운로드를 기다리지 않게(plans/124 C)
         "usd_krw_history": lambda: fetch_usd_krw_closes(cache),
         # 전술 탭 틸트 입력(FRED 실질금리 + QQQ/SPY 종가) — 깨어난 뒤 첫 전술 조회가 기다리지 않게(plans/125 B2)
         "tilt_inputs": lambda: get_tilt_inputs(cache),
     }
-    results = await asyncio.gather(*(fn() for fn in tasks.values()), return_exceptions=True)
-    failed = {name: str(r) for name, r in zip(tasks, results, strict=True) if isinstance(r, BaseException)}
+    failed = await _run_group(immediate)
+    await asyncio.sleep(DEFERRED_WARMUP_DELAY_SEC)
+    failed |= await _run_group(deferred)
     if failed:
         logger.warning("startup_warmup_partial", failed=failed)
     else:

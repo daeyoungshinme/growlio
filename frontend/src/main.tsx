@@ -21,6 +21,8 @@ import { getLocalStorageOrUndefined } from "./utils/safeStorage";
 import { removeLegacyDeviceKeys } from "./constants/storageKeys";
 import { setupPreloadErrorReload, setupServiceWorker } from "./lib/serviceWorker";
 import { initSentryDeferred } from "./lib/sentry";
+import { markBootOnce, markFirstFetch } from "./lib/bootTiming";
+import { QUERY_KEYS } from "./constants/queryKeys";
 import { readValidStoredToken } from "./lib/storedSession";
 import { isHomeEntryPath, prefetchDashboardData } from "./api/prefetch";
 import { shouldRetryQuery, retryDelayMs } from "./api/retryPolicy";
@@ -55,6 +57,8 @@ for (const prefix of persistQueryPrefixes()) {
   queryClient.setQueryDefaults(prefix, { gcTime: STALE_TIME.DAY });
 }
 
+markFirstFetch(queryClient, QUERY_KEYS.dashboard, "first-dashboard");
+
 // 앱 재시작 시 대시보드·포트폴리오·계좌 캐시를 즉시 표시하기 위한 persistence (24h TTL)
 const persister = createSyncStoragePersister({
   // 사이트 데이터 차단 시 window.localStorage 접근 자체가 throw해 앱이 부팅조차 못 한다 — 캐시 없이 부팅
@@ -80,6 +84,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       // 복원 직후 저장 토큰이 유효하면 바로 홈 데이터를 받기 시작한다 — 예전엔 Supabase SDK(약 200KB) 로드와 getSession을
       // 기다린 뒤에야 시작했다(plans/125 C3). 복원된 신선한 쿼리는 prefetch가 건너뛰고, checkAuth의 같은 호출은 dedupe된다
       onSuccess={() => {
+        markBootOnce("persist-restored");
         if (readValidStoredToken() && isHomeEntryPath(window.location.pathname))
           prefetchDashboardData(queryClient);
       }}

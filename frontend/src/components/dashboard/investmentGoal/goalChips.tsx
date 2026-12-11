@@ -124,8 +124,11 @@ interface GoalChipsResult {
 export function buildGoalChips({ data, expectedGoalYear }: GoalChipsInput): GoalChipsResult {
   const hasDepositGoal = data?.annual_deposit_goal != null && data.deposit_achievement_pct != null;
   const hasAssetGoal = data?.goal_amount != null && data.goal_achievement_pct != null;
+  // 콜드 서버가 배당 추정을 아직 계산 중 — 목표가 있으면 "미설정"이 아니라 "계산 중"으로 보인다(plans/213 A2)
+  const dividendPending = data?.dividend_pending === true && data.annual_dividend_goal != null;
   const hasDividendGoal =
-    data?.annual_dividend_goal != null && data.dividend_goal_achievement_pct != null;
+    (data?.annual_dividend_goal != null && data.dividend_goal_achievement_pct != null) ||
+    dividendPending;
   const actualReturnPct =
     data?.xirr_pct ?? data?.annual_return_pct ?? data?.cumulative_return_pct ?? null;
   const returnSourceLabel =
@@ -182,7 +185,14 @@ export function buildGoalChips({ data, expectedGoalYear }: GoalChipsInput): Goal
       shortLabel: "배당",
       isSet: hasDividendGoal,
       setupHref: investPlanUrl("배당 계획"),
-      content: (
+      content: dividendPending ? (
+        <>
+          <span className="text-sm font-bold text-gray-600 dark:text-gray-300">
+            목표 {fmtKrwShort(data?.annual_dividend_goal ?? 0)}원
+          </span>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">예상 배당 계산 중</p>
+        </>
+      ) : (
         <>
           <span
             className={`text-sm font-bold ${achievementColor(data?.dividend_goal_achievement_pct ?? 0)}`}
