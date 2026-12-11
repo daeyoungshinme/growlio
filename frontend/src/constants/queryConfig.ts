@@ -32,7 +32,7 @@ const PERSIST_QUERY_KEY_SET = new Set(PERSIST_QUERY_KEYS);
 
 /**
  * 변형이 많은 키는 첫 화면에 쓰는 두 번째 키만 저장한다 — 기간별·연령대 추천, 계좌별 전체 overview(`all_positions`
- * 포함 큰 응답)까지 저장하면 매 저장(2초 throttle)마다 메인 스레드 직렬화와 localStorage 용량이 커진다(plans/151 A10).
+ * 포함 큰 응답)까지 저장하면 매 저장(5초 throttle)마다 메인 스레드 직렬화와 localStorage 용량이 커진다(plans/151 A10).
  */
 const PERSIST_SUBKEYS: Readonly<Record<string, readonly string[]>> = {
   "goal-recommendation": ["overall"],

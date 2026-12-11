@@ -38,12 +38,15 @@ const InflationIndicatorList = lazy(
   () => import("../components/rebalancing/InflationIndicatorList"),
 );
 const GoalAdjustTab = lazy(() => import("../components/rebalancing/GoalAdjustTab"));
-const PortfolioManageTab = lazy(
-  () => import("../components/portfolio-analysis/PortfolioManageTab"),
-);
-const PortfolioExecutionTab = lazy(
-  () => import("../components/portfolio-analysis/PortfolioExecutionTab"),
-);
+const loadPortfolioExecutionTab = () =>
+  import("../components/portfolio-analysis/PortfolioExecutionTab");
+// 실행 탭은 포트폴리오 목록이 와서 선택 포트폴리오가 정해진 뒤에야 마운트된다 — 관리 탭 청크와 함께 받아 두어
+// "목록 → 청크 → 분석" 직렬 대기에서 청크 단계를 없앤다(plans/213 C6)
+const PortfolioManageTab = lazy(() => {
+  void loadPortfolioExecutionTab().catch(() => {});
+  return import("../components/portfolio-analysis/PortfolioManageTab");
+});
+const PortfolioExecutionTab = lazy(loadPortfolioExecutionTab);
 const RebalancingHistoryTab = lazy(() => import("../components/rebalancing/RebalancingHistoryTab"));
 
 // 탭 순서는 핵심 루프(진단 → 포트폴리오에서 분석·실행)를 앞에, 목표 자체를 바꾸는 추천·전술(목표 조정)을

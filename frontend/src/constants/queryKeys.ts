@@ -5,8 +5,9 @@ export const QUERY_KEYS = {
   portfolioOverview: (accountId?: string | null) =>
     ["portfolio-overview", accountId ?? "all"] as const,
   portfolioOverviewLite: ["portfolio-overview", "lite"] as const,
-  // 보유 종목 등락률 — overview 프리픽스 아래에 둬 동기화 무효화(보유 변경)를 같이 탄다
-  dailyChanges: ["portfolio-overview", "daily-changes"] as const,
+  // 보유 종목 등락률 — overview 프리픽스 밖에 둔다: 아래에 두면 외부 시세(Yahoo) 조회 내내 상단 로딩바(overview
+  // 프리픽스)가 떠 있었다. 보유 변경 무효화는 queryInvalidation의 HOLDINGS_QUERY_KEYS가 명시적으로 탄다(plans/213 C4)
+  dailyChanges: ["daily-changes"] as const,
   // 여러 계좌 지정 조회 — id는 정렬해 넣는다(조합 순서와 무관하게 같은 키)
   portfolioOverviewAccounts: (accountIds: string[]) =>
     ["portfolio-overview", "accounts", ...[...accountIds].sort()] as const,

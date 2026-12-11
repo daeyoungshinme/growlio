@@ -17,6 +17,7 @@ import { isHomeEntryPath, prefetchDashboardData as prefetchQueries } from "./api
 import { storageRemove } from "./utils/safeStorage";
 import { CACHE_OWNER_CHANGED_EVENT } from "./utils/cacheOwner";
 import { runWhenIdle } from "./lib/idle";
+import { loadAssetsPage } from "./lib/routePreload";
 import { readValidStoredToken } from "./lib/storedSession";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
@@ -26,7 +27,8 @@ const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
 const AuthCallbackPage = lazy(() => import("./pages/AuthCallbackPage"));
 const RebalancingPlanConfirmPage = lazy(() => import("./pages/RebalancingPlanConfirmPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
-const AssetsPage = lazy(() => import("./pages/AssetsPage"));
+// 하위 페이지(투자현황·계좌관리)를 부모 청크와 동시에 받는다(plans/213 C2)
+const AssetsPage = lazy(() => loadAssetsPage());
 const InvestPlanPage = lazy(() => import("./pages/InvestPlanPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const NotificationSettingsPage = lazy(() => import("./pages/NotificationSettingsPage"));
@@ -134,7 +136,7 @@ export default function App() {
 
   useEffect(() => {
     const handleSessionExpired = () => {
-      // clear()의 제거 이벤트를 persister가 받아 빈 상태를 다시 저장하므로(2s throttle) persist 캐시도
+      // clear()의 제거 이벤트를 persister가 받아 빈 상태를 다시 저장하므로(5s throttle) persist 캐시도
       // 사실상 비워진다 — 공용 기기에서 다음 사용자에게 이전 데이터가 보이지 않는 쪽이라 의도대로 둔다.
       // 저장소 키 자체 삭제는 명시적 로그아웃(useLogout.ts)·탈퇴에서 한다.
       queryClient.clear();

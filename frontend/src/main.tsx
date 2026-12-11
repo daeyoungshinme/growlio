@@ -75,7 +75,9 @@ const persister = createSyncStoragePersister({
   // 사이트 데이터 차단 시 window.localStorage 접근 자체가 throw해 앱이 부팅조차 못 한다 — 캐시 없이 부팅
   storage: getLocalStorageOrUndefined(),
   key: PERSIST_CACHE_KEY,
-  throttleTime: 2000,
+  // 저장 대상(전 계좌 overview 포함)을 통째로 JSON.stringify해 localStorage에 쓴다 — 저사양 폰에서 갱신마다 메인
+  // 스레드를 잡지 않게 묶음 간격을 늘렸다(plans/213 C7). 닫기 직전 5초 안의 변경은 다음 부팅에 서버에서 다시 받는다
+  throttleTime: 5000,
   // localStorage 용량 초과(QuotaExceededError) 시 가장 오래된 쿼리부터 제거하고 재시도
   retry: removeOldestQuery,
 });

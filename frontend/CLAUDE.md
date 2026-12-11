@@ -60,11 +60,14 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 - `api/retryPolicy.ts` — 전역 쿼리 재시도(`main.tsx`). 네트워크·타임아웃·5xx·429만 1회, 4xx는 즉시 실패.
 - `api/fetchAllPages.ts` — skip/limit 목록을 끝까지 받는다. **목록 전체를 걸러 쓰거나 합계를 내는 화면은 이걸로** — 기본 limit(100)만 받으면 합계가 조용히 줄어든다.
 
-- **인증**: 로그인·가입·갱신은 전부 Supabase Auth. 백엔드는 JWKS 검증만 — 별도 "백엔드 JWT" 없음.
+- **인증**: 로그인·가입·갱신은 전부 Supabase Auth. 백엔드는 JWKS 검증만 — 별도 "백엔드 JWT" 없음. `api/client.ts`는 토큰 만료 시각도 캐시해 60초 안에 만료되면 요청 전에 한 번 갱신한다(복귀 직후 401 왕복 방지). 저장 토큰이 유효한 부팅은 SDK 로드·`checkAuth`가 유휴 시간으로 밀린다
 - `lib/supabase.ts` — `await getSupabase()`로 지연 로드(supabase-js ~200KB). **동기 `supabase` export 없음.** 토큰 첨부·갱신은 `api/client.ts` 소관. 세션은 localStorage 평문 — 쿠키 전환 보류 결정은 `docs/plans/28-localstorage-token-decision.md`.
 - `lib/storedSession.ts` — 저장된 `sb-*-auth-token`을 SDK 없이 동기로 읽어 부팅 시 토큰 시드.
 - `lib/sentry.ts` — 지연 초기화. **앱 코드는 `@sentry/react`를 직접 import 금지**(엔트리 청크로 다시 끌려옴). 메일 링크 승인 토큰(`plan-confirm?token=`·`/plan-actions/`)은 `lib/sentryScrub.ts`가 이벤트·트랜잭션·breadcrumb에서 가린다(백엔드 `redact_url_path`와 같은 규칙). Referer로는 애초에 안 나가게 `Referrer-Policy: strict-origin` — `vercel.json` 헤더와 `index.html` meta(SW precache 응답엔 헤더가 없다) **둘 다** 같은 값으로
 - `lib/serviceWorker.ts` — 웹에서만 SW 등록, Capacitor에선 해제.
+- `lib/idle.ts` `runWhenIdle` — 부팅에 필요 없는 로드(SDK·탭 청크·Sentry)를 유휴 시간에. iOS Safari엔 `requestIdleCallback`이 없어 지연 타이머로 폴백
+- `lib/routePreload.ts` — 하단 탭 페이지 청크 로더. **`App.tsx` lazy와 `BottomNav` 선행 로드가 같은 로더를 쓴다** — 자산 탭은 하위 페이지(투자현황·계좌관리)를 부모와 함께 받는다(`loadAssetsPage`)
+- `lib/bootTiming.ts` — 부팅 구간 `performance.measure`(`growlio:*`). 따로 전송하지 않는다(Sentry 페이지 로드 트레이스·개발자도구 성능 탭)
 - `context/ExchangeRateContext.tsx` — 환율을 컨텍스트로 공유. 컴포넌트는 컨텍스트 훅을 직접 쓰지 말고 `useExchangeRate()`로 읽는다. 환율을 함께 받는 다른 응답(환전 계획 등)은 `utils/sharedUsdRate.syncSharedUsdRate`로 전역 환율을 맞춘다(실환율·더 새로운 값만).
 - `asset_type_allocation`은 백엔드가 전 유형을 주고 PortfolioPage가 STOCK만 필터 — 의도된 동작.
 - 홈은 `/dashboard` 하나로 주식 평가손익(`stock_pnl`)·목표 달성 예상월(`goal_expected_month`)까지 받는다 — lite overview·적립 분석을 홈에서 다시 조회하지 말 것.
@@ -128,7 +131,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 
 - 키 정의는 `constants/queryKeys.ts` 하나 — 문자열 하드코딩 금지, 전부 `QUERY_KEYS`에서 import.
 - 계좌·연도별로 분기되는 키는 무효화 전용 `xxxBase` 프리픽스 키(`portfolioOverviewBase`, `transactionsBase`, `taxSummaryBase` 등)가 따로 있다 — **무효화는 항상 Base 키로**(특정 accountId 키만 지우면 다른 조합이 stale).
-- 여러 화면이 같은 키로 조회하는 쿼리는 `src/api/queryOptions.ts` 공용 정의 사용 — 쓰기 전에 거기 이미 있는지 확인. `useQuery(portfoliosQuery)`, 조건부는 `{ ...portfoliosQuery, enabled }`. 화면마다 queryFn·staleTime을 다시 적지 말 것(덮어쓰기는 이유가 있을 때만). 새 공용 쿼리도 여기에. 부팅·로그인 프리페치 목록은 `src/api/prefetch.ts` 하나(부팅은 `isHomeEntryPath`일 때만 — 딥링크 진입 화면과 경쟁하지 않게).
+- 여러 화면이 같은 키로 조회하는 쿼리는 `src/api/queryOptions.ts` 공용 정의 사용 — 쓰기 전에 거기 이미 있는지 확인. `useQuery(portfoliosQuery)`, 조건부는 `{ ...portfoliosQuery, enabled }`. 화면마다 queryFn·staleTime을 다시 적지 말 것(덮어쓰기는 이유가 있을 때만). 새 공용 쿼리도 여기에. 부팅·로그인 프리페치 목록은 `src/api/prefetch.ts` 하나(부팅은 `isHomeEntryPath`일 때만 — 딥링크 진입 화면과 경쟁하지 않게). 하단 탭을 누르는 순간의 탭별 목록은 같은 파일 `prefetchForTab` — 탭 첫 화면 쿼리를 바꾸면 여기도.
 
 **캐시 무효화 (`src/utils/queryInvalidation.ts`)** — 컴포넌트·훅에서 `queryClient.invalidateQueries()` 직접 호출 금지. 새 함수는 `invalidate<Domain>Data(queryClient)` 형태로 여기에 추가. 각 함수의 정확한 대상은 소스 확인.
 
