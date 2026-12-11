@@ -23,13 +23,24 @@ import { setupPreloadErrorReload, setupServiceWorker } from "./lib/serviceWorker
 import { initSentryDeferred } from "./lib/sentry";
 import { markBootOnce, markFirstFetch } from "./lib/bootTiming";
 import { QUERY_KEYS } from "./constants/queryKeys";
-import { readValidStoredToken } from "./lib/storedSession";
+import { hasStoredSession, readValidStoredToken } from "./lib/storedSession";
 import { isHomeEntryPath, prefetchDashboardData } from "./api/prefetch";
 import { shouldRetryQuery, retryDelayMs } from "./api/retryPolicy";
 
 setupServiceWorker();
 setupPreloadErrorReload();
 removeLegacyDeviceKeys();
+
+// 저장 세션은 있는데 토큰이 만료됐으면 첫 API가 Supabase 토큰 갱신을 기다린다 — 그 연결(DNS·TLS)을 SDK 로드와
+// 겹쳐 미리 연다(plans/213 B3). 토큰이 유효한 부팅은 Supabase를 바로 부르지 않아 열지 않는다
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+if (supabaseUrl && hasStoredSession() && !readValidStoredToken()) {
+  const link = document.createElement("link");
+  link.rel = "preconnect";
+  link.href = new URL(supabaseUrl).origin;
+  link.crossOrigin = "anonymous";
+  document.head.appendChild(link);
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {

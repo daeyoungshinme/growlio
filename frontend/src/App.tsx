@@ -16,6 +16,8 @@ import BiometricGuard from "./components/common/BiometricGuard";
 import { isHomeEntryPath, prefetchDashboardData as prefetchQueries } from "./api/prefetch";
 import { storageRemove } from "./utils/safeStorage";
 import { CACHE_OWNER_CHANGED_EVENT } from "./utils/cacheOwner";
+import { runWhenIdle } from "./lib/idle";
+import { readValidStoredToken } from "./lib/storedSession";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const RegisterPage = lazy(() => import("./pages/RegisterPage"));
@@ -123,7 +125,11 @@ export default function App() {
 
   useEffect(() => {
     // 세션이 감지되는 순간(localStorage, 네트워크 전) prefetch를 /auth/me와 병렬 실행
-    void checkAuth(prefetchDashboardData);
+    const run = () => void checkAuth(prefetchDashboardData);
+    // 낙관적 로그인 + 유효한 저장 토큰이면 화면과 API가 SDK 없이 돈다 — SDK(약 200KB) 로드·세션 확인을 첫 렌더·
+    // 데이터 요청과 경쟁시키지 않고 유휴 시간에(plans/213 B2). 홈 데이터는 persist 복원 직후 이미 받기 시작한다
+    if (useAuthStore.getState().isAuthenticated && readValidStoredToken()) runWhenIdle(run);
+    else run();
   }, [checkAuth, prefetchDashboardData]);
 
   useEffect(() => {

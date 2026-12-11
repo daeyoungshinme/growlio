@@ -30,6 +30,7 @@ describe("prefetchDashboardData", () => {
       QUERY_KEYS.exchangeRate,
       QUERY_KEYS.actionItems,
       QUERY_KEYS.challenges,
+      QUERY_KEYS.portfolios,
     ]);
   });
 });

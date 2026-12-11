@@ -5,6 +5,7 @@ import {
   challengesQuery,
   dashboardQuery,
   exchangeRateQuery,
+  portfoliosQuery,
 } from "@/api/queryOptions";
 
 /**
@@ -20,6 +21,8 @@ export function prefetchDashboardData(qc: QueryClient): void {
   void qc.prefetchQuery(exchangeRateQuery);
   void qc.prefetchQuery(actionItemsQuery);
   void qc.prefetchQuery(challengesQuery);
+  // 홈 첫 화면의 새 사용자 판정·목표 포트폴리오 배너가 쓴다 — 페이지 청크를 받은 뒤에야 시작하지 않게(plans/213 B5)
+  void qc.prefetchQuery(portfoliosQuery);
 }
 
 // App.tsx 라우트 중 홈이 아닌 화면 — 여기 없는 경로("/", "/dashboard", 모르는 경로)는 홈으로 간다
