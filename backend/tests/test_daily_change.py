@@ -20,24 +20,24 @@ _MOD = "app.services.market_data.daily_change"
 
 class TestNaverDailyChange:
     def test_parses_ratio(self, override_settings):
-        from app.services.market_data.price_sync_sources import sync_naver_daily_change
+        from app.services.market_data.price_sync_sources import sync_naver_quote
 
         with patch(
             "app.services.market_data.price_sync_sources.naver_get_json",
             return_value={"fluctuationsRatio": "-1.43"},
         ):
-            assert sync_naver_daily_change("005930") == -1.43
+            assert sync_naver_quote("005930")[1] == -1.43
 
     def test_missing_or_failure_is_none(self, override_settings):
-        from app.services.market_data.price_sync_sources import sync_naver_daily_change
+        from app.services.market_data.price_sync_sources import sync_naver_quote
 
         with patch("app.services.market_data.price_sync_sources.naver_get_json", return_value={}):
-            assert sync_naver_daily_change("005930") is None
+            assert sync_naver_quote("005930")[1] is None
         with patch(
             "app.services.market_data.price_sync_sources.naver_get_json",
             side_effect=requests.ConnectionError("down"),
         ):
-            assert sync_naver_daily_change("005930") is None
+            assert sync_naver_quote("005930")[1] is None
 
 
 class TestYahooDailyChanges:
@@ -70,13 +70,14 @@ class TestYahooDailyChanges:
 @pytest.mark.asyncio
 async def test_domestic_naver_then_yahoo_for_rest_and_caches_zero(override_settings):
     from app.services.market_data.daily_change import fetch_daily_changes
-    from app.utils.cache_keys import daily_change_key
+    from app.utils.cache_keys import current_price_key, daily_change_key
 
     cache = CacheStore()
-    naver = MagicMock(side_effect=lambda t: {"005930": 0.0}.get(t))  # 069500은 Naver 실패
+    # 069500은 Naver 실패
+    naver = MagicMock(side_effect=lambda t: {"005930": (70000.0, 0.0)}.get(t, (None, None)))
     yahoo = AsyncMock(return_value={"069500": -0.69, "SPY": 1.2})
     with (
-        patch(f"{_MOD}.sync_naver_daily_change", naver),
+        patch(f"{_MOD}.sync_naver_quote", naver),
         patch(f"{_MOD}.fetch_yahoo_daily_changes", yahoo),
     ):
         out = await fetch_daily_changes([("005930", "kospi"), ("069500", "KOSPI"), ("SPY", "AMEX")], cache)
@@ -85,6 +86,9 @@ async def test_domestic_naver_then_yahoo_for_rest_and_caches_zero(override_setti
     assert yahoo.await_args.args[0] == [("069500", "KOSPI"), ("SPY", "AMEX")]
     # 0%도 값이다 — falsy로 캐시를 건너뛰지 않는다
     assert await cache.get(daily_change_key("005930", "KOSPI")) == "0.0"
+    # 같은 Naver 응답의 현재가는 현재가 캐시에도 넣는다 — 실패한 종목은 넣지 않는다
+    assert await cache.get(current_price_key("005930", "KOSPI")) == "70000.0"
+    assert await cache.get(current_price_key("069500", "KOSPI")) is None
 
 
 @pytest.mark.asyncio

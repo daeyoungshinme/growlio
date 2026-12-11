@@ -95,7 +95,7 @@ class TestFetchPricesBatch:
         mock_db.scalar = AsyncMock(return_value=None)
 
         with (
-            patch("app.services.market_data.price_service.sync_naver_price", return_value=286000.0),
+            patch("app.services.market_data.price_service.sync_naver_quote", return_value=(286000.0, 1.5)),
             patch("app.services.market_data.yahoo_price._sync_yahoo_batch") as mock_yahoo_batch,
         ):
             from app.services.market_data.price_service import fetch_prices_batch
@@ -104,6 +104,33 @@ class TestFetchPricesBatch:
 
         assert result.get("005930") == 286000.0
         mock_yahoo_batch.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_domestic_quote_also_caches_daily_change(self, mock_db, override_settings):
+        """plans/213 후속 — 같은 Naver 응답의 등락률(0% 포함)을 등락률 캐시에 넣어 두 번 부르지 않는다."""
+        import uuid
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from app.core.cache_store import CacheStore
+        from app.services.market_data.daily_change import fetch_daily_changes
+        from app.services.market_data.price_service import fetch_prices_batch
+        from app.utils.cache_keys import daily_change_key
+
+        cache = CacheStore()
+        mock_db.scalar = AsyncMock(return_value=None)
+        quote = MagicMock(side_effect=lambda t: {"005930": (70000.0, 0.0), "000660": (200000.0, None)}[t])
+        with patch("app.services.market_data.price_service.sync_naver_quote", quote):
+            prices = await fetch_prices_batch(uuid.uuid4(), [("005930", "kospi"), ("000660", "KOSPI")], mock_db, cache)
+
+        assert prices == {"005930": 70000.0, "000660": 200000.0}
+        assert await cache.get(daily_change_key("005930", "KOSPI")) == "0.0"
+        assert await cache.get(daily_change_key("000660", "KOSPI")) is None  # 등락률 없으면 넣지 않는다
+
+        naver = MagicMock()
+        with patch("app.services.market_data.daily_change.sync_naver_quote", naver):
+            changes = await fetch_daily_changes([("005930", "KOSPI")], cache)
+        assert changes == {"005930": 0.0}
+        naver.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_actions_runner_skips_kis_fallback(self, mock_db, mock_cache, override_settings):
@@ -363,7 +390,7 @@ class TestDomesticPriceFallback:
         from unittest.mock import patch
 
         with (
-            patch("app.services.market_data.price_service.sync_naver_price", return_value=286000.0),
+            patch("app.services.market_data.price_service.sync_naver_quote", return_value=(286000.0, 1.5)),
             patch("app.services.market_data.price_service.sync_pykrx_price") as mock_pykrx,
         ):
             from app.services.market_data.price_service import domestic_price_fallback
@@ -380,7 +407,7 @@ class TestDomesticPriceFallback:
         from unittest.mock import patch
 
         with (
-            patch("app.services.market_data.price_service.sync_naver_price", return_value=None),
+            patch("app.services.market_data.price_service.sync_naver_quote", return_value=(None, None)),
             patch("app.services.market_data.price_service.sync_pykrx_price", return_value=284000.0),
         ):
             from app.services.market_data.price_service import domestic_price_fallback
@@ -396,7 +423,7 @@ class TestDomesticPriceFallback:
         from unittest.mock import patch
 
         with (
-            patch("app.services.market_data.price_service.sync_naver_price", return_value=None),
+            patch("app.services.market_data.price_service.sync_naver_quote", return_value=(None, None)),
             patch("app.services.market_data.price_service.sync_pykrx_price", return_value=None),
         ):
             from app.services.market_data.price_service import domestic_price_fallback
@@ -426,7 +453,7 @@ class TestPriceMissCache:
             patch(
                 f"{ps}.domestic_price_fallback",
                 new_callable=AsyncMock,
-                side_effect=lambda t, _loop: 70000.0 if t == "005930" else None,
+                side_effect=lambda t, _loop, **_kw: 70000.0 if t == "005930" else None,
             ) as domestic,
             patch(f"{ps}.fetch_yahoo_batch", new_callable=AsyncMock, return_value={}) as yahoo,
         ):

@@ -25,7 +25,7 @@ from app.core.config import settings
 from app.models.asset import AssetAccount
 from app.services.accounts._account_queries import active_accounts_stmt
 from app.services.accounts.credential_service import decrypt_kis_credentials
-from app.services.market_data.price_sync_sources import sync_naver_price, sync_pykrx_price
+from app.services.market_data.price_sync_sources import sync_naver_quote, sync_pykrx_price
 from app.services.market_data.yahoo_price import (
     _sync_pykrx_returns_batch,
     fetch_yahoo_batch,
@@ -40,6 +40,7 @@ from app.utils.cache_keys import (
     TTL_PRICE_RETURN,
     CacheStoreType,
     current_price_key,
+    daily_change_key,
     price_miss_key,
     price_miss_suspect_key,
     price_return_key,
@@ -55,20 +56,30 @@ _DOMESTIC_PRICE_CONCURRENCY = 4
 _domestic_price_sem = asyncio.Semaphore(_DOMESTIC_PRICE_CONCURRENCY)
 
 
-async def _bounded_domestic_price(ticker: str, loop: asyncio.AbstractEventLoop) -> float | None:
+async def _bounded_domestic_price(
+    ticker: str, loop: asyncio.AbstractEventLoop, change_sink: dict[str, float] | None = None
+) -> float | None:
     async with _domestic_price_sem:
-        return await domestic_price_fallback(ticker, loop)
+        return await domestic_price_fallback(ticker, loop, change_sink=change_sink)
 
 
-async def domestic_price_fallback(ticker: str, loop: asyncio.AbstractEventLoop) -> float | None:
-    """국내 종목 전용 폴백: Naver Finance → pykrx 순으로 시도."""
+async def domestic_price_fallback(
+    ticker: str, loop: asyncio.AbstractEventLoop, *, change_sink: dict[str, float] | None = None
+) -> float | None:
+    """국내 종목 전용 폴백: Naver Finance → pykrx 순으로 시도.
+
+    `change_sink`를 주면 같은 Naver 응답의 전일 대비 등락률을 담는다 — 호출부가 등락률 캐시도 채워 종목 현황이
+    같은 API를 다시 부르지 않게(plans/213 후속).
+    """
     try:
-        price = await naver_circuit.call(loop.run_in_executor, None, partial(sync_naver_price, ticker))
+        price, change = await naver_circuit.call(loop.run_in_executor, None, partial(sync_naver_quote, ticker))
     except CircuitOpenError:
-        price = None
+        price, change = None, None
     except Exception as e:
         logger.warning("naver_price_failed", ticker=ticker, error=str(e))
-        price = None
+        price, change = None, None
+    if change_sink is not None and change is not None:
+        change_sink[ticker] = change
     if price:
         return price
 
@@ -174,6 +185,21 @@ async def _write_cached_prices(
     )
 
 
+async def _write_cached_daily_changes(
+    cache: CacheStoreType, tickers: list[tuple[str, str]], changes: dict[str, float]
+) -> None:
+    """현재가와 함께 받은 등락률을 종목 현황(`market_data/daily_change`)의 캐시에 넣는다 — 0%도 값이다."""
+    if not cache or not changes:
+        return
+    await asyncio.gather(
+        *(
+            cache.set(daily_change_key(t, m.upper()), str(changes[t]), ex=TTL_PRICE_CURRENT)
+            for t, m in tickers
+            if t in changes
+        )
+    )
+
+
 async def fetch_prices_batch(
     user_id: uuid.UUID,
     tickers: list[tuple[str, str]],
@@ -200,10 +226,12 @@ async def fetch_prices_batch(
     public_targets = [(t, m) for t, m in remaining if t not in known_misses]
 
     domestic = [(t, m) for t, m in public_targets if m.upper() in DOMESTIC_MARKETS]
+    changes: dict[str, float] = {}
     if domestic:
         domestic_results = await asyncio.gather(
-            *(_bounded_domestic_price(t, loop) for t, _ in domestic), return_exceptions=True
+            *(_bounded_domestic_price(t, loop, changes) for t, _ in domestic), return_exceptions=True
         )
+        await _write_cached_daily_changes(cache, domestic, changes)
         for (ticker, _), result in zip(domestic, domestic_results, strict=False):
             if isinstance(result, (int, float)) and result > 0:
                 price_map[ticker] = float(result)
