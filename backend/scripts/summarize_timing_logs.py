@@ -7,6 +7,8 @@ Render 대시보드 Logs에서 복사한 텍스트(또는 `render logs` 출력)�
 
 - `http_request` 줄은 라우트 경로별 건수·p50·p95·최대 `duration_ms`와 평균 `db_queries`.
 - `*_timing` 줄(대시보드·overview·총자산·할 일·이탈·목표 추천·환전 계획)은 이벤트별 `total_ms`·단계 `*_ms` p50·p95.
+- `app_started`·`cold_start_first_request`(plans/213): 기동 CPU(import 비용)·기동 뒤 첫 API까지의 시간 — 슬립에서 깨어날
+  때마다 한 번씩 남는다.
 - `--by-request`: request_id별로 한 요청 안에서 몇 번 계산됐는지(같은 함수가 중복 호출되는지) 센다.
 
 structlog ConsoleRenderer 형식(`... [info     ] 이벤트  key=value ...`)과 색상 코드가 섞인 줄을 모두 읽는다.
@@ -68,6 +70,7 @@ class _Collected:
     queries: dict[str, list[float]] = field(default_factory=lambda: defaultdict(list))
     timings: dict[str, dict[str, list[float]]] = field(default_factory=lambda: defaultdict(lambda: defaultdict(list)))
     per_request: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+    cold_starts: dict[str, list[float]] = field(default_factory=lambda: defaultdict(list))
 
 
 def _collect_request(c: _Collected, fields: dict[str, str], path_filter: str | None) -> None:
@@ -90,6 +93,13 @@ def _collect_timing(c: _Collected, event: str, fields: dict[str, str]) -> None:
         c.per_request[fields["request_id"]][event] += 1
 
 
+# 콜드 스타트 이벤트와 요약할 필드(plans/213 배치 0)
+_COLD_START_FIELDS = {
+    "app_started": ("startup_cpu_ms",),
+    "cold_start_first_request": ("since_ready_ms", "duration_ms"),
+}
+
+
 def _collect(lines: Iterable[str], path_filter: str | None, event_filter: str | None) -> _Collected:
     c = _Collected()
     for line in lines:
@@ -101,6 +111,11 @@ def _collect(lines: Iterable[str], path_filter: str | None, event_filter: str | 
             _collect_request(c, fields, path_filter)
         elif event.endswith("_timing") and (not event_filter or event == event_filter):
             _collect_timing(c, event, fields)
+        elif event in _COLD_START_FIELDS:
+            for key in _COLD_START_FIELDS[event]:
+                n = _num(fields.get(key))
+                if n is not None:
+                    c.cold_starts[f"{event}.{key}"].append(n)
     return c
 
 
@@ -118,6 +133,12 @@ def _render_timings(c: _Collected) -> list[str]:
     for event, keys in sorted(c.timings.items()):
         for key, values in sorted(keys.items(), key=lambda kv: kv[0] != "total_ms"):
             out.append(_row(f"{event}.{key}", values))
+    return out
+
+
+def _render_cold_starts(c: _Collected) -> list[str]:
+    out = ["", "== 콜드 스타트 (ms) =="]
+    out.extend(_row(label, values) for label, values in sorted(c.cold_starts.items()))
     return out
 
 
@@ -139,6 +160,8 @@ def summarize(lines: Iterable[str], path_filter: str | None, event_filter: str |
         out.extend(_render_requests(c))
     if c.timings:
         out.extend(_render_timings(c))
+    if c.cold_starts:
+        out.extend(_render_cold_starts(c))
     if by_request and c.per_request:
         out.extend(_render_repeated(c))
     return "\n".join(out) if out else "일치하는 로그 줄이 없습니다"
