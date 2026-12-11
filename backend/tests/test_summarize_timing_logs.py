@@ -48,3 +48,18 @@ def test_summarize_groups_ids_and_counts_repeated_calls():
     assert "portfolio_overview_timing.total_ms" in out
     assert "portfolio_overview_timing" in out.split("2번 이상")[1]
     assert "asset_totals_timing" not in out.split("2번 이상")[1]
+
+
+def test_summarize_cold_start_events():
+    """기동 CPU·기동 뒤 첫 API 시간을 콜드 스타트 구간으로 요약한다(plans/213 배치 0)."""
+    lines = [
+        _render("app_started", env="production", scheduler_scope="all", startup_cpu_ms=4200),
+        _render("cold_start_first_request", path="/api/v1/dashboard", since_ready_ms=900, duration_ms=3100),
+        _render("app_started", env="production", scheduler_scope="all", startup_cpu_ms=3800),
+    ]
+    out = summarize_timing_logs.summarize(lines, None, None, False)
+    assert "== 콜드 스타트 (ms) ==" in out
+    assert "app_started.startup_cpu_ms" in out
+    assert "n=   2" in out.split("app_started.startup_cpu_ms")[1].splitlines()[0]
+    assert "cold_start_first_request.duration_ms" in out
+    assert "cold_start_first_request.since_ready_ms" in out
