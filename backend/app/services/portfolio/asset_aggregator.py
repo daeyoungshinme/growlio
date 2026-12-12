@@ -36,6 +36,7 @@ from app.utils.cache_keys import (
     dashboard_home_extras_key,
     dashboard_summary_key,
     dividend_summary_key,
+    dividend_ticker_summary_key,
     get_cached_json,
     monthly_trend_key,
     set_cached_json,
@@ -455,11 +456,14 @@ async def _home_summary(user_id: uuid.UUID, db: AsyncSession, cache: CacheStoreT
     콜드 캐시에서 요약은 종목마다 배당 외부 체인(Naver→Yahoo→KIS→…)을 기다려 첫 홈이 수 초~수십 초 걸렸다.
     배당 요약이 아직 없으면 배당 칸만 비운 부분 요약을 바로 돌려주고, 전체 요약은 별도 세션에서 데운다 —
     프론트는 `dividend_pending`인 동안 다시 받는다(plans/213 A2, 151 B2). 공용 `get_dashboard_summary`는 그대로다.
+    동기화·입출금은 배당 요약만 지우고 종목별 배당 캐시(외부 조회 결과)는 남긴다 — 그게 있으면 DB 집계만 남아
+    기다린다. 안 그러면 동기화할 때마다 배당 칸이 "계산 중"으로 돌아간다(plans/215 A1).
     """
     if cache is None or await get_cached_json(cache, dashboard_summary_key(user_id)) is not None:
         return await get_dashboard_summary(user_id, db, cache), False
-    if await get_cached_json(cache, dividend_summary_key(user_id)) is not None:
-        return await get_dashboard_summary(user_id, db, cache), False
+    for key in (dividend_summary_key(user_id), dividend_ticker_summary_key(user_id, today_kst().year)):
+        if await get_cached_json(cache, key) is not None:
+            return await get_dashboard_summary(user_id, db, cache), False
     _start_summary_warmup(user_id, cache)
     return await _compute_dashboard_summary(user_id, db, cache, pending_dividends=True), True
 
