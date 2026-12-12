@@ -183,7 +183,7 @@ export default function TaxPlannerSection({ positions, realized, realizedFailed,
             value={realizedAbsInput}
             onChange={(e) => applyRealized(e.target.value.replace(/-/g, ""), realizedSign)}
             placeholder={autoRealized !== null ? String(Math.round(autoRealized)) : "0"}
-            className={`flex-1 sm:flex-none sm:w-36 min-w-0 ${TOUCH_HEIGHT_MIN} border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-50 rounded-lg px-3 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500`}
+            className={`flex-1 sm:flex-none sm:w-36 min-w-32 ${TOUCH_HEIGHT_MIN} border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-50 rounded-lg px-3 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500`}
           />
           {isManualRealized && alreadyRealized !== 0 && (
             <span className={`text-xs font-medium ${pnlColor(alreadyRealized)}`}>
@@ -211,8 +211,8 @@ export default function TaxPlannerSection({ positions, realized, realizedFailed,
               style={{ width: `${deductionUsedPct}%` }}
             />
           </div>
-          <div className="flex flex-wrap items-start justify-between gap-y-1">
-            <div className="flex-1 min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 break-keep">
+            <div className="min-w-0">
               {alreadyRealized < taxDeduction ? (
                 <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
                   공제 잔여 {fmtKrw(remainingDeduction)} — 세금 없이 이만큼 더 수익 실현 가능

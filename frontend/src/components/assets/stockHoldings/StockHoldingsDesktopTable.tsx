@@ -198,7 +198,7 @@ export default function StockHoldingsDesktopTable({
                   }`}
                   onClick={hasMultiple ? () => onToggle(key) : undefined}
                 >
-                  <td className="py-3 px-5 sticky left-0 z-10 bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-700">
+                  <td className="py-3 px-5 min-w-[190px] sticky left-0 z-10 bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-700">
                     <div className="flex items-center gap-2">
                       {hasMultiple ? (
                         <button
@@ -231,10 +231,10 @@ export default function StockHoldingsDesktopTable({
                   <td className="py-3 px-4 text-right text-xs font-medium">
                     {agg.total_qty.toLocaleString("ko-KR")}
                   </td>
-                  <td className="py-3 px-4 text-right text-xs text-gray-500 dark:text-gray-400">
+                  <td className="py-3 px-4 text-right text-xs whitespace-nowrap text-gray-500 dark:text-gray-400">
                     {fmtKrwPrice(agg.weighted_avg_price)}
                   </td>
-                  <td className="py-3 px-4 text-right text-xs font-medium">
+                  <td className="py-3 px-4 text-right text-xs font-medium whitespace-nowrap">
                     {fmtKrwPrice(agg.current_price)}
                     <DayChange pct={dayChangeMap?.[key]} className="block text-[11px]" />
                   </td>
@@ -242,10 +242,10 @@ export default function StockHoldingsDesktopTable({
                     {fmtKrwShort(agg.total_value_krw)}원
                   </td>
                   <td
-                    className={`py-3 px-4 text-right text-xs font-medium ${pnlColor(agg.total_pnl)}`}
+                    className={`py-3 px-4 text-right text-xs font-medium whitespace-nowrap ${pnlColor(agg.total_pnl)}`}
                   >
                     {fmtSigned(agg.total_pnl, fmtKrwShort)}원
-                    <span className="font-bold">({fmtPct(agg.pnl_pct)})</span>
+                    <span className="block font-bold">({fmtPct(agg.pnl_pct)})</span>
                   </td>
                   <td className="py-3 px-4 text-right">
                     <div className="flex items-center justify-end gap-1.5">
@@ -291,16 +291,18 @@ export default function StockHoldingsDesktopTable({
                       <td className="py-2 px-4 text-right text-xs text-gray-500 dark:text-gray-400">
                         {sub.qty.toLocaleString("ko-KR")}
                       </td>
-                      <td className="py-2 px-4 text-right text-xs text-gray-400 dark:text-gray-500">
+                      <td className="py-2 px-4 text-right text-xs whitespace-nowrap text-gray-400 dark:text-gray-500">
                         {fmtKrwPrice(sub.avg_price)}
                       </td>
-                      <td className="py-2 px-4 text-right text-xs text-gray-500 dark:text-gray-400">
+                      <td className="py-2 px-4 text-right text-xs whitespace-nowrap text-gray-500 dark:text-gray-400">
                         {fmtKrwPrice(sub.current_price)}
                       </td>
                       <td className="py-2 px-4 text-right text-xs text-gray-600 dark:text-gray-400">
                         {fmtKrwShort(sub.value_krw)}원
                       </td>
-                      <td className={`py-2 px-4 text-right text-xs ${pnlColor(sub.pnl)}`}>
+                      <td
+                        className={`py-2 px-4 text-right text-xs whitespace-nowrap ${pnlColor(sub.pnl)}`}
+                      >
                         <div>{fmtSigned(sub.pnl, fmtKrwShort)}원</div>
                         <div className="font-medium">{fmtPct(sub.pnl_pct)}</div>
                       </td>

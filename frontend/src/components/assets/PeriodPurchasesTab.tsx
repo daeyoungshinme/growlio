@@ -17,7 +17,7 @@ import { QUERY_KEYS } from "@/constants/queryKeys";
 import { STALE_TIME } from "@/constants/queryConfig";
 import { INPUT_SM } from "@/constants/inputStyles";
 import { TOUCH_TARGET_COMPACT_MOBILE_ONLY, TOUCH_TARGET_MIN } from "@/constants/uiSizes";
-import { fmtKrw, fmtKrwPrice, fmtPct } from "@/utils/format";
+import { fmtKrw, fmtKrwPrice, fmtPct, fmtSigned } from "@/utils/format";
 import { pnlColor } from "@/utils/colors";
 import { marketLabel } from "@/constants/markets";
 
@@ -167,11 +167,11 @@ export default function PeriodPurchasesTab({ accounts }: Props) {
               <Stat label="현재 평가금액" value={fmtKrw(summary.value_krw)} />
               <Stat
                 label="손익"
-                value={fmtKrw(summary.total_pnl_krw)}
+                value={fmtSigned(summary.total_pnl_krw, fmtKrw)}
                 className={pnlColor(summary.total_pnl_krw)}
                 sub={
                   summary.realized_pnl_krw !== 0
-                    ? `실현 ${fmtKrw(summary.realized_pnl_krw)} 포함`
+                    ? `실현 ${fmtSigned(summary.realized_pnl_krw, fmtKrw)} 포함`
                     : undefined
                 }
               />
@@ -311,7 +311,9 @@ function PurchaseRow({
           >
             {fmtPct(item.return_pct)}
           </p>
-          <p className={`text-xs ${pnlColor(item.total_pnl_krw)}`}>{fmtKrw(item.total_pnl_krw)}</p>
+          <p className={`text-xs ${pnlColor(item.total_pnl_krw)}`}>
+            {fmtSigned(item.total_pnl_krw, fmtKrw)}
+          </p>
         </div>
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
@@ -337,7 +339,7 @@ function PurchaseRow({
           <>
             <dt className="text-gray-500 dark:text-gray-400">실현 손익</dt>
             <dd className={`text-right ${pnlColor(item.realized_pnl_krw)}`}>
-              {fmtKrw(item.realized_pnl_krw)}
+              {fmtSigned(item.realized_pnl_krw, fmtKrw)}
             </dd>
           </>
         )}

@@ -109,7 +109,9 @@ export function TransactionList({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className={`text-sm font-medium ${TX_COLORS[tx.transaction_type]}`}>
+                    <span
+                      className={`shrink-0 text-sm font-medium ${TX_COLORS[tx.transaction_type]}`}
+                    >
                       {TX_LABELS[tx.transaction_type]}
                     </span>
                     {tx.source === "BROKER" && <BrokerBadge />}
@@ -211,7 +213,7 @@ export function TransactionList({
                       <span>{TX_LABELS[tx.transaction_type]}</span>
                       {tx.source === "BROKER" && <BrokerBadge />}
                       {tx.ticker && (
-                        <span className="block text-xs text-gray-400 dark:text-gray-500 font-normal mt-0.5">
+                        <span className="block max-w-[160px] whitespace-normal break-keep text-xs text-gray-400 dark:text-gray-500 font-normal mt-0.5">
                           {txTickerLabel(tx)}
                         </span>
                       )}

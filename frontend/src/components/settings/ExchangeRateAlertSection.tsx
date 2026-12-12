@@ -162,24 +162,24 @@ export function ExchangeRateAlertSection() {
               key={alert.id}
               className="flex items-center justify-between px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800"
             >
-              <div className="text-sm min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-2 text-sm min-w-0">
                 <span className="font-medium text-gray-800 dark:text-gray-100">
                   {fmtFxRate(Number(alert.target_rate))}{" "}
                   {alert.direction === "BELOW" ? "이하" : "이상"}
                 </span>
-                <span className="ml-2 text-xs text-gray-400 dark:text-gray-500">
+                <span className="text-xs text-gray-400 dark:text-gray-500">
                   {alert.trigger_count}/{alert.max_trigger_count}회
                 </span>
                 {isFxPlanAlert(alert) && (
-                  <span className="ml-2 text-xs text-blue-600 dark:text-blue-400">
+                  <span className="text-xs text-blue-600 dark:text-blue-400">
                     {alert.fx_need_id ? `추가 환전 · ${alert.fx_need_name ?? "항목"}` : "환전 계획"}
                     {alert.planned_usd != null && ` · ${fmtUsd(Number(alert.planned_usd), 0)}`}
                   </span>
                 )}
                 {alert.is_active ? (
-                  <span className="ml-2 text-xs text-green-600 dark:text-green-400">활성</span>
+                  <span className="text-xs text-green-600 dark:text-green-400">활성</span>
                 ) : (
-                  <span className="ml-2 text-xs text-gray-400">
+                  <span className="text-xs text-gray-400">
                     비활성{" "}
                     {alert.triggered_at
                       ? `(${new Date(alert.triggered_at).toLocaleDateString("ko-KR")})`

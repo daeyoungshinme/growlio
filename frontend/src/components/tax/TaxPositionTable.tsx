@@ -27,7 +27,7 @@ function QtyInput({
   handleQtyChange: (pos: OverseasPositionDetail, val: string) => void;
 }) {
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center justify-end gap-1">
       <input
         type="number"
         inputMode="numeric"
@@ -57,6 +57,11 @@ export function TaxPositionTable({
   taxRate,
 }: Props) {
   const isLoss = kind === "loss";
+  // 같은 종목을 여러 계좌에 들고 있으면 종목명만으로는 어느 계좌 줄인지 알 수 없다
+  const nameLabel = (pos: OverseasPositionDetail) =>
+    positions.filter((p) => p.ticker === pos.ticker).length > 1
+      ? `${pos.name} · ${pos.account_name}`
+      : pos.name;
 
   return (
     <>
@@ -85,7 +90,7 @@ export function TaxPositionTable({
                     </span>
                   )}
                   <span className="text-gray-400 dark:text-gray-500 text-xs truncate">
-                    · {pos.name}
+                    · {nameLabel(pos)}
                   </span>
                 </div>
                 <span
@@ -169,7 +174,7 @@ export function TaxPositionTable({
                         </span>
                       )}
                     </div>
-                    <div className="text-gray-400 dark:text-gray-500 mt-0.5">{pos.name}</div>
+                    <div className="text-gray-400 dark:text-gray-500 mt-0.5">{nameLabel(pos)}</div>
                   </td>
                   <td className="px-2 py-2.5 sm:px-4 text-right">
                     <span className={`font-medium ${pnlColor(pos.unrealized_pnl_krw)}`}>

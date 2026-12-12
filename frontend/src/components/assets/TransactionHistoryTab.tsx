@@ -35,6 +35,7 @@ import {
   TOUCH_HEIGHT_MIN_MOBILE_ONLY,
   TOUCH_TARGET_COMPACT_MOBILE_ONLY,
   TOUCH_TARGET_MIN,
+  TOUCH_TARGET_MIN_MOBILE_ONLY,
 } from "@/constants/uiSizes";
 import { extractErrorMessage } from "@/utils/error";
 
@@ -301,7 +302,9 @@ export default function TransactionHistoryTab({ accounts }: Props) {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className={`text-sm font-medium ${TX_COLORS[tx.transaction_type]}`}>
+                          <span
+                            className={`shrink-0 text-sm font-medium ${TX_COLORS[tx.transaction_type]}`}
+                          >
                             {TX_LABELS[tx.transaction_type]}
                           </span>
                           {tx.ticker && (
@@ -407,7 +410,7 @@ export default function TransactionHistoryTab({ accounts }: Props) {
                           >
                             <span>{TX_LABELS[tx.transaction_type]}</span>
                             {tx.ticker && (
-                              <span className="block text-xs text-gray-400 dark:text-gray-500 font-normal mt-0.5">
+                              <span className="block max-w-[130px] whitespace-normal break-keep text-xs text-gray-400 dark:text-gray-500 font-normal mt-0.5">
                                 {txTickerLabel(tx)}
                               </span>
                             )}
@@ -415,18 +418,20 @@ export default function TransactionHistoryTab({ accounts }: Props) {
                           <td className="px-3 py-3 text-right font-semibold text-gray-900 dark:text-gray-50 whitespace-nowrap">
                             {fmtKrw(tx.amount)}
                           </td>
-                          <td className="px-3 py-3 text-gray-500 dark:text-gray-400 text-xs whitespace-nowrap">
+                          <td className="px-3 py-3 text-gray-500 dark:text-gray-400 text-xs min-w-[130px] break-keep wrap-anywhere">
                             {tx.account_id ? (accountMap[tx.account_id] ?? "—") : "—"}
                           </td>
                           <td className="px-3 py-3 text-gray-400 dark:text-gray-500 text-sm">
-                            <div className="max-w-[160px] truncate">{tx.notes || "—"}</div>
+                            <div className="max-w-[90px] truncate" title={tx.notes ?? undefined}>
+                              {tx.notes || "—"}
+                            </div>
                           </td>
                           <td className="px-3 py-3 text-right">
                             <div className="flex justify-end gap-1">
                               <button
                                 onClick={() => startEdit(tx)}
                                 aria-label={`${txRowLabel(tx)} 수정`}
-                                className={`${TOUCH_TARGET_MIN} p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950 rounded-lg transition-colors`}
+                                className={`${TOUCH_TARGET_MIN_MOBILE_ONLY} p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950 rounded-lg transition-colors`}
                               >
                                 <Pencil size={15} />
                               </button>
@@ -434,7 +439,7 @@ export default function TransactionHistoryTab({ accounts }: Props) {
                                 onClick={() => setPendingDelete(tx)}
                                 disabled={deleteMut.isPending}
                                 aria-label={`${txRowLabel(tx)} 삭제`}
-                                className={`${TOUCH_TARGET_MIN} p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950 rounded-lg transition-colors`}
+                                className={`${TOUCH_TARGET_MIN_MOBILE_ONLY} p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950 rounded-lg transition-colors`}
                               >
                                 <Trash2 size={15} />
                               </button>

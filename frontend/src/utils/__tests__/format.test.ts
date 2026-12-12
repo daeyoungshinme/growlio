@@ -16,6 +16,7 @@ import {
   fmtMonth,
   fmtNativePrice,
   fmtPct,
+  fmtPctPlain,
   fmtUsd,
   fmtUsdPrice,
   fmtFxRate,
@@ -334,5 +335,12 @@ describe("changeBaseLabel", () => {
   it("UTC로는 아직 전날인 KST 새벽에도 KST 기준으로 판단한다", () => {
     // 2026-12-07 01:00 KST = 12-06 16:00 UTC
     expect(changeBaseLabel("2026-12-06", new Date("2026-12-06T16:00:00Z"))).toBe("어제보다");
+  });
+});
+
+describe("fmtPctPlain", () => {
+  it("부호 없이 쓰고 값이 없으면 —", () => {
+    expect(fmtPctPlain(6.4)).toBe("6.40%");
+    expect(fmtPctPlain(null)).toBe("—");
   });
 });

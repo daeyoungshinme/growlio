@@ -125,6 +125,19 @@ describe("FxPlanCard", () => {
     expect(fetchFxPlan).toHaveBeenCalledWith(3, null);
   });
 
+  it.each([
+    [12, "하위 12%"],
+    [83, "상위 17%"],
+    [100, "상위 1%"],
+  ])("1년 위치 %i는 가까운 쪽에서 센다", async (percentile_1y, label) => {
+    vi.mocked(fetchFxPlan).mockResolvedValue({
+      ...plan,
+      position: { ...position, percentile_1y },
+    });
+    renderWithProviders(<FxPlanCard />);
+    expect(await screen.findByText(new RegExp(label))).toBeInTheDocument();
+  });
+
   it("정액 적립이면 적립 금액의 해외 몫 기준임을 보여준다", async () => {
     vi.mocked(fetchFxPlan).mockResolvedValue({
       ...plan,
