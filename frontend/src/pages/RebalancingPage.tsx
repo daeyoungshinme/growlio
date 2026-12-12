@@ -310,7 +310,7 @@ export default function RebalancingPage() {
               />
             </Suspense>
             {effectivePortfolioId && (
-              <div ref={executionRef}>
+              <div ref={executionRef} className="space-y-3">
                 <div className="flex items-center gap-3 px-1">
                   <div className="flex-1 h-px bg-gray-200 dark:bg-gray-700" />
                   <span className="text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wide whitespace-nowrap">

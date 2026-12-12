@@ -205,7 +205,7 @@ function RebalancingItemRow({ item, nested = false }: { item: RebalancingItem; n
       <td className="py-3.5 px-3 text-right">
         <QuantityCell item={item} />
       </td>
-      <td className="py-3.5 px-3">
+      <td className="py-3.5 px-3 text-right">
         <Return10yCell item={item} />
       </td>
     </tr>
@@ -231,7 +231,7 @@ export default function RebalancingWeightTable({ items }: { items: RebalancingIt
       </div>
 
       <div className="hidden sm:block overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-sm break-keep xl:whitespace-nowrap">
           <thead>
             <tr className="border-b border-gray-200 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400">
               <th className="text-left py-2 px-3 font-medium sticky left-0 bg-gray-100 dark:bg-gray-800 z-10">
