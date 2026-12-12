@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from app.schemas.backtest import BacktestRunRequest
+
+_BT = "app.services.backtest.backtest_service"
+# 환율을 고정하면 원화 환산 뒤에도 수익률이 달러 기준과 같다
+_FX = {"USDKRW=X": [("2024-01-02", 1300.0)]}
 
 
 def _exec_result(items):
@@ -41,8 +45,7 @@ class TestRunBacktestEmptyPortfolio:
             include_real_portfolio=False,
         )
 
-        with patch("app.services.backtest.backtest_service.asyncio.get_running_loop") as mock_loop:
-            mock_loop.return_value.run_in_executor = AsyncMock(return_value={})
+        with patch(f"{_BT}.run_yf_bounded", new=AsyncMock(return_value={})):
             result = await run_backtest(uuid.uuid4(), req, mock_db)
 
         # Empty portfolios → no series/metrics, but calendar dates still generated
@@ -69,8 +72,7 @@ class TestRunBacktestWithPortfolio:
             include_real_portfolio=False,
         )
 
-        with patch("app.services.backtest.backtest_service.asyncio.get_running_loop") as mock_loop:
-            mock_loop.return_value.run_in_executor = AsyncMock(return_value={})
+        with patch(f"{_BT}.run_yf_bounded", new=AsyncMock(return_value={})):
             result = await run_backtest(uuid.uuid4(), req, mock_db)
 
         assert len(result.dates) > 0
@@ -103,8 +105,7 @@ class TestRunBacktestWithPortfolio:
             include_real_portfolio=False,
         )
 
-        with patch("app.services.backtest.backtest_service.asyncio.get_running_loop") as mock_loop:
-            mock_loop.return_value.run_in_executor = AsyncMock(return_value=price_data)
+        with patch(f"{_BT}.run_yf_bounded", new=AsyncMock(return_value={**price_data, **_FX})):
             result = await run_backtest(uuid.uuid4(), req, mock_db)
 
         assert len(result.dates) == 3
@@ -133,8 +134,7 @@ class TestRunBacktestWithPortfolio:
             include_real_portfolio=False,
         )
 
-        with patch("app.services.backtest.backtest_service.asyncio.get_running_loop") as mock_loop:
-            mock_loop.return_value.run_in_executor = AsyncMock(return_value=price_data)
+        with patch(f"{_BT}.run_yf_bounded", new=AsyncMock(return_value={**price_data, **_FX})):
             result = await run_backtest(uuid.uuid4(), req, mock_db)
 
         names = [s.name for s in result.series]
@@ -184,8 +184,7 @@ class TestRunBacktestWithPortfolio:
             include_real_portfolio=True,
         )
 
-        with patch("app.services.backtest.backtest_service.asyncio.get_running_loop") as mock_loop:
-            mock_loop.return_value.run_in_executor = AsyncMock(return_value=price_data)
+        with patch(f"{_BT}.run_yf_bounded", new=AsyncMock(return_value={**price_data, **_FX})):
             result = await run_backtest(uuid.uuid4(), req, mock_db)
 
         names = [s.name for s in result.series]
@@ -223,8 +222,7 @@ class TestRunBacktestWithPortfolio:
             include_real_portfolio=True,
         )
 
-        with patch("app.services.backtest.backtest_service.asyncio.get_running_loop") as mock_loop:
-            mock_loop.return_value.run_in_executor = AsyncMock(return_value=price_data)
+        with patch(f"{_BT}.run_yf_bounded", new=AsyncMock(return_value={**price_data, **_FX})):
             result = await run_backtest(uuid.uuid4(), req, mock_db)
 
         names = [s.name for s in result.series]
@@ -255,15 +253,14 @@ class TestRunBacktestWithPortfolio:
 
         captured_symbols = []
 
-        async def capture_executor(pool, fn, *args):
-            captured_symbols.extend(args[0] if args else [])
+        async def capture(fn, symbols, *args):
+            captured_symbols.extend(symbols)
             return {}
 
-        with patch("app.services.backtest.backtest_service.asyncio.get_running_loop") as mock_loop:
-            mock_loop.return_value.run_in_executor = capture_executor
+        with patch(f"{_BT}.run_yf_bounded", new=capture):
             await run_backtest(uuid.uuid4(), req, mock_db)
 
-        assert "CASH" not in captured_symbols
+        assert captured_symbols == ["AAPL", "USDKRW=X"]
 
 
 class TestDataQualityNotes:
@@ -313,8 +310,7 @@ class TestDataQualityNotes:
             include_real_portfolio=False,
         )
         price_data = {"AAPL": [("2024-01-02", 185.0), ("2024-01-03", 190.0)]}
-        with patch("app.services.backtest.backtest_service.asyncio.get_running_loop") as mock_loop:
-            mock_loop.return_value.run_in_executor = AsyncMock(return_value=price_data)
+        with patch(f"{_BT}.run_yf_bounded", new=AsyncMock(return_value={**price_data, **_FX})):
             result = await run_backtest(uuid.uuid4(), req, mock_db)
 
         assert result.missing_symbols == ["MSFT"]
@@ -334,3 +330,105 @@ class TestRealHoldingsIncludeInTotal:
         assert await _get_real_portfolio_holdings(uuid.uuid4(), mock_db) is None
         stmt = mock_db.execute.await_args.args[0]
         assert "include_in_total" in str(stmt)
+
+
+def _days(n: int) -> list[str]:
+    start = date(2024, 1, 1)
+    return [(start + timedelta(days=i)).isoformat() for i in range(n)]
+
+
+async def _run(mock_db, items, price_data, *, include_spy=False):
+    from app.services.backtest.backtest_service import run_backtest
+
+    port = _make_portfolio(items=items)
+    mock_db.execute = AsyncMock(return_value=_exec_result([port]))
+    req = BacktestRunRequest(
+        portfolio_ids=[port.id],
+        start_date=date(2024, 1, 1),
+        end_date=date(2024, 12, 31),
+        include_spy=include_spy,
+        include_real_portfolio=False,
+    )
+    with patch(f"{_BT}.run_yf_bounded", new=AsyncMock(return_value=price_data)):
+        return await run_backtest(uuid.uuid4(), req, mock_db)
+
+
+def _item(ticker, market, weight, name=None):
+    return SimpleNamespace(ticker=ticker, market=market, weight=weight, name=name or ticker)
+
+
+class TestKrwBasisAndCash:
+    """plans/215 B1~B3 — 원화 기준, 현금 몫 유지, 날짜 축."""
+
+    @pytest.mark.asyncio
+    async def test_cash_target_softens_drawdown(self, mock_db, override_settings):
+        d = _days(3)
+        prices = {"SPY": [(d[0], 100.0), (d[1], 60.0), (d[2], 80.0)], "USDKRW=X": [(d[0], 1300.0)]}
+        stock = await _run(mock_db, [_item("SPY", "NYSE", 100.0)], dict(prices))
+        mixed = await _run(mock_db, [_item("SPY", "NYSE", 40.0), _item("CASH", "KRW", 60.0)], dict(prices))
+        assert stock.metrics[0].mdd_pct == 40.0
+        assert mixed.metrics[0].mdd_pct == 16.0
+        assert mixed.series[0].values == [100.0, 84.0, 92.0]
+
+    @pytest.mark.asyncio
+    async def test_real_estate_is_excluded_and_reported(self, mock_db, override_settings):
+        d = _days(2)
+        prices = {"SPY": [(d[0], 100.0), (d[1], 110.0)], "USDKRW=X": [(d[0], 1300.0)]}
+        result = await _run(
+            mock_db, [_item("SPY", "NYSE", 50.0), _item("REAL_ESTATE", "KR_PROPERTY", 50.0, "부동산")], prices
+        )
+        assert result.metrics[0].total_return_pct == 10.0
+        assert result.excluded_items == ["부동산"]
+
+    @pytest.mark.asyncio
+    async def test_fx_move_shows_up_in_usd_holdings_only(self, mock_db, override_settings):
+        d = _days(2)
+        prices = {
+            "SPY": [(d[0], 100.0), (d[1], 100.0)],
+            "005930.KS": [(d[0], 70_000.0), (d[1], 70_000.0)],
+            "USDKRW=X": [(d[0], 1000.0), (d[1], 1100.0)],
+        }
+        usd = await _run(mock_db, [_item("SPY", "NYSE", 100.0)], dict(prices), include_spy=True)
+        krw = await _run(mock_db, [_item("005930", "KOSPI", 100.0)], dict(prices))
+        assert [m.total_return_pct for m in usd.metrics] == [10.0, 10.0]  # 포트폴리오와 S&P 500 비교선
+        assert krw.metrics[0].total_return_pct == 0.0
+
+    @pytest.mark.asyncio
+    async def test_missing_fx_is_an_error_not_a_mixed_result(self, mock_db, override_settings):
+        from app.exceptions import ServiceUnavailableError
+
+        d = _days(2)
+        with pytest.raises(ServiceUnavailableError, match="환율"):
+            await _run(mock_db, [_item("SPY", "NYSE", 100.0)], {"SPY": [(d[0], 100.0), (d[1], 110.0)]})
+
+    @pytest.mark.asyncio
+    async def test_domestic_only_needs_no_fx(self, mock_db, override_settings):
+        d = _days(2)
+        prices = {"005930.KS": [(d[0], 100.0), (d[1], 110.0)]}
+        result = await _run(mock_db, [_item("005930", "KOSPI", 100.0)], prices)
+        assert result.metrics[0].total_return_pct == 10.0
+
+    @pytest.mark.asyncio
+    async def test_newly_listed_first_holding_keeps_full_period(self, mock_db, override_settings):
+        d = _days(100)
+        prices = {
+            "NEW": [(x, 10.0) for x in d[80:]],
+            "OLD": [(x, 10.0) for x in d],
+            "USDKRW=X": [(x, 1300.0) for x in d],
+        }
+        result = await _run(mock_db, [_item("NEW", "NASDAQ", 50.0), _item("OLD", "NASDAQ", 50.0)], prices)
+        assert len(result.dates) == 100
+
+    @pytest.mark.asyncio
+    async def test_period_before_fx_history_is_clipped_for_all(self, mock_db, override_settings):
+        """달러 종목만 자르면 그 종목이 늦게 상장한 것처럼 현금으로 계산된다."""
+        d = _days(60)
+        prices = {
+            "SPY": [(x, 100.0 + i) for i, x in enumerate(d)],
+            "005930.KS": [(x, 100.0) for x in d],
+            "USDKRW=X": [(x, 1300.0) for x in d[30:]],
+        }
+        result = await _run(mock_db, [_item("SPY", "NYSE", 50.0), _item("005930", "KOSPI", 50.0)], prices)
+        assert result.dates[0] == d[30]
+        assert result.fx_start_date == d[30]
+        assert result.late_listed == []

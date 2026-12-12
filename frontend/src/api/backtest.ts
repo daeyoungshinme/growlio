@@ -36,6 +36,8 @@ export interface BacktestResult {
   // 계산 품질 안내 — 옛 캐시 응답엔 없을 수 있다
   late_listed?: LateListedSymbol[];
   missing_symbols?: string[];
+  excluded_items?: string[]; // 시세가 없어 비교에서 뺀 부동산 항목
+  fx_start_date?: string | null; // 환율 기록이 없어 기간을 잘랐으면 그 시작일
   approximated_symbols?: string[]; // pykrx 종가로 대신 계산 — 배당 재투자 미반영
 }
 

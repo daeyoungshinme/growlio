@@ -129,6 +129,11 @@ def is_non_tradable(ticker: str | None, market: str | None) -> bool:
     return (ticker or "") in NON_TRADABLE_TICKERS or (market or "").upper() in NON_TRADABLE_MARKETS
 
 
+def is_real_estate(ticker: str | None, market: str | None) -> bool:
+    """시세 없는 합성 항목 중 부동산 — 나머지(예수금·현금성 자산)와 달리 수익 0 현금으로 볼 수 없다."""
+    return (ticker or "") == "REAL_ESTATE" or (market or "").upper() == "KR_PROPERTY"
+
+
 CASH_EQUIVALENT_ACCOUNT_TYPES: frozenset[str] = frozenset({"BANK_ACCOUNT", "DEPOSIT"})
 """CASH_EQUIVALENT 포트폴리오 항목의 현재가치를 집계할 때 합산 대상이 되는 계좌 asset_type
 (CMA·파킹통장·예적금 등 은행성 계좌). CASH_OTHER는 제외 — 개별 종목(Position)을 보유할 수 있는

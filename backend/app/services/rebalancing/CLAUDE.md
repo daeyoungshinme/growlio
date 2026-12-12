@@ -21,5 +21,5 @@
 - `drift_summary_service.py` — 이탈 요약(drift-summary·action-items 공유, 같은 세션이라 순차) + 시점 필드(마지막 실행·다음 예정일·매도 비용·`timing`). 확정 등급은 `get_last_composite_level`로 **읽기만** — `get_confirmed_composite_level`은 확정 후보를 기록하므로 조회 경로에서 부르지 않는다
 - `drift_rule.py` — 이탈 판정 단일 규칙(절대 %p **또는** 상대 `relative_threshold_pct`). 프론트 `utils/portfolio.isDriftingItem`과 **같아야 함**. `shrink_to_band`(알림 `trade_to_band`)는 **그룹 펼침·시세 갱신 전에** — 수량이 `target_value_krw`에서 파생된다. 상대 기준은 `alert_relative_threshold`로 읽는다(MagicMock 속성이 `float()`로 1.0이 되는 것 방지)
 - `timing_verdict.py` — 진단 행 시점 판정(순수). 보류(HOLD)는 호출부가 `is_market_signal_blocking_auto_mode` 결과를 넘긴다 — 자동 실행과 같은 판정이어야 화면과 동작이 어긋나지 않는다
-- `strategy_service.py` · `alert_scope.py`(계좌 범위 + 알림용 overview·분석 `load_alert_overview`·`analyze_alert_overview`) · `alert_test.py` · `diagnosis_service.py`(설명 전용, alert 아님) · `overview_enrichment.py` · `_alert_queries.py`
+- `strategy_service.py`(효율 분석 — 현재 비중은 `analyze_rebalancing` 결과만 쓴다. 주식 평가액으로 따로 계산하면 현금 포함 목표와 어긋난다) · `alert_scope.py`(계좌 범위 + 알림용 overview·분석 `load_alert_overview`·`analyze_alert_overview`) · `alert_test.py` · `diagnosis_service.py`(설명 전용, alert 아님) · `overview_enrichment.py` · `_alert_queries.py`
 - `broker_balance_service.py` — 4사 실시간 잔고(+달러 예수금 `deposit_usd` — 원화주문 여부는 응답에 없고 화면이 계좌 목록 값을 쓴다). **주문 실행은 KIS/키움/메리츠**(토스 주문 API 미구현), 자동 실행 계좌는 `AUTO_EXECUTABLE_ASSET_TYPES`

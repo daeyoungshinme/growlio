@@ -148,7 +148,6 @@ async def invalidate_rebalancing_analysis_cache(
     await _scan_unlink(cache, f"{_env_prefix()}rebalancing_analysis:{user_id}:{portfolio_id}:*")
     await invalidate_rebalancing_strategy_cache(cache, user_id, portfolio_id)
     await invalidate_user_caches(cache, factor_analysis_portfolio_key(portfolio_id))
-    await _scan_unlink(cache, f"{_env_prefix()}efficient_frontier:{user_id}:{portfolio_id}:*")
     await invalidate_backtest_cache(cache, user_id)
 
 
@@ -216,10 +215,9 @@ async def invalidate_asset_account_caches(
         keys.append(risk_key(user_id))
     if positions_changed:
         await invalidate_goal_recommendation_caches(cache, user_id)
-        # 보유 기반 팩터 분석·효율적 프론티어(현재 위치) — 무거운 yfinance 재계산이라 목표 추천처럼
+        # 보유 기반 팩터 분석 — 무거운 yfinance 재계산이라 목표 추천처럼
         # 구성이 바뀐 경우에만 지운다(plans/95 A2). 포트폴리오 단위 팩터 키는 목표 비중만 써서 대상 아님
         await _scan_unlink(cache, f"{_env_prefix()}factor_analysis:{user_id}:*")
-        await _scan_unlink(cache, f"{_env_prefix()}efficient_frontier:{user_id}:*")
     await invalidate_user_caches(cache, *keys)
     await _invalidate_alloc_history(cache, user_id)
     await invalidate_dividend_caches(cache, user_id, _year, positions_changed=positions_changed)

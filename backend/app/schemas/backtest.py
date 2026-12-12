@@ -57,4 +57,6 @@ class BacktestResult(BaseModel):
     # 계산 품질 안내 — 화면이 결과 해석에 단서를 붙인다
     late_listed: list[LateListedSymbol] = []  # 기간 중간에 상장(가격 시작)된 종목
     missing_symbols: list[str] = []  # 가격을 못 받아 계산에서 빠진 종목(남은 종목 비중으로 나눴다)
+    excluded_items: list[str] = []  # 시세가 없어 비교에서 뺀 부동산 항목
+    fx_start_date: str | None = None  # 환율 기록이 없어 기간을 잘랐으면 그 시작일 "YYYY-MM-DD"
     approximated_symbols: list[str] = []  # Yahoo 대신 pykrx 종가로 계산 — 배당 재투자 미반영

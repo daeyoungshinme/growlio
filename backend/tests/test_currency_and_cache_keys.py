@@ -187,24 +187,22 @@ class TestInvalidateRebalancingStrategyCache:
 
     @pytest.mark.asyncio
     async def test_analysis_invalidation_clears_target_factor_and_frontier(self, override_settings):
-        """plans/95 A1 — 전략 재계산이 읽는 목표 팩터·프론티어 캐시가 남으면 옛 비중이 다시 조립된다."""
+        """plans/95 A1 — 전략 재계산이 읽는 목표 팩터 캐시가 남으면 옛 비중이 다시 조립된다."""
         from app.core.cache_store import CacheStore
         from app.utils.cache_invalidation import invalidate_rebalancing_analysis_cache
-        from app.utils.cache_keys import efficient_frontier_key, factor_analysis_portfolio_key
+        from app.utils.cache_keys import factor_analysis_portfolio_key
 
         uid = uuid.uuid4()
         cache = CacheStore()
         factor = factor_analysis_portfolio_key("portfolio-1")
-        frontier = efficient_frontier_key(uid, "portfolio-1", "acct-a")
-        other_frontier = efficient_frontier_key(uid, "portfolio-2", "all")
-        for k in (factor, frontier, other_frontier):
+        other_factor = factor_analysis_portfolio_key("portfolio-2")
+        for k in (factor, other_factor):
             await cache.set(k, "{}")
 
         await invalidate_rebalancing_analysis_cache(cache, uid, "portfolio-1")
 
         assert await cache.get(factor) is None
-        assert await cache.get(frontier) is None
-        assert await cache.get(other_frontier) == "{}"
+        assert await cache.get(other_factor) == "{}"
 
 
 class TestInvalidateDividendCaches:
@@ -288,24 +286,22 @@ class TestInvalidateAssetAccountCachesGoalRecommendation:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("positions_changed", [True, False])
-    async def test_holdings_factor_and_frontier_follow_positions_changed(self, positions_changed, override_settings):
-        """plans/95 A2 — 보유 기반 팩터·프론티어는 구성이 바뀐 경우에만 지우고, 포트폴리오 단위 팩터는 남긴다."""
+    async def test_holdings_factor_follows_positions_changed(self, positions_changed, override_settings):
+        """plans/95 A2 — 보유 기반 팩터는 구성이 바뀐 경우에만 지우고, 포트폴리오 단위 팩터는 남긴다."""
         from app.core.cache_store import CacheStore
-        from app.utils.cache_keys import efficient_frontier_key, factor_analysis_key, factor_analysis_portfolio_key
+        from app.utils.cache_keys import factor_analysis_key, factor_analysis_portfolio_key
 
         cache = CacheStore()
         uid = uuid.uuid4()
         holdings_factor = factor_analysis_key(uid, "all")
-        frontier = efficient_frontier_key(uid, None, "all")
         portfolio_factor = factor_analysis_portfolio_key("portfolio-1")
-        for k in (holdings_factor, frontier, portfolio_factor):
+        for k in (holdings_factor, portfolio_factor):
             await cache.set(k, "{}")
 
         await invalidate_asset_account_caches(cache, uid, positions_changed=positions_changed)
 
         expected = None if positions_changed else "{}"
         assert await cache.get(holdings_factor) == expected
-        assert await cache.get(frontier) == expected
         assert await cache.get(portfolio_factor) == "{}"
 
 
@@ -651,7 +647,6 @@ class TestInvalidationPatternsMatchBuilders:
             ck.tax_overseas_key(uid, "acct1"),
             ck.tax_overseas_realized_key(uid, 2026, "acct1"),
             ck.factor_analysis_key(uid, "acct1"),
-            ck.efficient_frontier_key(uid, str(pid), "acct1"),
             ck.monthly_trend_key(uid),
             ck.dashboard_summary_key(uid),
             ck.insights_key(uid),
@@ -675,7 +670,6 @@ class TestInvalidationPatternsMatchBuilders:
             ck.rebalancing_analysis_key(uid, pid, "acct1", None),
             ck.rebalancing_strategy_key(uid, pid, "acct1"),
             ck.factor_analysis_portfolio_key(pid),
-            ck.efficient_frontier_key(uid, str(pid), "acct1"),
             ck.backtest_key(uid, "hash1"),
         ]
         kept = ck.rebalancing_analysis_key(uid, other, "acct1", 50000.0)

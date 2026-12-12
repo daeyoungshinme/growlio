@@ -38,7 +38,9 @@ TTL_DASHBOARD_HOME_EXTRAS_FAILED = 60  # 부가 필드 계산 실패 — 빈 값
 TTL_DCA_ANALYSIS = 900  # DCA 분석 응답 15분 (대시보드와 동일 무효화 트리거 공유)
 TTL_PRICE_RETURN = 86400  # 기간 수익률 1일
 TTL_DAILY_RETURNS = 86400  # 일별수익률(MVO 입력) 1일
+TTL_WEEKLY_RETURNS = 86400  # 원화 주간 수익률 1일
 TTL_BACKTEST = 86400  # 백테스트 결과 1일
+TTL_BACKTEST_DEGRADED = 600  # 가격을 못 받았거나 근사치로 채운 종목이 있는 결과 — 하루 굳히지 않게
 TTL_ALLOC_HISTORY = 86400  # 포트폴리오 배분 이력 1일
 TTL_DIVIDEND_INFO = 86400  # 배당 정보 1일
 TTL_DIVIDEND_NO_DIVIDEND_UNCERTAIN = 600  # 후속 소스 장애 중 "배당 없음" — 장애를 하루 동안 0으로 굳히지 않게
@@ -59,7 +61,7 @@ TTL_MARKET_SIGNAL = 3600  # 복합 시장 신호 1시간 (전체 신호 정상 �
 TTL_MARKET_SIGNAL_DEGRADED = 60  # 일부/전체 신호 조회 실패(PARTIAL·STALE) 시 1분 — 일시적 장애가
 # 1시간짜리 캐시에 고착되어 사용자가 오래 빈 신호를 보는 것을 방지, 빠르게 재시도되도록 함
 TTL_FACTOR_ANALYSIS = 3600  # 팩터 분석 1시간
-TTL_PORTFOLIO_OPTIMIZER = 3600  # 포트폴리오 최적화 1시간
+TTL_EFFICIENCY_DEGRADED = 300  # 시세를 못 받은 팩터·효율 분석 결과 — 일시 장애를 1시간 굳히지 않게
 TTL_RISK_ANALYSIS = 3600  # 위험 분석 1시간
 TTL_RISK_ANALYSIS_DEGRADED = 300  # 시세 부족·지수 분류 실패 결과 — 일시 장애를 1시간 굳히지 않게
 TTL_INSIGHTS = 3600  # 스마트 인사이트 & 포트폴리오 진단 1시간
@@ -183,6 +185,11 @@ def price_return_key(years: int, ticker: str, market: str) -> str:
 PRICE_RETURN_MISS = "null"
 
 
+def weekly_krw_returns_key(symbol: str) -> str:
+    """심볼별 원화 주간 수익률(`krw_series.fetch_weekly_krw_returns`) — 유저 무관 전역 캐시."""
+    return f"{_env_prefix()}weekly_krw_returns:{symbol}"
+
+
 def daily_returns_key(symbol: str, period_days: int = 365) -> str:
     """목표 역산 추천 MVO 입력용 심볼별 일별수익률(`fetch_yf_daily_returns`) — 유저 무관 전역 캐시."""
     return f"{_env_prefix()}daily_returns:{period_days}d:{symbol}"
@@ -239,12 +246,13 @@ def dividend_info_key(ticker: str, market: str) -> str:
     return f"{_env_prefix()}dividend:info:{ticker}:{market}"
 
 
-_BACKTEST_VERSION = "v2"
+_BACKTEST_VERSION = "v3"
 
 
 def backtest_key(user_id: uuid.UUID, param_hash: str) -> str:
     """포트폴리오 백테스트 결과 캐시 키(사용자별). 버전은 무효화 패턴 `backtest:{user_id}:*` 안쪽에 둔다.
-    v2: 중간 상장 종목은 상장 전 현금·응답에 계산 품질 안내 필드(plans/212)."""
+    v2: 중간 상장 종목은 상장 전 현금·응답에 계산 품질 안내 필드(plans/212).
+    v3: 원화 환산·현금 몫 유지(plans/215)."""
     return f"{_env_prefix()}backtest:{user_id}:{_BACKTEST_VERSION}:{param_hash}"
 
 
@@ -475,10 +483,6 @@ def factor_analysis_portfolio_key(portfolio_id: uuid.UUID | str) -> str:
 def risk_key(user_id: uuid.UUID) -> str:
     # 전체 계좌 기준만 있다 — 접미사 'all'은 기존 키·무효화 패턴과의 호환을 위해 유지
     return f"{_env_prefix()}risk:{user_id}:all"
-
-
-def efficient_frontier_key(user_id: uuid.UUID, compare_portfolio_id: str | None, acct_suffix: str) -> str:
-    return f"{_env_prefix()}efficient_frontier:{user_id}:{compare_portfolio_id or ''}:{acct_suffix}"
 
 
 def insights_key(user_id: uuid.UUID) -> str:

@@ -6,9 +6,12 @@ I/O 없는 수학 로직만 포함 — 테스트 시 외부 의존성 불필요.
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from collections.abc import Sequence
 
+from app.exceptions import ServiceUnavailableError
 from app.schemas.backtest import PortfolioMetrics, SeriesData
+from app.services.market_data.krw_series import USDKRW_SYMBOL, is_usd_symbol
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yf_symbol
 
 _TRADING_DAYS_PER_YEAR = 252
@@ -102,6 +105,7 @@ def compute_portfolio_series(
     holdings: list[dict],
     price_data: dict[str, list[tuple[str, float]]],
     dates: list[str],
+    cash_weight: float = 0.0,
 ) -> tuple[SeriesData, PortfolioMetrics]:
     """holdings의 Buy & Hold 수익률 시리즈 계산.
 
@@ -109,6 +113,7 @@ def compute_portfolio_series(
     예전엔 종목마다 첫 가격일을 기준가 1.0으로 잡고 가격이 있는 종목끼리 비중을 다시 나눠, 기간 중간에 상장한
     종목이 들어오는 날 이미 오른 종목의 몫이 줄어 가짜 낙폭이 생겼다(예: A +50% 뒤 B 상장 → 150에서 125, plans/212 C1).
     시작일 모든 종목에 가격이 있으면 결과는 예전과 같다. 가격을 하나도 못 받은 종목은 빼고 남은 비중으로 나눈다.
+    `cash_weight`(%)는 목표의 현금 몫 — 끝까지 수익 0으로 남긴다(빼고 나누면 현금 60% 목표가 주식 100%와 같아진다).
     """
     weight_map: dict[str, float] = {}
     for h in holdings:
@@ -118,20 +123,22 @@ def compute_portfolio_series(
     price_by_sym: dict[str, dict[str, float]] = {
         sym: dict(price_data[sym]) for sym in weight_map if sym in price_data and price_data[sym]
     }
+    cash_share = max(cash_weight, 0.0) / 100.0
     priced_weight = sum(w for sym, w in weight_map.items() if sym in price_by_sym)
+    total_weight = priced_weight + cash_share
     if priced_weight <= 0:
         empty_vals: list[float] = [100.0] * len(dates)
         metrics = compute_metrics(name, empty_vals)
         return SeriesData(name=name, values=empty_vals), metrics
 
     # 종목별 처음 배정된 금액(합 100) — 사기 전엔 이 금액이 그대로 현금으로 남는다
-    cash: dict[str, float] = {sym: weight_map[sym] / priced_weight * 100 for sym in price_by_sym}
+    cash: dict[str, float] = {sym: weight_map[sym] / total_weight * 100 for sym in price_by_sym}
     units: dict[str, float] = {}
     # 한쪽 시장만 쉬는 날(추석·미국 공휴일)에는 그 종목 가격이 없다 — 직전 가격을 이월한다(plans/116 A3)
     last_price: dict[str, float] = {}
     values: list[float] = []
     for d in dates:
-        portfolio_val = 0.0
+        portfolio_val = cash_share / total_weight * 100
         for sym, prices in price_by_sym.items():
             price_today = prices.get(d)
             if price_today and price_today > 0:
@@ -143,6 +150,50 @@ def compute_portfolio_series(
 
     metrics = compute_metrics(name, values)
     return SeriesData(name=name, values=values), metrics
+
+
+def convert_prices_to_krw(
+    price_data: dict[str, list[tuple[str, float]]], grace_days: int = 7
+) -> tuple[dict[str, list[tuple[str, float]]], str | None]:
+    """달러 종목 종가에 그날(없으면 직전) 환율을 곱해 원화로 맞춘다 — 안 하면 국내 종목(원화)과 섞여 비교된다.
+
+    환율(`USDKRW=X`) 기록은 2003-12부터라 그보다 앞선 구간은 원화로 못 바꾼다. 달러 종목만 잘라내면 그 종목이 늦게
+    상장한 것처럼 현금으로 계산되므로 **전 종목을** 환율 시작일부터로 자른다. 시작 직후 며칠(`grace_days`)의 빈칸은
+    휴장일 차이라 첫 환율을 쓴다.
+
+    Returns: (환율을 뺀 원화 가격, 환율 때문에 기간을 잘랐으면 그 시작일)
+    """
+    from datetime import date as _date
+
+    fx_rows = sorted(price_data.get(USDKRW_SYMBOL) or [])
+    prices = {s: rows for s, rows in price_data.items() if s != USDKRW_SYMBOL}
+    usd = {s for s in prices if is_usd_symbol(s) and prices[s]}
+    if not usd:
+        return prices, None
+    if not fx_rows:
+        raise ServiceUnavailableError("환율을 가져오지 못해 원화 기준으로 계산할 수 없어요. 잠시 후 다시 시도해주세요.")
+
+    fx_start = fx_rows[0][0]
+    earliest = min(prices[s][0][0] for s in usd)
+    clipped = (_date.fromisoformat(fx_start) - _date.fromisoformat(earliest)).days > grace_days
+    if clipped:
+        prices = {s: [(d, p) for d, p in rows if d >= fx_start] for s, rows in prices.items()}
+
+    fx_dates = [d for d, _ in fx_rows]
+    for sym in usd:
+        prices[sym] = [(d, p * fx_rows[max(bisect_right(fx_dates, d) - 1, 0)][1]) for d, p in prices[sym]]
+    return prices, fx_start if clipped else None
+
+
+def reference_dates(price_data: dict[str, list[tuple[str, float]]]) -> list[str]:
+    """공통 날짜 축 — SPY의 거래일, 없으면 이력이 가장 긴 종목의 거래일.
+
+    아무 종목이나 쓰면 신규 상장 종목이 걸렸을 때 전체 기간이 상장일 이후로 잘린다(plans/215 B3).
+    """
+    if price_data.get("SPY"):
+        return [d for d, _ in price_data["SPY"]]
+    longest = max(price_data.values(), key=len, default=[])
+    return [d for d, _ in longest]
 
 
 def late_listed_symbols(

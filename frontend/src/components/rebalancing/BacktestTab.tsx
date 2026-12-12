@@ -247,6 +247,10 @@ export default function BacktestTab({ defaultPortfolioIds }: Props = {}) {
 
       {backtestResult && backtestResult.dates.length > 0 && (
         <div className="card space-y-6">
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            원화 기준이에요 — 미국 종목과 S&P 500은 그날 환율로 바꿨고, 목표의 현금 몫은 수익 0으로
+            계산했어요.
+          </p>
           <BacktestDataNotes result={backtestResult} />
           <BacktestResultChart dates={backtestResult.dates} series={backtestResult.series} />
           <div className="border-t border-gray-100 dark:border-gray-700 pt-4">
