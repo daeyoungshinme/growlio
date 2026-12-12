@@ -97,7 +97,8 @@ export default function SettingsPage() {
   const [confirmingDartDelete, setConfirmingDartDelete] = useState(false);
   const authEmail = useAuthStore((s) => s.email);
 
-  const { data: current } = useQuery(settingsQuery);
+  const { data: current, isError: settingsFailed } = useQuery(settingsQuery);
+  const pendingLabel = settingsFailed ? "불러오지 못함" : "불러오는 중...";
 
   const saveDart = async () => {
     setSaving("dart");
@@ -138,13 +139,13 @@ export default function SettingsPage() {
       ].filter((v) => v !== null && v !== undefined).length
     : 0;
   const goalSummary = !current
-    ? "불러오는 중..."
+    ? pendingLabel
     : goalFieldsSetCount > 0
       ? `목표 ${goalFieldsSetCount}개 설정됨`
       : "설정된 목표 없음";
   const dividendGoal = current?.annual_dividend_goal;
   const dividendGoalSummary = !current
-    ? "불러오는 중..."
+    ? pendingLabel
     : dividendGoal != null && dividendGoal > 0
       ? `연 ${fmtKrwShort(dividendGoal)}원`
       : "설정된 목표 없음";
@@ -156,7 +157,7 @@ export default function SettingsPage() {
     : 0;
   const accountLinked = apiLinkedCount > 0 || Boolean(current?.has_kis);
   const accountLinkSummary = !current
-    ? "불러오는 중..."
+    ? pendingLabel
     : apiLinkedCount > 0
       ? `${apiLinkedCount}개 계좌 연결됨`
       : current.has_kis
@@ -165,7 +166,7 @@ export default function SettingsPage() {
 
   const recommendationSummary = current
     ? `${RISK_TOLERANCE_LABELS[current.goal_risk_tolerance] ?? current.goal_risk_tolerance} · 후보 ${current.goal_candidate_tickers.length}개`
-    : "불러오는 중...";
+    : pendingLabel;
 
   const reportAlertsEnabledCount = current
     ? countEnabled(REPORT_ALERT_FIELDS.map((field) => Boolean(current[field])))
@@ -182,7 +183,7 @@ export default function SettingsPage() {
       ])
     : 0;
   const notificationSummary = !current
-    ? "불러오는 중..."
+    ? pendingLabel
     : // 그룹별 3분할 요약은 390px에서 말줄임으로 잘렸다 — 합계 한 줄로 (docs/plans/67)
       `${reportAlertsEnabledCount + instantAlertsEnabledCount + marketAlertsEnabledCount}/${
         REPORT_ALERT_FIELDS.length + INSTANT_ALERT_FIELDS.length + MARKET_ALERT_COUNT

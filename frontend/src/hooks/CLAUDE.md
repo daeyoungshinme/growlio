@@ -46,7 +46,7 @@ _리밸런싱/추천_
 
 _알림 토글_ (`["settings"]` boolean 필드 조회/PUT)
 
-- `useSettingsToggle` — 제네릭 팩토리(`{ field, defaultValue, mutationFn, invalidate? }`). 아래 토글 대부분이 이것 위에 얹힘
+- `useSettingsToggle` — 제네릭 팩토리(`{ field, defaultValue, mutationFn, invalidate? }`). 아래 토글 대부분이 이것 위에 얹힘. **설정을 못 받으면 `isPending`이 참**(기본값은 실제 상태가 아니다) — `settingsQuery`로 폼을 채우는 새 화면도 값을 받기 전엔 그리지 않는다(빈 폼 저장이 기존 값을 지운다)
 - `useCompositeSignalToggle`(전용 상태 엔드포인트라 팩토리 미사용) · `useMarketSignalDigestToggle` · `useYearEndTaxReminderToggle`(기본 off) · `useGoalAchievementAlertsToggle`(on) · `useMonthlyReportAlertsToggle`(on) · `useRecommendationDriftAlertToggle`(off) · `useChallengeRemindersToggle`(off)
 - `useAutoRebalancingDailyCap` — 금액 입력이지만 같은 패턴(null=무제한)
 

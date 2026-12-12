@@ -13,6 +13,7 @@ import { useChallengeRemindersToggle } from "@/hooks/useChallengeRemindersToggle
 import { ToggleRow } from "@/components/common/ToggleRow";
 import CollapsibleCard from "@/components/common/CollapsibleCard";
 import EmptyState from "@/components/common/EmptyState";
+import SkeletonCard from "@/components/common/SkeletonCard";
 import Tabs from "@/components/common/Tabs";
 import RebalancingAlertSummaryCard from "@/components/settings/RebalancingAlertSummaryCard";
 import AutomationHealthNote from "@/components/settings/AutomationHealthNote";
@@ -229,7 +230,11 @@ export default function NotificationSettingsPage() {
     challengeRemindersEnabled,
   ]);
 
-  const { data: current } = useQuery(settingsQuery);
+  const {
+    data: current,
+    isLoading: settingsLoading,
+    refetch: refetchSettings,
+  } = useQuery(settingsQuery);
 
   const invalidateSettings = () => invalidateSettingsData(qc);
 
@@ -250,70 +255,86 @@ export default function NotificationSettingsPage() {
         <AutomationHealthNote />
       </SectionCard>
 
-      {/* 공통 알림 수신 이메일 — 전체 알림 유형에 적용 */}
-      <NotificationEmailSection
-        key={current?.notification_email ?? ""}
-        userEmail={current?.user_email}
-        savedEmail={current?.notification_email}
-        onSettingsChange={invalidateSettings}
-      />
+      {/* 설정을 못 받았으면 폼·스위치를 그리지 않는다 — 빈 이메일 칸을 저장하면 저장해 둔 주소가 지워지고,
+          기본값 스위치가 실제 상태처럼 보인다(plans/223) */}
+      {current ? (
+        <>
+          {/* 공통 알림 수신 이메일 — 전체 알림 유형에 적용 */}
+          <NotificationEmailSection
+            key={current.notification_email ?? ""}
+            userEmail={current.user_email}
+            savedEmail={current.notification_email}
+            onSettingsChange={invalidateSettings}
+          />
 
-      <CollapsibleCard
-        icon={Mail}
-        title="정기 리포트·요약"
-        isOpen={isReportAlertsOpen}
-        onToggle={toggleReportAlertsOpen}
-        collapsedHint={`${REPORT_ALERT_FIELDS.length}개 중 ${reportAlertsEnabledCount}개 켜짐`}
-      >
-        <ToggleRow
-          title="월간 리포트"
-          description="매월 1일 전월 포트폴리오 요약을 이메일로 보내드립니다."
-          checked={monthlyReportEnabled}
-          disabled={monthlyReportPending}
-          onChange={toggleMonthlyReport}
-        />
+          <CollapsibleCard
+            icon={Mail}
+            title="정기 리포트·요약"
+            isOpen={isReportAlertsOpen}
+            onToggle={toggleReportAlertsOpen}
+            collapsedHint={`${REPORT_ALERT_FIELDS.length}개 중 ${reportAlertsEnabledCount}개 켜짐`}
+          >
+            <ToggleRow
+              title="월간 리포트"
+              description="매월 1일 전월 포트폴리오 요약을 이메일로 보내드립니다."
+              checked={monthlyReportEnabled}
+              disabled={monthlyReportPending}
+              onChange={toggleMonthlyReport}
+            />
 
-        <div className="border-t border-gray-100 dark:border-gray-800 pt-2 mt-2">
-          <ToggleRow
-            title="연말 절세 리마인더"
-            description="11~12월 매주 월요일, 활용 가능한 절세 방법(손실수확·공제한도)을 요약해 보내드립니다."
-            checked={yearEndTaxReminderEnabled}
-            disabled={yearEndTaxReminderPending}
-            onChange={toggleYearEndTaxReminder}
+            <div className="border-t border-gray-100 dark:border-gray-800 pt-2 mt-2">
+              <ToggleRow
+                title="연말 절세 리마인더"
+                description="11~12월 매주 월요일, 활용 가능한 절세 방법(손실수확·공제한도)을 요약해 보내드립니다."
+                checked={yearEndTaxReminderEnabled}
+                disabled={yearEndTaxReminderPending}
+                onChange={toggleYearEndTaxReminder}
+              />
+            </div>
+
+            <div className="border-t border-gray-100 dark:border-gray-800 pt-2 mt-2">
+              <ToggleRow
+                title="추천 비중 변화 알림"
+                description="매주 월요일, 목표 역산 추천 비중이 기준 포트폴리오의 현재 목표 비중과 유의미하게 달라지면 이메일/푸시로 알려드립니다."
+                checked={recommendationDriftAlertEnabled}
+                disabled={recommendationDriftAlertPending}
+                onChange={toggleRecommendationDriftAlert}
+              />
+            </div>
+
+            <div className="border-t border-gray-100 dark:border-gray-800 pt-2 mt-2">
+              <ToggleRow
+                title="적립 챌린지 알림"
+                description="매월 25일 이번 달 적립 독려, 매월 1일 지난달 결산·연속 적립 현황을 이메일/푸시로 알려드립니다."
+                checked={challengeRemindersEnabled}
+                disabled={challengeRemindersPending}
+                onChange={toggleChallengeReminders}
+              />
+            </div>
+          </CollapsibleCard>
+
+          {/* 토글 1개짜리 접힘 카드는 여는 수고만 늘려 바로 보이게 (docs/plans/67 P1-17) */}
+          <div className="card">
+            <ToggleRow
+              title="목표 달성 알림"
+              description="투자·입금·배당 목표를 달성하면 이메일·푸시로 알려드립니다."
+              checked={goalAlertsEnabled}
+              disabled={goalAlertsPending}
+              onChange={toggleGoalAlerts}
+            />
+          </div>
+        </>
+      ) : settingsLoading ? (
+        <SkeletonCard rows={4} />
+      ) : (
+        <div className="card">
+          <EmptyState
+            compact
+            title="알림 설정을 불러오지 못했습니다."
+            action={{ label: "다시 시도", onClick: () => void refetchSettings() }}
           />
         </div>
-
-        <div className="border-t border-gray-100 dark:border-gray-800 pt-2 mt-2">
-          <ToggleRow
-            title="추천 비중 변화 알림"
-            description="매주 월요일, 목표 역산 추천 비중이 기준 포트폴리오의 현재 목표 비중과 유의미하게 달라지면 이메일/푸시로 알려드립니다."
-            checked={recommendationDriftAlertEnabled}
-            disabled={recommendationDriftAlertPending}
-            onChange={toggleRecommendationDriftAlert}
-          />
-        </div>
-
-        <div className="border-t border-gray-100 dark:border-gray-800 pt-2 mt-2">
-          <ToggleRow
-            title="적립 챌린지 알림"
-            description="매월 25일 이번 달 적립 독려, 매월 1일 지난달 결산·연속 적립 현황을 이메일/푸시로 알려드립니다."
-            checked={challengeRemindersEnabled}
-            disabled={challengeRemindersPending}
-            onChange={toggleChallengeReminders}
-          />
-        </div>
-      </CollapsibleCard>
-
-      {/* 토글 1개짜리 접힘 카드는 여는 수고만 늘려 바로 보이게 (docs/plans/67 P1-17) */}
-      <div className="card">
-        <ToggleRow
-          title="목표 달성 알림"
-          description="투자·입금·배당 목표를 달성하면 이메일·푸시로 알려드립니다."
-          checked={goalAlertsEnabled}
-          disabled={goalAlertsPending}
-          onChange={toggleGoalAlerts}
-        />
-      </div>
+      )}
 
       {/* 적립 화면에서 켜고 끄는 알림 — 설정에 없어 "어디서 끄나"를 찾을 수 없던 것을 위치만 안내(plans/150 A3) */}
       <SectionCard title="적립 관련 알림">

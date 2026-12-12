@@ -39,6 +39,7 @@ export function useSettingsToggle({
   return {
     enabled: settings?.[field] ?? defaultValue,
     toggle: (enabled: boolean) => toggleMut.mutate(enabled),
-    isPending: toggleMut.isPending,
+    // 설정을 못 받았으면 기본값은 실제 상태가 아니다 — 누르지 못하게 막는다
+    isPending: toggleMut.isPending || !settings,
   };
 }

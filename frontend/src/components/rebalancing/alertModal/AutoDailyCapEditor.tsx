@@ -1,6 +1,7 @@
 import { useState } from "react";
 import AmountUnitButtons from "@/components/common/AmountUnitButtons";
 import { useAutoRebalancingDailyCap } from "@/hooks/useAutoRebalancingDailyCap";
+import EmptyState from "@/components/common/EmptyState";
 import { TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
 import { fmtKrw } from "@/utils/format";
 import { FORM_INPUT_SM, LABEL_MD } from "@/constants/inputStyles";
@@ -8,9 +9,18 @@ import { FORM_INPUT_SM, LABEL_MD } from "@/constants/inputStyles";
 /** AUTO 리밸런싱 하루 합산 거래한도 — 유저 단위(모든 포트폴리오 공통) 안전장치. 비워 두면 무제한(기본값).
  * 알림이 아니라 매매 안전장치라 알림 설정 페이지에서 자동화 설정 모달의 AUTO 섹션으로 옮겼다(계획 37 U13). */
 export function AutoDailyCapEditor() {
-  const { dailyCapKrw, maxOrderValueKrw, isLoading, save, isSaving } = useAutoRebalancingDailyCap();
+  const { dailyCapKrw, maxOrderValueKrw, isLoading, loadFailed, retryLoad, save, isSaving } =
+    useAutoRebalancingDailyCap();
 
   if (isLoading) return null;
+  if (loadFailed)
+    return (
+      <EmptyState
+        compact
+        title="하루 거래한도를 불러오지 못했습니다."
+        action={{ label: "다시 시도", onClick: () => void retryLoad() }}
+      />
+    );
 
   // 저장된 값이 바뀌면(저장·해제 직후 재조회) 입력칸을 새 값으로 다시 초기화한다.
   return (

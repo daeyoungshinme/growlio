@@ -8,6 +8,8 @@ import {
 } from "@/api/settings";
 import { RISK_TOLERANCE_OPTIONS } from "@/constants/goalRiskTolerance";
 import { invalidateGoalRecommendationData } from "@/utils/queryInvalidation";
+import EmptyState from "@/components/common/EmptyState";
+import SkeletonCard from "@/components/common/SkeletonCard";
 import { toast } from "@/utils/toast";
 import { extractErrorMessage } from "@/utils/error";
 import Modal, { ModalBody, ModalFooter } from "@/components/common/Modal";
@@ -35,7 +37,7 @@ export default function GoalRecommendationOptionsModal({ onClose }: Props) {
   const queryClient = useQueryClient();
   const uid = useId();
 
-  const { data: settingsData } = useQuery(settingsQuery);
+  const { data: settingsData, isLoading, refetch } = useQuery(settingsQuery);
 
   const [riskTolerance, setRiskTolerance] = useState<GoalRiskTolerance | null>(null);
   const [maxWeightPctInput, setMaxWeightPctInput] = useState<string | null>(null);
@@ -125,6 +127,25 @@ export default function GoalRecommendationOptionsModal({ onClose }: Props) {
     },
     onError: (e) => toast(extractErrorMessage(e), "error"),
   });
+
+  // 저장은 전체 교체라, 설정을 못 받은 채 기본값으로 채운 폼을 저장하면 기존 설정을 전부 덮어쓴다(plans/223)
+  if (!settingsData) {
+    return (
+      <Modal onClose={onClose} title="추천 설정" size="sm">
+        <ModalBody padding="p-4">
+          {isLoading ? (
+            <SkeletonCard rows={4} />
+          ) : (
+            <EmptyState
+              compact
+              title="추천 설정을 불러오지 못했습니다."
+              action={{ label: "다시 시도", onClick: () => void refetch() }}
+            />
+          )}
+        </ModalBody>
+      </Modal>
+    );
+  }
 
   return (
     <Modal onClose={onClose} title="추천 설정" size="sm">

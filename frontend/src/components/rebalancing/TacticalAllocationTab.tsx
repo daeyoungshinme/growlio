@@ -214,7 +214,12 @@ export default function TacticalAllocationTab({
   onCreatePortfolio,
   showPortfolioPicker = true,
 }: Props) {
-  const { data: portfolios, isLoading: portfoliosLoading } = useQuery(portfoliosQuery);
+  const {
+    data: portfolios,
+    isLoading: portfoliosLoading,
+    isError: portfoliosError,
+    refetch: refetchPortfolios,
+  } = useQuery(portfoliosQuery);
   // 부모가 URL로 관리하면(onSelectPortfolio) URL이 단일 진실, 아니면 탭 내부 상태
   const [localPickedId, setLocalPickedId] = useState<string | undefined>(selectedPortfolioId);
   const pickedId = onSelectPortfolio ? selectedPortfolioId : localPickedId;
@@ -226,6 +231,17 @@ export default function TacticalAllocationTab({
   const { data: status, isLoading, isError, error, refetch } = useTacticalStatus(selectedId);
 
   if (portfoliosLoading) return <SkeletonCard />;
+  // 실패를 "포트폴리오가 없어요"로 보이면 만들어 둔 포트폴리오가 사라진 줄 안다
+  if (portfoliosError && !portfolios) {
+    return (
+      <div className="card">
+        <EmptyState
+          title="포트폴리오를 불러오지 못했습니다."
+          action={{ label: "다시 시도", onClick: () => void refetchPortfolios() }}
+        />
+      </div>
+    );
+  }
   if (!portfolios?.length) {
     return (
       <div className="card">

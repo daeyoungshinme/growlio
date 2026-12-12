@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { renderWithProviders } from "@/test/renderWithProviders";
 
 // 리밸런싱 분석·실행 탭 셸 — 커버리지 0%였다(plans/196)
@@ -72,6 +72,57 @@ describe("PortfolioExecutionTab", () => {
     await screen.findByRole("button", { name: "분석 패널" });
     expect(panelProps.mock.lastCall![0].autoOpenExecution).toBe(true);
     expect(screen.getByTestId("search").textContent).not.toContain("openExecution");
+  });
+
+  // 이미 이 탭을 보고 있을 때 푸시를 누른 경우(plans/223) — 예전엔 마운트 때 한 번만 읽어 놓쳤다
+  function Shell() {
+    const loc = useLocation();
+    const navigate = useNavigate();
+    const id = new URLSearchParams(loc.search).get("portfolioId") ?? "p1";
+    return (
+      <>
+        <button onClick={() => void navigate("/r?portfolioId=p2&openExecution=1")}>푸시 p2</button>
+        <button onClick={() => void navigate("/r?portfolioId=p1")}>p1 선택</button>
+        {/* 페이지(resolveSelectedPortfolioId)처럼 목록에 없는 값은 첫 포트폴리오로 바꿔 넘긴다 */}
+        <PortfolioExecutionTab portfolioId={id === "gone" ? "p1" : id} />
+      </>
+    );
+  }
+  const renderShell = (entry: string) => {
+    portfoliosFn.mockResolvedValue([
+      { id: "p1", name: "연금" },
+      { id: "p2", name: "성장" },
+    ]);
+    return renderWithProviders(
+      <MemoryRouter initialEntries={[entry]}>
+        <Shell />
+      </MemoryRouter>,
+    );
+  };
+  const lastPanel = () => panelProps.mock.lastCall![0];
+
+  it("보는 중에 온 푸시도 받고, 한 번 연 뒤에는 다른 포트폴리오를 골라도 다시 열지 않는다", async () => {
+    renderShell("/r?portfolioId=p1");
+    await screen.findByRole("button", { name: "분석 패널" });
+    expect(lastPanel().autoOpenExecution).toBe(false);
+
+    fireEvent.click(screen.getByText("푸시 p2"));
+    expect(lastPanel()).toMatchObject({ portfolioId: "p2", autoOpenExecution: true });
+
+    act(() => (lastPanel().onAutoOpened as () => void)());
+    expect(lastPanel().autoOpenExecution).toBe(false);
+    fireEvent.click(screen.getByText("p1 선택"));
+    expect(lastPanel()).toMatchObject({ portfolioId: "p1", autoOpenExecution: false });
+
+    // 같은 포트폴리오 푸시가 다시 와도 연다
+    fireEvent.click(screen.getByText("푸시 p2"));
+    expect(lastPanel().autoOpenExecution).toBe(true);
+  });
+
+  it("삭제된 포트폴리오의 푸시로 다른 포트폴리오의 실행 창을 열지 않는다", async () => {
+    renderShell("/r?portfolioId=gone&openExecution=1");
+    await screen.findByRole("button", { name: "분석 패널" });
+    expect(lastPanel()).toMatchObject({ portfolioId: "p1", autoOpenExecution: false });
   });
 
   it("알림 설정은 URL 요청(portfolioId·openAlert)으로 보낸다", async () => {
