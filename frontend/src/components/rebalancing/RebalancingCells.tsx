@@ -82,9 +82,9 @@ export function Return10yCell({ item }: { item: RebalancingItem }) {
     return <span className="text-gray-600 dark:text-gray-500">-</span>;
   const cagr = item.cagr_10y_pct;
   const total = item.return_10y_pct;
-  if (cagr == null || total == null)
-    return <span className="text-gray-600 dark:text-gray-500">—</span>;
-  const isPos = cagr >= 0;
+  if (total == null) return <span className="text-gray-600 dark:text-gray-500">—</span>;
+  // 시세 기록이 1년이 안 되면 연환산 값 없이 누적만 온다
+  const isPos = (cagr ?? total) >= 0;
   const colorClass = isPos ? "text-red-600 dark:text-red-400" : "text-blue-600 dark:text-blue-400";
   const years = item.actual_years_10y;
   const yearLabel = years != null && years < 9.5 ? `*${years.toFixed(1)}년` : "10년";
@@ -92,11 +92,12 @@ export function Return10yCell({ item }: { item: RebalancingItem }) {
     <div className="text-right">
       <div className={`font-medium text-xs ${colorClass}`}>
         {isPos ? "+" : ""}
-        {cagr.toFixed(1)}% /yr
+        {cagr != null ? `${cagr.toFixed(1)}% /yr` : `${total.toFixed(1)}%`}
       </div>
       <div className="text-xs text-gray-600 dark:text-gray-500">
-        ({isPos ? "+" : ""}
-        {total.toFixed(0)}%, {yearLabel})
+        {cagr != null
+          ? `(${isPos ? "+" : ""}${total.toFixed(0)}%, ${yearLabel})`
+          : "누적 · 1년 미만"}
       </div>
     </div>
   );

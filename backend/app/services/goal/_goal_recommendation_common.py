@@ -347,6 +347,21 @@ def _missing_candidate_count(
     return max(0, eligible_count - usable)
 
 
+def _short_history_names(candidate_dicts: list[dict[str, str]], cagr_map: dict[tuple[str, str], dict]) -> list[str]:
+    """시세는 있지만 상장 1년이 안 돼 연환산 수익률이 없는 후보 이름 — 조회 실패와 달리 다시 받아도 그대로다."""
+    return [
+        c["name"]
+        for c in candidate_dicts
+        if (entry := cagr_map.get((c["ticker"], c["market"]))) and entry.get("cagr_pct") is None
+    ]
+
+
+def _short_history_note(names: list[str]) -> str | None:
+    if not names:
+        return None
+    return f"시세 기록이 1년이 안 된 후보({', '.join(names)})는 기대수익률을 알 수 없어 빼고 계산했어요"
+
+
 def _missing_candidates_note(missing: int) -> str | None:
     if missing <= 0:
         return None

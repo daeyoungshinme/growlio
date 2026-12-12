@@ -220,6 +220,8 @@ async def _compute_age_based_recommendation(
         _grc._fetch_dividend_yields(cache, tickers_only),
     )
     filtered = _grc._candidates_with_cagr(candidate_dicts, cagr_map, dividend_map, equity_vs_other=True)
+    short_history = _grc._short_history_names(candidate_dicts, cagr_map)
+    duplicate_index_note = _grc._join_notes(duplicate_index_note, _grc._short_history_note(short_history))
     # 주식 상한 구간(50대·60대+)도 안전자산이 없으면 상한을 지킬 수 없다 — 하한 구간과 똑같이 현금성을 넣는다
     has_equity_bound = equity_floor is not None or equity_ceiling is not None
     include_cash_equivalent = has_equity_bound and not _grc._has_real_safe_asset(filtered)
@@ -241,7 +243,7 @@ async def _compute_age_based_recommendation(
     )
     if has_equity_bound and not include_cash_equivalent:
         _grc._ensure_safe_asset(filtered, returns_map)
-    missing_count = _grc._missing_candidate_count(len(candidate_dicts), filtered, returns_map)
+    missing_count = _grc._missing_candidate_count(len(candidate_dicts) - len(short_history), filtered, returns_map)
     items, expected_return_pct, expected_volatility_pct, opt_note = await _grc._run_goal_optimizer(
         filtered,
         returns_map,
