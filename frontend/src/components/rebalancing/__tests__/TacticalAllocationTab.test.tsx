@@ -34,6 +34,7 @@ vi.mock("@/utils/queryInvalidation", () => ({
 vi.mock("@/utils/toast", () => ({ toast: vi.fn() }));
 
 import * as alertsApi from "@/api/alerts";
+import * as portfoliosApi from "@/api/portfolios";
 import * as tacticalApi from "@/api/tactical";
 import { MemoryRouter } from "react-router-dom";
 import TacticalAllocationTab from "@/components/rebalancing/TacticalAllocationTab";
@@ -577,5 +578,12 @@ describe("TacticalAllocationTab", () => {
     await waitFor(() =>
       expect(invalidateTacticalData).toHaveBeenCalledWith(expect.anything(), { alertsReset: true }),
     );
+  });
+
+  it("포트폴리오 조회 실패를 '포트폴리오가 없어요'로 보이지 않는다 (plans/223)", async () => {
+    vi.mocked(portfoliosApi.fetchPortfolios).mockRejectedValueOnce(new Error("500"));
+    renderTab();
+    expect(await screen.findByText("포트폴리오를 불러오지 못했습니다.")).toBeInTheDocument();
+    expect(screen.queryByText("포트폴리오가 없어요")).not.toBeInTheDocument();
   });
 });

@@ -9,7 +9,7 @@ import { settingsQuery } from "@/api/queryOptions";
  * 숫자 버전 — 값이 null이면 무제한이며, 백엔드 게이트(`plan_generation.py`)가 이 값을 넘는 AUTO 실행을 보류한다. */
 export function useAutoRebalancingDailyCap() {
   const qc = useQueryClient();
-  const { data: settings, isLoading } = useQuery(settingsQuery);
+  const { data: settings, isLoading, refetch } = useQuery(settingsQuery);
 
   const mutation = useMutation({
     mutationFn: updateAutoRebalancingDailyCap,
@@ -27,6 +27,9 @@ export function useAutoRebalancingDailyCap() {
     dailyCapKrw: settings?.auto_rebalancing_daily_value_cap_krw ?? null,
     maxOrderValueKrw: settings?.auto_rebalancing_max_order_value_krw ?? null,
     isLoading,
+    // null은 "무제한"이라는 저장값이다 — 조회 실패를 무제한으로 보이지 않게 따로 알린다
+    loadFailed: !isLoading && !settings,
+    retryLoad: refetch,
     save: (value: number | null) => mutation.mutate(value),
     isSaving: mutation.isPending,
   };

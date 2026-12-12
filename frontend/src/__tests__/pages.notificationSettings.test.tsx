@@ -164,7 +164,7 @@ describe("NotificationSettingsPage", () => {
   it("추천 비중 변화 알림 토글을 클릭하면 설정을 저장한다", async () => {
     vi.mocked(api.put).mockResolvedValue({ data: {} });
     renderNotificationSettings();
-    fireEvent.click(screen.getByRole("button", { name: /정기 리포트·요약/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /정기 리포트·요약/ }));
     // mockSettings 로드 전 기본값(false)에서 클릭하는 경합을 피하기 위해 로드 완료(checked) 대기
     await waitFor(() => {
       expect(screen.getByRole("checkbox", { name: "추천 비중 변화 알림" })).toBeChecked();
@@ -375,5 +375,22 @@ describe("NotificationSettingsPage", () => {
         "test@test.com|me@work.com",
       );
     });
+  });
+
+  it("설정 조회가 실패하면 이메일 칸·스위치 대신 다시 시도를 보여준다 (plans/223)", async () => {
+    let failed = false;
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      if (url !== "/settings") return Promise.resolve({ data: {} });
+      if (failed) return Promise.resolve({ data: mockSettings });
+      failed = true;
+      return Promise.reject(new Error("500"));
+    });
+    renderNotificationSettings();
+    expect(await screen.findByText("알림 설정을 불러오지 못했습니다.")).toBeInTheDocument();
+    expect(screen.queryByTestId("notification-email-section")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "목표 달성 알림" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+    expect(await screen.findByTestId("notification-email-section")).toBeInTheDocument();
   });
 });

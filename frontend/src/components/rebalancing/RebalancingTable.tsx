@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { ExecutionResult, RebalancingAnalysis } from "@/api/rebalancing";
 import { useSyncAccounts } from "@/hooks/useSyncAccounts";
 import { useCollapsible } from "@/hooks/useCollapsible";
+import { useLatestRef } from "@/hooks/useLatestRef";
 import { AssetAccount } from "@/api/assets";
 import { isOrderExecutableAccount, isSyncableAccount } from "@/utils/accounts";
 import { RebalancingAccountSyncSection } from "./RebalancingAccountSyncSection";
@@ -30,6 +31,8 @@ interface Props {
   onReanalyze?: () => void;
   /** 푸시 알림 딥링크(openExecution=1)로 진입한 경우, 분석 결과가 준비되면 실행 모달을 자동으로 연다. */
   autoOpenExecution?: boolean;
+  /** 자동으로 연 직후 호출 — 부모가 요청을 지워야 표가 다시 떴을 때 또 열리지 않는다 */
+  onAutoOpened?: () => void;
   /** 예수금이 증권사 실시간 잔고 기준인지(false면 마지막 동기화 시점 값) */
   cashIsLive?: boolean;
 }
@@ -41,6 +44,7 @@ export default function RebalancingTable({
   alertThreshold,
   onReanalyze,
   autoOpenExecution,
+  onAutoOpened,
   cashIsLive = false,
 }: Props) {
   const tradableAccounts = accounts.filter((a) => isOrderExecutableAccount(a.asset_type));
@@ -51,13 +55,15 @@ export default function RebalancingTable({
     "growlio:rebalancing:analysisDetailsOpen",
   );
 
-  const autoOpenRef = useRef(autoOpenExecution);
+  const [prevAutoOpen, setPrevAutoOpen] = useState(false);
+  if (!!autoOpenExecution !== prevAutoOpen) {
+    setPrevAutoOpen(!!autoOpenExecution);
+    if (autoOpenExecution) setExecutionOpen(true);
+  }
+  const onAutoOpenedRef = useLatestRef(onAutoOpened);
   useEffect(() => {
-    if (autoOpenRef.current && analysis) {
-      autoOpenRef.current = false;
-      setExecutionOpen(true);
-    }
-  }, [analysis]);
+    if (autoOpenExecution) onAutoOpenedRef.current?.();
+  }, [autoOpenExecution, onAutoOpenedRef]);
 
   // 모바일 하단 고정 실행 버튼은 분석 결과가 화면에 있을 때만 띄운다 — 아래 백테스트·동기화 섹션까지
   // 스크롤해도 버튼이 남아 콘텐츠를 가리던 문제(plans/50 X7). IntersectionObserver가 없으면 항상 노출.

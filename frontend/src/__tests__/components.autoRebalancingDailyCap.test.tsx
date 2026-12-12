@@ -15,6 +15,7 @@ vi.mock("@/api/client", () => {
 vi.mock("@/utils/toast", () => ({ toast: vi.fn() }));
 
 import { AutoDailyCapEditor } from "@/components/rebalancing/alertModal/AutoDailyCapEditor";
+import GoalRecommendationOptionsModal from "@/components/rebalancing/GoalRecommendationOptionsModal";
 import { api } from "@/api/client";
 
 function renderWithSettings(dailyCap: number | null) {
@@ -83,5 +84,30 @@ describe("AutoDailyCapEditor", () => {
         daily_value_cap_krw: null,
       }),
     );
+  });
+
+  it("조회가 실패하면 무제한으로 보이지 않고 다시 시도를 보여준다 (plans/223)", async () => {
+    vi.mocked(api.get).mockRejectedValue(new Error("500"));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AutoDailyCapEditor />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("하루 거래한도를 불러오지 못했습니다.")).toBeInTheDocument();
+    expect(screen.queryByText(/무제한/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "다시 시도" })).toBeInTheDocument();
+  });
+
+  it("추천 설정도 조회가 실패하면 기본값 폼을 열지 않는다 — 저장이 전체 교체다 (plans/223)", async () => {
+    vi.mocked(api.get).mockRejectedValue(new Error("500"));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <GoalRecommendationOptionsModal onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("추천 설정을 불러오지 못했습니다.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("투자성향")).not.toBeInTheDocument();
   });
 });

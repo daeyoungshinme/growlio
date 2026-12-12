@@ -36,6 +36,8 @@ interface Props {
   onOpenAlertModal: (portfolioId: string) => void;
   alertByPortfolioId: Record<string, RebalancingAlert>;
   autoOpenExecution?: boolean;
+  /** 실행 모달을 자동으로 연 뒤 요청을 지운다 — 다시 분석해 표가 새로 떠도 또 열리지 않게 */
+  onAutoOpened?: () => void;
   /** 계좌 목록 로딩 완료 여부 — 자동 분석이 실시간 예수금 조회 대상 계좌를 알고 시작하도록 */
   accountsReady?: boolean;
   /** 분석이 끝나면 결과로 스크롤 — 사용자가 직접 고른 경우만. 기본 선택으로 열렸을 때 탭을 열자마자
@@ -56,6 +58,7 @@ export function AnalysisPanel({
   onOpenAlertModal,
   alertByPortfolioId,
   autoOpenExecution,
+  onAutoOpened,
   accountsReady,
   scrollToResult = true,
 }: Props) {
@@ -206,6 +209,8 @@ export function AnalysisPanel({
             return (
               <>
                 <RebalancingTable
+                  // 포트폴리오가 바뀌면 새로 띄운다 — 열려 있던 실행 창이 다른 포트폴리오 내용으로 바뀌지 않게
+                  key={analysis.portfolio_id}
                   analysis={analysis}
                   portfolioId={analysis.portfolio_id}
                   accounts={analysisAccounts}
@@ -214,7 +219,8 @@ export function AnalysisPanel({
                     const a = alertByPortfolioId[analysis.portfolio_id.toString()];
                     return a?.is_active ? a.threshold_pct : undefined;
                   })()}
-                  autoOpenExecution={autoOpenExecution}
+                  autoOpenExecution={autoOpenExecution && analysis.portfolio_id === portfolioId}
+                  onAutoOpened={onAutoOpened}
                   cashIsLive={cashIsLive}
                   onReanalyze={() => triggerRebalancingAnalysis(analysis.portfolio_id)}
                 />

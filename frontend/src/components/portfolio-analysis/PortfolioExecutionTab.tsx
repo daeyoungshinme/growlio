@@ -16,9 +16,17 @@ interface Props {
 }
 
 export default function PortfolioExecutionTab({ portfolioId, scrollToResult }: Props) {
-  // 푸시 알림 딥링크에서 넘어온 경우 실행 모달을 자동으로 연다.
+  // 푸시 알림 딥링크(openExecution=1) — 요청한 포트폴리오의 실행 모달을 한 번만 자동으로 연다. 참/거짓만 들고 있으면
+  // 이 탭을 보는 중에 온 푸시를 놓치고, 나중에 다른 포트폴리오를 골라도 주문 창이 저절로 다시 떴다(plans/223).
   const [searchParams, setSearchParams] = useSearchParams();
-  const [autoOpenExecution] = useState(() => searchParams.get("openExecution") === "1");
+  const executionRequested = searchParams.get("openExecution") === "1";
+  const requestedId = executionRequested ? (searchParams.get("portfolioId") ?? portfolioId) : null;
+  const [autoOpenFor, setAutoOpenFor] = useState<string | null>(requestedId);
+  const [prevRequested, setPrevRequested] = useState(executionRequested);
+  if (executionRequested !== prevRequested) {
+    setPrevRequested(executionRequested);
+    if (requestedId) setAutoOpenFor(requestedId);
+  }
 
   useEffect(() => {
     if (searchParams.get("openExecution") !== "1") return;
@@ -90,7 +98,8 @@ export default function PortfolioExecutionTab({ portfolioId, scrollToResult }: P
           activeAccounts={activeAccounts}
           onOpenAlertModal={openAlertModal}
           alertByPortfolioId={alertByPortfolioId}
-          autoOpenExecution={autoOpenExecution}
+          autoOpenExecution={autoOpenFor === portfolioId}
+          onAutoOpened={() => setAutoOpenFor(null)}
           accountsReady={!accountsLoading}
           scrollToResult={scrollToResult}
         />
