@@ -287,10 +287,15 @@ class TestGetPortfolioRiskMetrics:
 
         with (
             patch("app.services.risk_service.latest_snapshot_rows", new=AsyncMock(return_value=rows)),
-            patch("app.services.risk_service.get_index_exposure", new=AsyncMock(side_effect=RuntimeError("x"))),
+            patch(
+                "app.services.risk_service.get_index_exposure", new=AsyncMock(side_effect=RuntimeError("x"))
+            ) as exposure,
             patch("app.services.risk_service.run_yf_bounded", new=AsyncMock(return_value=closes)),
         ):
             result = await get_portfolio_risk_metrics(uuid.uuid4(), mock_db)
+
+        # 같은 카드의 나머지 지표처럼 합산 제외 계좌를 뺀다(plans/215 A3)
+        assert exposure.await_args.kwargs["exclude_out_of_total"] is True
 
         assert result["position_count"] == 1
         assert result["data_available"] is True

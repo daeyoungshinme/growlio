@@ -319,7 +319,7 @@ async def get_portfolio_risk_metrics(
     async def _fetch_and_cache() -> dict:
         try:
             # 지수 분류는 대시보드 overview(DB)를 읽은 뒤 커넥션을 반납한다
-            exposure = await get_index_exposure(cache, db, user_id)
+            exposure = await get_index_exposure(cache, db, user_id, exclude_out_of_total=True)
         except Exception as e:
             report_handled_failure("risk_index_exposure_failed", e, user_id=str(user_id))
             exposure = None

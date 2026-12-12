@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
-import { dashboardRefetchInterval, useDashboardData } from "@/hooks/useDashboardData";
+import { createDashboardRefetchInterval, useDashboardData } from "@/hooks/useDashboardData";
 import { REFETCH_INTERVAL } from "@/constants/queryConfig";
 import { ExchangeRateProvider } from "@/context/ExchangeRateContext";
 import type { DashboardData } from "../api/dashboard";
@@ -116,21 +116,33 @@ describe("useDashboardData", () => {
   });
 });
 
-describe("dashboardRefetchInterval (plans/213 A2)", () => {
-  it("배당 계산 대기 중이면 짧게 다시 받는다", () => {
-    expect(
-      dashboardRefetchInterval({ state: { data: { dividend_pending: true }, dataUpdateCount: 1 } }),
-    ).toBe(REFETCH_INTERVAL.DIVIDEND_PENDING);
+describe("createDashboardRefetchInterval (plans/213 A2, 215 A2)", () => {
+  const pending = { state: { data: { dividend_pending: true }, dataUpdateCount: 100 } };
+  const ready = { state: { data: {}, dataUpdateCount: 101 } };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  it("대기가 아니거나 상한을 넘으면 평소 주기로 돌아간다", () => {
-    expect(dashboardRefetchInterval({ state: { data: {}, dataUpdateCount: 1 } })).toBe(
-      REFETCH_INTERVAL.DASHBOARD,
-    );
-    expect(
-      dashboardRefetchInterval({
-        state: { data: { dividend_pending: true }, dataUpdateCount: 20 },
-      }),
-    ).toBe(REFETCH_INTERVAL.DASHBOARD);
+  it("누적 갱신 횟수가 많아도 새 대기는 짧게 다시 받는다", () => {
+    expect(createDashboardRefetchInterval()(pending)).toBe(REFETCH_INTERVAL.DIVIDEND_PENDING);
+  });
+
+  it("대기가 아니면 평소 주기다", () => {
+    expect(createDashboardRefetchInterval()(ready)).toBe(REFETCH_INTERVAL.DASHBOARD);
+  });
+
+  it("대기가 5분을 넘으면 평소 주기로 돌아가고, 풀렸다 다시 시작하면 새로 잰다", () => {
+    const interval = createDashboardRefetchInterval();
+    interval(pending);
+    vi.advanceTimersByTime(5 * 60_000 - 1);
+    expect(interval(pending)).toBe(REFETCH_INTERVAL.DIVIDEND_PENDING);
+    vi.advanceTimersByTime(1);
+    expect(interval(pending)).toBe(REFETCH_INTERVAL.DASHBOARD);
+    interval(ready);
+    expect(interval(pending)).toBe(REFETCH_INTERVAL.DIVIDEND_PENDING);
   });
 });

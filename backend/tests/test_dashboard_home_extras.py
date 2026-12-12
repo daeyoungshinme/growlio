@@ -185,13 +185,19 @@ async def test_home_summary_cold_dividends_returns_partial_and_warms_once(overri
 
 
 @pytest.mark.asyncio
-async def test_home_summary_waits_when_dividends_cached(override_settings):
+@pytest.mark.parametrize("cached", ["summary", "by_ticker"])
+async def test_home_summary_waits_when_dividends_cached(override_settings, cached):
+    """동기화는 배당 요약만 지운다 — 종목별 캐시만 남아도 "계산 중"으로 돌아가지 않는다(plans/215 A1)."""
     from app.core.cache_store import CacheStore
-    from app.utils.cache_keys import dividend_summary_key, set_cached_json
+    from app.utils.cache_keys import dividend_summary_key, dividend_ticker_summary_key, set_cached_json
+    from app.utils.kst import today_kst
 
     user_id = uuid.uuid4()
     cache = CacheStore()
-    await set_cached_json(cache, dividend_summary_key(user_id), {"estimated_annual": 1.0}, 60)
+    key = (
+        dividend_summary_key(user_id) if cached == "summary" else dividend_ticker_summary_key(user_id, today_kst().year)
+    )
+    await set_cached_json(cache, key, {"estimated_annual": 1.0}, 60)
     (summary, pending), full, partial, warm = await _home_summary_with(cache, user_id)
     assert pending is False
     assert summary["estimated_annual_dividends"] == 120_000.0
