@@ -238,8 +238,14 @@ async def fetch_yahoo_returns_batch(items: list[tuple[str, str]], years: int) ->
     return returns
 
 
+_MIN_YEARS_TO_ANNUALIZE = 1.0
+
+
 def _cagr_from_prices(start_price: float, end_price: float, start_date, end_date) -> dict | None:
-    """시작/종료 시점 가격으로 누적수익률·CAGR을 계산한다. 공통 계산 로직(yfinance/pykrx 공용)."""
+    """시작/종료 시점 가격으로 누적수익률·CAGR을 계산한다. 공통 계산 로직(yfinance/pykrx 공용).
+
+    이력이 1년이 안 되면 연환산하지 않는다(`cagr_pct=None`) — 석 달 10%가 연 46%로 부풀어 추천·가중 평균을 왜곡한다.
+    """
     if start_price <= 0:
         return None
 
@@ -248,10 +254,14 @@ def _cagr_from_prices(start_price: float, end_price: float, start_date, end_date
         return None
 
     cumulative = (end_price / start_price - 1) * 100
-    cagr = ((end_price / start_price) ** (1 / actual_years) - 1) * 100
+    cagr = (
+        round(((end_price / start_price) ** (1 / actual_years) - 1) * 100, 2)
+        if actual_years >= _MIN_YEARS_TO_ANNUALIZE
+        else None
+    )
     return {
         "cumulative_return_pct": round(cumulative, 2),
-        "cagr_pct": round(cagr, 2),
+        "cagr_pct": cagr,
         "actual_years": round(actual_years, 1),
     }
 

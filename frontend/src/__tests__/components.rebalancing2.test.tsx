@@ -596,6 +596,22 @@ describe("Return10yCell", () => {
     expect(screen.getByText(/12\.5%/)).toBeDefined();
   });
 
+  it("1년 미만 종목은 연환산 없이 누적 수익률만 보여준다", () => {
+    render(
+      <Return10yCell
+        item={{
+          ...mockRebalancingItem,
+          cagr_10y_pct: null,
+          return_10y_pct: 10,
+          actual_years_10y: 0.3,
+        }}
+      />,
+    );
+    expect(screen.getByText("+10.0%")).toBeDefined();
+    expect(screen.getByText("누적 · 1년 미만")).toBeDefined();
+    expect(screen.queryByText(/yr/)).toBeNull();
+  });
+
   it("renders null cagr", () => {
     render(
       <Return10yCell item={{ ...mockRebalancingItem, cagr_10y_pct: null, return_10y_pct: null }} />,

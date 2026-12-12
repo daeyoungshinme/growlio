@@ -91,11 +91,12 @@ async def _build_horizon_candidate_universe(
     cagr_lookback_years: int,
     is_irp: bool,
     horizon: str,
-) -> tuple[list[_grc._GoalCandidate], dict[tuple[str, str], float], bool]:
+) -> tuple[list[_grc._GoalCandidate], dict[tuple[str, str], float], bool, list[str]]:
     """(기간, 세제유형) 조합의 후보 유니버스를 구성한다.
 
     CAGR 데이터가 확보된 후보만 남기고, IRP는 실보유 안전자산 후보가 하나도 없을 때만,
     SHORT_TERM은 항상 현금성 자산 합성 후보를 포함시킨다(`_build_horizon_result` 독스트링 참고).
+    마지막 값은 시세 기록이 1년이 안 돼 빠진 후보 이름이다.
     """
     tickers_only = [(c["ticker"], c["market"]) for c in eligible_candidates]
     cagr_map, dividend_map = (
@@ -111,7 +112,7 @@ async def _build_horizon_candidate_universe(
     include_cash_equivalent = (not has_real_safe_asset) if is_irp else (horizon == "SHORT_TERM")
     if include_cash_equivalent:
         filtered.append(_grc._cash_equivalent_candidate())
-    return filtered, dividend_map, include_cash_equivalent
+    return filtered, dividend_map, include_cash_equivalent, _grc._short_history_names(eligible_candidates, cagr_map)
 
 
 def _single_candidate_horizon_result(
@@ -212,9 +213,10 @@ async def _build_horizon_result(
         )
         return HorizonGoalRecommendation(**common, note=_combine_note(note))
 
-    filtered, dividend_map, include_cash_equivalent = await _build_horizon_candidate_universe(
+    filtered, dividend_map, include_cash_equivalent, short_history = await _build_horizon_candidate_universe(
         cache, eligible_candidates, cagr_lookback_years, is_irp, horizon
     )
+    preference_fallback_note = _grc._join_notes(preference_fallback_note, _grc._short_history_note(short_history))
     if not filtered:
         return HorizonGoalRecommendation(
             **common, note=_combine_note("추천에 필요한 수익률 데이터를 가져오지 못했습니다")
@@ -234,7 +236,7 @@ async def _build_horizon_result(
     # CAGR은 있어도 주간 수익률이 모자란 채권은 옵티마이저에서 빠진다 — 그러면 IRP 안전자산 제약이 조용히 사라진다
     if is_irp and not include_cash_equivalent and _grc._ensure_safe_asset(filtered, returns_map):
         include_cash_equivalent = True
-    missing_count = _grc._missing_candidate_count(len(eligible_candidates), filtered, returns_map)
+    missing_count = _grc._missing_candidate_count(len(eligible_candidates) - len(short_history), filtered, returns_map)
     equity_floor, equity_ceiling = _horizon_equity_bounds(
         is_irp, include_cash_equivalent, filtered, short_term_equity_floor
     )

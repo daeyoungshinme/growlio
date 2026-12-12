@@ -28,7 +28,7 @@
 
 **시세 (`market_data/`)**
 - `price_service.py` — 현재가 단일 경로 `fetch_prices_batch`(`backend/CLAUDE.md` 횡단 관심사). 실패 표식 규칙은 `resolve_misses`(일시 장애 한 번으로 10분 공백을 만들지 않음). `/stocks/price`·`prices-batch`의 KIS 폴백은 **요청에 지정된 소유 계좌만**(`kis_accounts`)
-- `yahoo_price.py` — **브로커 잔고는 국내 market을 전부 "KOSPI"로 채운다** → `to_yf_symbol()`이 `_kosdaq_tickers`(FDR)로 `.KQ` 교정. 저장된 market은 매칭 키라 바꾸지 않음. pykrx 상장목록은 KRX 로그인 요구로 사용 불가. 기간 수익률·CAGR(`get_historical_returns`)은 **원화 기준**(미국 상장은 환율 포함) — 추천·분석이 국내 종목과 평균 낸다
+- `yahoo_price.py` — **브로커 잔고는 국내 market을 전부 "KOSPI"로 채운다** → `to_yf_symbol()`이 `_kosdaq_tickers`(FDR)로 `.KQ` 교정. 저장된 market은 매칭 키라 바꾸지 않음. pykrx 상장목록은 KRX 로그인 요구로 사용 불가. 기간 수익률·CAGR(`get_historical_returns`)은 **원화 기준**(미국 상장은 환율 포함) — 추천·분석이 국내 종목과 평균 낸다. 이력 1년 미만은 `cagr_pct=None`(누적만) — 조회 실패(항목 자체가 없음)와 구분할 것
 - `price_sync_sources.py` — 국내 Naver/pykrx 폴백 (Yahoo 클라우드 IP 차단 대비). Naver `basic` 한 번으로 (현재가, 등락률)을 받는 `sync_naver_quote` — 현재가·등락률 경로가 받은 쪽 값을 서로의 캐시(같은 15분)에도 채운다
 - `stock_search_service.py` — 네이버(한글)/Yahoo(영문·티커) 검색
 - `krw_series.py` — 원화 주간 수익률·원화 종가 프레임(위험 지표·백테스트·효율 분석·목표 추천 공용, 심볼별 1일 캐시). **종가는 날짜로 맞추고 원화로 바꾼다 — 순번 정렬 금지**(같은 지수 SPY–TIGER 상관이 0.83 → 0.25로 사라진다). 환율이 없는 달러 종목은 결과에서 빠진다

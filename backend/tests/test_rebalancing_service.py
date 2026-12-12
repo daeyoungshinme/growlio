@@ -903,6 +903,30 @@ class TestWeightedCagr:
         assert result.target_weighted_cagr_10y_pct is not None
         assert result.current_weighted_cagr_10y_pct is not None
 
+    def test_short_history_is_left_out_of_weighted_cagr(self):
+        """1년 미만 종목은 누적만 보여주고 가중 평균에서는 뺀다(plans/218)."""
+        items = [
+            {"ticker": "AAPL", "name": "Apple", "market": "NASDAQ", "weight": 60},
+            {"ticker": "NEW", "name": "New", "market": "NASDAQ", "weight": 40},
+        ]
+        positions = [
+            {"ticker": t, "market": "NASDAQ", "name": t, "value_krw": v, "current_price": 100_000, "qty": v / 100_000}
+            for t, v in (("AAPL", 600_000), ("NEW", 400_000))
+        ]
+        returns_map = {
+            ("AAPL", "NASDAQ"): {"cumulative_return_pct": 150.0, "cagr_pct": 8.5, "actual_years": 10},
+            ("NEW", "NASDAQ"): {"cumulative_return_pct": 10.0, "cagr_pct": None, "actual_years": 0.3},
+        }
+        result = analyze_rebalancing(
+            _make_portfolio(items),
+            _make_overview(total_stock_krw=1_000_000, all_positions=positions),
+            returns_map=returns_map,
+        )
+        assert result.target_weighted_cagr_10y_pct == 8.5
+        assert result.current_weighted_cagr_10y_pct == 8.5
+        new = next(i for i in result.items if i.ticker == "NEW")
+        assert (new.return_10y_pct, new.cagr_10y_pct) == (10.0, None)
+
     def test_no_returns_map_gives_none_cagr(self):
         """returns_map 없으면 cagr=None."""
         portfolio = _make_portfolio(

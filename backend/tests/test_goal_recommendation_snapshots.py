@@ -79,6 +79,8 @@ JEPI = _c("JEPI", "JPMorgan Equity Premium Income ETF", "NYSE", index_region="OV
 JEPQ = _c("JEPQ", "JPMorgan Nasdaq Equity Premium Income ETF", "NASDAQ", index_region="OVERSEAS")
 UNKNOWN_A = _c("999990", "데이터없음A", "KOSPI", index_region="DOMESTIC")
 UNKNOWN_B = _c("999991", "데이터없음B", "KOSPI", index_region="DOMESTIC")
+# 상장 1년 미만 — 누적만 있고 연환산이 없다(plans/218)
+NEW_ETF = _c("999992", "TIGER 신규상장", "KOSPI", index_region="OVERSEAS")
 
 _UNIVERSE = [KODEX200, TIGER_SP500, TIGER_NDX, TIGER_DIV, KODEX_BOND, TIGER_CD, SPY, QQQ, SCHD, BND, JEPI, JEPQ]
 
@@ -130,7 +132,11 @@ def _weekly_returns(symbol: str) -> dict[str, float]:
 
 
 async def _fake_historical_returns(tickers, cache=None, years=10):
-    return {tm: {"cagr_pct": round(_CAGR[tm] + (years - 10) * 0.2, 2)} for tm in tickers if tm in _CAGR}
+    result = {tm: {"cagr_pct": round(_CAGR[tm] + (years - 10) * 0.2, 2)} for tm in tickers if tm in _CAGR}
+    new_etf = (NEW_ETF["ticker"], NEW_ETF["market"])
+    if new_etf in tickers:
+        result[new_etf] = {"cumulative_return_pct": 10.0, "cagr_pct": None, "actual_years": 0.3}
+    return result
 
 
 def _fake_weekly_returns(symbols):
@@ -335,6 +341,9 @@ _OVERALL_SCENARIOS: dict[str, dict[str, Any]] = {
         },
         "tax_types": ["GENERAL", "ISA"],
     },
+    "overall_short_history_candidate": {
+        "settings": {"goal_candidate_tickers": [KODEX200, TIGER_SP500, KODEX_BOND, NEW_ETF]},
+    },
     "overall_not_configured": {"settings": {"goal_amount": None, "retirement_target_year": None}},
     "overall_target_year_passed": {"settings": {"retirement_target_year": 2020}},
     "overall_already_achieved": {"settings": {"goal_amount": 10_000_000.0, "annual_dividend_goal": 300_000.0}},
@@ -359,6 +368,26 @@ async def test_overall_snapshot(name, market_signal_level):
 
     payload = {"result": result, "persisted_candidates": settings_row.goal_candidate_tickers}
     _check_snapshot(name, payload)
+
+
+async def test_short_history_candidate_is_not_a_fetch_failure():
+    """다시 받아도 그대로인 후보라 '잠시 후 다시'로 안내하거나 10분마다 재계산하면 안 된다."""
+    settings_row = _overall_settings(goal_candidate_tickers=[KODEX200, TIGER_SP500, KODEX_BOND, NEW_ETF])
+    result = await get_goal_recommendation(None, 30_000_000.0, [], settings_row, _db())
+
+    assert result.recommended_items
+    assert all(i.ticker != NEW_ETF["ticker"] for i in result.recommended_items)
+    assert result.data_incomplete is False
+    assert "TIGER 신규상장" in result.note
+    assert "잠시 후" not in result.note
+
+
+async def test_fetch_failure_is_still_reported_next_to_short_history():
+    settings_row = _overall_settings(goal_candidate_tickers=[KODEX200, TIGER_SP500, KODEX_BOND, NEW_ETF, UNKNOWN_A])
+    result = await get_goal_recommendation(None, 30_000_000.0, [], settings_row, _db())
+
+    assert result.data_incomplete is True
+    assert "가져오지 못한 후보 1개" in result.note
 
 
 # ── 연령대별 ──────────────────────────────────────────────────────────────────
@@ -389,6 +418,10 @@ _AGE_SCENARIOS: dict[str, dict[str, Any]] = {
     "age_insufficient_data": {"age_group": "THIRTIES", "candidates": [KODEX200, UNKNOWN_A]},
     # 주식 상한 구간에 안전자산 후보가 없으면 현금성을 넣어 상한을 지킨다(plans/110 C2)
     "age_sixties_equity_only_keeps_ceiling": {"age_group": "SIXTIES_PLUS", "candidates": [KODEX200, SPY]},
+    "age_short_history_candidate": {
+        "age_group": "FORTIES",
+        "candidates": [KODEX200, TIGER_SP500, KODEX_BOND, NEW_ETF],
+    },
     "age_no_candidates": {"age_group": "FORTIES", "candidates": []},
     "age_not_configured": {"age_group": None, "candidates": [KODEX200]},
 }
@@ -481,6 +514,10 @@ _HORIZON_SCENARIOS: dict[str, dict[str, Any]] = {
         ],
         "candidates": [SPY, UNKNOWN_A],
         "annual_dividend_goal": 600_000.0,
+    },
+    "horizon_short_history_candidate": {
+        "rows": [("LONG_TERM", "GENERAL", uuid.UUID(int=109)), ("SHORT_TERM", "IRP", uuid.UUID(int=106))],
+        "candidates": [KODEX200, TIGER_SP500, KODEX_BOND, NEW_ETF],
     },
     "horizon_no_tagged_accounts": {"rows": [], "candidates": [KODEX200, SPY]},
 }

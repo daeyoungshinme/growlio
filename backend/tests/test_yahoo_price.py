@@ -244,6 +244,21 @@ class TestCagrFromPrices:
         assert "actual_years" in result
         assert result["cumulative_return_pct"] == 100.0
 
+    def test_short_history_is_not_annualized(self, override_settings):
+        """석 달 10%를 연 46%로 늘려 쓰지 않는다 — 누적만 준다(plans/218)."""
+        from datetime import date
+
+        from app.services.market_data.yahoo_price import _cagr_from_prices
+
+        assert _cagr_from_prices(100.0, 110.0, date(2025, 1, 1), date(2025, 4, 1)) == {
+            "cumulative_return_pct": 10.0,
+            "cagr_pct": None,
+            "actual_years": 0.2,
+        }
+        one_year = _cagr_from_prices(100.0, 110.0, date(2024, 1, 1), date(2025, 1, 1))
+        assert one_year is not None
+        assert one_year["cagr_pct"] == 9.98
+
 
 # ── _pykrx_calc_return (pykrx mocked) ─────────────────────────
 

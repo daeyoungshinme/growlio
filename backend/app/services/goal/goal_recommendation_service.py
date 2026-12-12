@@ -444,6 +444,8 @@ async def _compute_goal_recommendation(
     )
     timer.mark("cagr_dividend_signal")
     filtered = _grc._candidates_with_cagr(computed_candidates, cagr_map, dividend_map, equity_vs_other=False)
+    short_history = _grc._short_history_names(computed_candidates, cagr_map)
+    preference_fallback_note = _grc._join_notes(preference_fallback_note, _grc._short_history_note(short_history))
     if len(filtered) < _MIN_CANDIDATES:
         result = _grc._no_recommendation(
             "추천에 필요한 수익률 데이터를 가져오지 못했습니다",
@@ -457,7 +459,7 @@ async def _compute_goal_recommendation(
         fetch_weekly_krw_returns, filtered, include_cash_equivalent=False, cache=cache
     )
     timer.mark("weekly_returns")
-    missing_count = _grc._missing_candidate_count(len(computed_candidates), filtered, returns_map)
+    missing_count = _grc._missing_candidate_count(len(computed_candidates) - len(short_history), filtered, returns_map)
     items, expected_return_pct, expected_volatility_pct, opt_note = await _grc._run_goal_optimizer(
         filtered,
         returns_map,
