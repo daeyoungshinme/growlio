@@ -37,7 +37,6 @@ TTL_DASHBOARD_HOME_EXTRAS = 900  # 홈 전용 부가 필드(주식 평가손익�
 TTL_DASHBOARD_HOME_EXTRAS_FAILED = 60  # 부가 필드 계산 실패 — 빈 값을 15분 굳히지 않게 짧게
 TTL_DCA_ANALYSIS = 900  # DCA 분석 응답 15분 (대시보드와 동일 무효화 트리거 공유)
 TTL_PRICE_RETURN = 86400  # 기간 수익률 1일
-TTL_DAILY_RETURNS = 86400  # 일별수익률(MVO 입력) 1일
 TTL_WEEKLY_RETURNS = 86400  # 원화 주간 수익률 1일
 TTL_BACKTEST = 86400  # 백테스트 결과 1일
 TTL_BACKTEST_DEGRADED = 600  # 가격을 못 받았거나 근사치로 채운 종목이 있는 결과 — 하루 굳히지 않게
@@ -188,11 +187,6 @@ PRICE_RETURN_MISS = "null"
 def weekly_krw_returns_key(symbol: str) -> str:
     """심볼별 원화 주간 수익률(`krw_series.fetch_weekly_krw_returns`) — 유저 무관 전역 캐시."""
     return f"{_env_prefix()}weekly_krw_returns:{symbol}"
-
-
-def daily_returns_key(symbol: str, period_days: int = 365) -> str:
-    """목표 역산 추천 MVO 입력용 심볼별 일별수익률(`fetch_yf_daily_returns`) — 유저 무관 전역 캐시."""
-    return f"{_env_prefix()}daily_returns:{period_days}d:{symbol}"
 
 
 def etf_index_region_key(ticker: str) -> str:

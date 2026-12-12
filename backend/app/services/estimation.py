@@ -15,6 +15,7 @@ import numpy as np
 MIN_RETURN_WEEKS = 12
 """공분산·기대수익률을 추정할 최소 주간 수익률 수(약 석 달)."""
 _MIN_ASSETS_FOR_COV_SHRINKAGE = 2
+_ZERO_VARIANCE = 1e-18
 _MIN_ASSETS_FOR_MEAN_SHRINKAGE = 3
 _ASSUMED_RETURN_NOISE_VAR_PCT2 = 25.0
 """연율화 CAGR(%) 추정치 하나의 "가정된" 노이즈 분산(표준편차 ≈5%p) — 1년치 일별 수익률로 추정한
@@ -46,6 +47,14 @@ def shrink_covariance(returns: np.ndarray, cov_sample: np.ndarray) -> np.ndarray
     n, t = returns.shape
     if n < _MIN_ASSETS_FOR_COV_SHRINKAGE or t < 3:
         return cov_sample
+
+    # 변동이 없는 자산(합성 현금성)은 상관이 정의되지 않는다 — 넣으면 0으로 나눠 행렬 전체가 NaN이 된다
+    moving = np.flatnonzero(returns.var(axis=1) > _ZERO_VARIANCE)
+    if len(moving) < n:
+        block = np.ix_(moving, moving)
+        out = np.zeros_like(cov_sample)
+        out[block] = shrink_covariance(returns[moving], cov_sample[block])
+        return out
 
     x = returns.T  # (T, N)
     x = x - x.mean(axis=0, keepdims=True)

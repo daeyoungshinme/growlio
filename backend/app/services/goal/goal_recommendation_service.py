@@ -44,7 +44,7 @@ MVO 최적화 엔진은 `goal_portfolio_optimizer.py`, 후보 종목 관리/영�
 `goal_age_recommendation_service.py`, 투자기간별 추천(`get_horizon_recommendations`)은
 `goal_horizon_recommendation_service.py`로 분리되어 있다. 세 진입점이 공유하는 헬퍼
 (`_fetch_dividend_yields`/`_suggest_for_dividend_goal`/`_fetch_market_signal_level`/
-`_equity_class_bounds`/`_cash_equivalent_daily_returns`/`_no_recommendation` + `_CASH_EQUIVALENT_*`
+`_equity_class_bounds`/`_cash_equivalent_returns`/`_no_recommendation` + `_CASH_EQUIVALENT_*`
 등 상수)는 `_goal_recommendation_common.py`가 소유하고 세 파일 모두 `_grc.fn()` 모듈 참조로 호출한다.
 이 파일에는 전체 자산 기준 API 진입점 `get_goal_recommendation`(+ 적용 전 비교 미리보기
 `compute_portfolio_expected_metrics`, 주간 알림용 `compute_recommendation_drift`)만 남는다.
@@ -84,9 +84,9 @@ from app.services.goal.goal_candidate_service import (
 from app.services.goal.goal_portfolio_optimizer import _MIN_CANDIDATES
 from app.services.goal.goal_portfolio_weights import compute_weighted_expected_metrics
 from app.services.goal.goal_return_solver import months_until_year_end, solve_required_annual_return_pct
-from app.services.market_data.market_data_fetcher import fetch_yf_daily_returns
+from app.services.market_data.krw_series import fetch_weekly_krw_returns, get_weekly_krw_returns
 from app.services.market_data.price_service import get_historical_returns
-from app.services.market_data.yahoo_price import run_yf_bounded, to_yf_symbol
+from app.services.market_data.yahoo_price import to_yf_symbol
 from app.services.portfolio.portfolio_service import build_portfolio_overview
 from app.services.portfolio.position_aggregator import query_latest_position_map
 from app.utils.cache_keys import (
@@ -454,9 +454,9 @@ async def _compute_goal_recommendation(
         return _gds._apply_dividend_suggestions(result, await _suggest_dividend_candidates(None))
 
     returns_map = await _grc._fetch_candidate_returns(
-        fetch_yf_daily_returns, filtered, include_cash_equivalent=False, cache=cache
+        fetch_weekly_krw_returns, filtered, include_cash_equivalent=False, cache=cache
     )
-    timer.mark("daily_returns")
+    timer.mark("weekly_returns")
     missing_count = _grc._missing_candidate_count(len(computed_candidates), filtered, returns_map)
     items, expected_return_pct, expected_volatility_pct, opt_note = await _grc._run_goal_optimizer(
         filtered,
@@ -522,7 +522,7 @@ async def compute_portfolio_expected_metrics(
     }
     dividend_by_symbol = {to_yf_symbol(t, m): dividend_map.get((t, m), 0.0) for t, m in tickers_only}
 
-    returns_map = await run_yf_bounded(fetch_yf_daily_returns, symbols)
+    returns_map = await get_weekly_krw_returns(cache, symbols, fetch_weekly_krw_returns)
 
     expected_return_pct, expected_dividend_yield_pct, expected_volatility_pct = compute_weighted_expected_metrics(
         symbols, weights_pct, cagr_by_symbol, dividend_by_symbol, returns_map

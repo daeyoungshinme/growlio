@@ -5,24 +5,27 @@
 
 from __future__ import annotations
 
-_MIN_RETURN_DAYS = 30
+from typing import TYPE_CHECKING
+
+from app.services.estimation import MIN_RETURN_WEEKS, annualized_weekly_covariance, common_week_returns
+
+if TYPE_CHECKING:
+    from app.services.market_data.krw_series import WeeklyReturns
+
+_MIN_COMMON_WEEKS = MIN_RETURN_WEEKS - 2
+"""공통 주 하한. 심볼별 캐시 시점이 달라 마지막 주가 하나쯤 어긋날 수 있어 종목별 기준보다 조금 낮춘다."""
 
 
-def _annualized_covariance(syms: tuple[str, ...], returns_map: dict[str, list[float]]):
-    """가장 짧은 시계열 길이에 맞춘 일별수익률의 연환산 공분산(Ledoit-Wolf 축소 적용).
+def _annualized_covariance(syms: tuple[str, ...], returns_map: dict[str, WeeklyReturns]):
+    """원화 주간 수익률을 **같은 주끼리** 맞춘 연환산 공분산(Ledoit-Wolf 축소 적용). 공통 주가 모자라면 None.
 
-    시계열은 오래된 날짜부터 정렬돼 있으므로 **최근 구간**(`[-min_len:]`)으로 맞춘다. 앞에서 자르면 오래된 ETF의 옛
-    구간과 신규 ETF의 최근 구간을 짝지어 상관이 사라지고, 가짜 분산 효과로 신규 ETF에 비중이 쏠린다(plans/110 C1).
-    시계열에 날짜가 없어 시장 간 거래일 차이는 남는다.
+    순번으로 맞추면 휴장일이 다른 한국·미국 종목의 다른 날 수익률이 짝지어져 상관이 사라지고, 같은 지수 ETF 두 개가
+    분산 효과를 내는 것으로 계산된다(plans/215 C1).
     """
-    import numpy as np
-
-    from app.services.estimation import shrink_covariance
-
-    min_len = min(len(returns_map[s]) for s in syms)
-    rets = np.array([returns_map[s][-min_len:] for s in syms])
-    cov_annual = np.cov(rets) * 252 if len(syms) > 1 else np.array([[float(np.var(rets[0])) * 252]])
-    return shrink_covariance(rets, cov_annual)
+    rets = common_week_returns(syms, returns_map)
+    if rets.shape[1] < _MIN_COMMON_WEEKS:
+        return None
+    return annualized_weekly_covariance(rets)
 
 
 class _RoundedWeights:
@@ -131,7 +134,7 @@ def compute_weighted_expected_metrics(
     weights_pct: list[float],  # 0~100, symbols와 동일 순서로 대응
     cagr_by_symbol: dict[str, float],
     dividend_by_symbol: dict[str, float],
-    returns_map: dict[str, list[float]],
+    returns_map: dict[str, WeeklyReturns],
 ) -> tuple[float | None, float | None, float | None]:
     """임의의 "이미 정해진" 비중(최적화 대상이 아님)에 대해 가중평균 기대수익률·배당수익률·변동성을
     계산한다 — `_optimize_goal_portfolio`가 SLSQP 최적화 이후 계산하는 것과 동일한 수식을 최적화
@@ -146,7 +149,7 @@ def compute_weighted_expected_metrics(
     valid = [
         (sym, w)
         for sym, w in zip(symbols, weights_pct, strict=False)
-        if sym in returns_map and len(returns_map[sym]) >= _MIN_RETURN_DAYS and sym in cagr_by_symbol and w > 0
+        if sym in returns_map and len(returns_map[sym]) >= MIN_RETURN_WEEKS and sym in cagr_by_symbol and w > 0
     ]
     if not valid:
         return None, None, None
@@ -168,6 +171,8 @@ def compute_weighted_expected_metrics(
     expected_dividend = round(float(weights @ dividends), 2)
 
     cov_annual = _annualized_covariance(tuple(syms), returns_map)
-    expected_volatility = round(float(np.sqrt(weights @ cov_annual @ weights)) * 100, 2)
+    expected_volatility = (
+        round(float(np.sqrt(weights @ cov_annual @ weights)) * 100, 2) if cov_annual is not None else None
+    )
 
     return expected_return, expected_dividend, expected_volatility

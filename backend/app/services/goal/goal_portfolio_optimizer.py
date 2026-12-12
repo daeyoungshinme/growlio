@@ -7,13 +7,18 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from app.constants import DEFAULT_GOAL_MAX_WEIGHT_PCT
+from app.services.estimation import MIN_RETURN_WEEKS
 from app.services.goal.goal_portfolio_weights import (
-    _MIN_RETURN_DAYS,
     _annualized_covariance,
     _class_bounds_violated,
     _weights_to_items,
 )
+
+if TYPE_CHECKING:
+    from app.services.market_data.krw_series import WeeklyReturns
 
 # 종목당 최대 비중 상한 (과도한 집중 방지) — UserSettings.goal_max_weight_pct로 조정 가능
 _MAX_WEIGHT = DEFAULT_GOAL_MAX_WEIGHT_PCT / 100
@@ -227,7 +232,7 @@ def _optimize_goal_portfolio(
     symbols: list[str],
     tickers: list[tuple[str, str, str]],  # (ticker, name, market)
     cagr_pct: list[float],
-    returns_map: dict[str, list[float]],
+    returns_map: dict[str, WeeklyReturns],
     required_return_pct: float,
     max_weight: float = _MAX_WEIGHT,
     risk_tolerance: str = "CONSERVATIVE",
@@ -312,6 +317,8 @@ def _optimize_goal_portfolio(
     # 축소추정치를 쓴다.
     cagrs = shrink_expected_returns(cagrs_raw)
     cov_annual = _annualized_covariance(syms, returns_map)
+    if cov_annual is None:
+        return [], None, None, "종목끼리 겹치는 시세 기간이 짧아 추천을 계산하지 못했습니다"
 
     max_weight_used = max(max_weight, 1.0 / n)  # n이 작아 상한 합이 100%를 못 채우면 완화
 
@@ -387,11 +394,11 @@ def _valid_optimizer_inputs(
     symbols: list[str],
     tickers: list[tuple[str, str, str]],
     cagr_pct: list[float],
-    returns_map: dict[str, list[float]],
+    returns_map: dict[str, WeeklyReturns],
     asset_classes: list[str] | None,
     dividend_yields: list[float] | None,
 ) -> list[tuple[str, tuple[str, str, str], float, str, float]]:
-    """일별수익률이 `_MIN_RETURN_DAYS` 이상 확보된 후보만 (심볼, 티커, CAGR, 자산군, 배당수익률)로 묶는다.
+    """주간 수익률이 `MIN_RETURN_WEEKS` 이상 확보된 후보만 (심볼, 티커, CAGR, 자산군, 배당수익률)로 묶는다.
 
     자산군/배당수익률이 없으면 각각 전부 EQUITY / 0으로 본다."""
     asset_classes_in = asset_classes or ["EQUITY"] * len(symbols)
@@ -399,7 +406,7 @@ def _valid_optimizer_inputs(
     return [
         (s, tk, c, ac, dy)
         for s, tk, c, ac, dy in zip(symbols, tickers, cagr_pct, asset_classes_in, dividend_yields_in, strict=False)
-        if s in returns_map and len(returns_map[s]) >= _MIN_RETURN_DAYS
+        if s in returns_map and len(returns_map[s]) >= MIN_RETURN_WEEKS
     ]
 
 

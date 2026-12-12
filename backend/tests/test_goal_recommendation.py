@@ -48,12 +48,13 @@ from app.services.goal.recommendation_universe import (
     resolve_tracking_index,
 )
 from app.utils.cache_keys import (
-    daily_returns_key,
     get_goal_recommendation_generation,
     goal_recommendation_key,
     goal_recommendation_stale_key,
+    weekly_krw_returns_key,
 )
 from app.utils.kst import today_kst
+from tests.return_series_helpers import weekly_from_daily
 
 
 @pytest.fixture(autouse=True)
@@ -174,7 +175,7 @@ class TestOptimizeGoalPortfolio:
             symbols=["A"],
             tickers=[("A", "A Inc", "NASDAQ")],
             cagr_pct=[10.0],
-            returns_map={"A": [0.001] * 252},
+            returns_map={"A": weekly_from_daily([0.001] * 252)},
             required_return_pct=5.0,
         )
         assert items == []
@@ -186,7 +187,7 @@ class TestOptimizeGoalPortfolio:
             symbols=["A", "B"],
             tickers=[("A", "A Inc", "NASDAQ"), ("B", "B Inc", "NASDAQ")],
             cagr_pct=[5.0, 6.0],
-            returns_map={"A": [0.001] * 252, "B": [0.0012] * 252},
+            returns_map={"A": weekly_from_daily([0.001] * 252), "B": weekly_from_daily([0.0012] * 252)},
             required_return_pct=50.0,
         )
         assert items == []
@@ -195,8 +196,8 @@ class TestOptimizeGoalPortfolio:
 
     def test_feasible_case_produces_weights_summing_to_100(self):
         random.seed(1)
-        r_a = [random.gauss(0.0006, 0.008) for _ in range(252)]
-        r_b = [random.gauss(0.0003, 0.004) for _ in range(252)]
+        r_a = weekly_from_daily([random.gauss(0.0006, 0.008) for _ in range(252)])
+        r_b = weekly_from_daily([random.gauss(0.0003, 0.004) for _ in range(252)])
 
         items, expected, _, note = _optimize_goal_portfolio(
             symbols=["A", "B"],
@@ -215,10 +216,10 @@ class TestOptimizeGoalPortfolio:
         """저변동 종목으로의 쏠림을 max_weight 파라미터로 제한할 수 있다(n=4 → 1/n=25%와 동일한 상한)."""
         random.seed(3)
         returns_map = {
-            "A": [random.gauss(0.0002, 0.0005) for _ in range(252)],  # 매우 저변동 → 무제한이면 쏠림
-            "B": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "C": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "D": [random.gauss(0.0004, 0.01) for _ in range(252)],
+            "A": weekly_from_daily([random.gauss(0.0002, 0.0005) for _ in range(252)]),  # 매우 저변동 → 무제한이면 쏠림
+            "B": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "C": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "D": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
         }
         tickers = [(t, t, "NASDAQ") for t in ("A", "B", "C", "D")]
 
@@ -240,8 +241,8 @@ class TestOptimizeGoalPortfolio:
         고배당 종목 비중이 강제된다 — 배당 목표를 최적화 입력으로 반영하는지 검증하는 핵심 테스트."""
         random.seed(9)
         returns_map = {
-            "GROWTH": [random.gauss(0.0006, 0.01) for _ in range(252)],
-            "DIVIDEND": [random.gauss(0.0003, 0.01) for _ in range(252)],
+            "GROWTH": weekly_from_daily([random.gauss(0.0006, 0.01) for _ in range(252)]),
+            "DIVIDEND": weekly_from_daily([random.gauss(0.0003, 0.01) for _ in range(252)]),
         }
         tickers = [("GROWTH", "성장주 ETF", "NASDAQ"), ("DIVIDEND", "고배당 ETF", "NASDAQ")]
 
@@ -266,8 +267,8 @@ class TestOptimizeGoalPortfolio:
         안내하되, 자산 목표 기준 추천 자체는 계속 반환한다."""
         random.seed(10)
         returns_map = {
-            "A": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "B": [random.gauss(0.0003, 0.01) for _ in range(252)],
+            "A": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "B": weekly_from_daily([random.gauss(0.0003, 0.01) for _ in range(252)]),
         }
         tickers = [("A", "A", "NASDAQ"), ("B", "B", "NASDAQ")]
 
@@ -291,8 +292,8 @@ class TestOptimizeGoalPortfolio:
         제약을 적용하지 않는다 — 기존 동작(배당 목표 미반영) 그대로 유지."""
         random.seed(11)
         returns_map = {
-            "A": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "B": [random.gauss(0.0003, 0.01) for _ in range(252)],
+            "A": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "B": weekly_from_daily([random.gauss(0.0003, 0.01) for _ in range(252)]),
         }
         tickers = [("A", "A", "NASDAQ"), ("B", "B", "NASDAQ")]
 
@@ -315,9 +316,9 @@ class TestOptimizeGoalPortfolio:
         자연 최적해가 이미 목표를 넘는 경우에도 성향에 따라 항상 기대수익률·비중이 달라져야 한다."""
         random.seed(4)
         returns_map = {
-            "A": [random.gauss(0.0003, 0.001) for _ in range(252)],  # 저변동
-            "B": [random.gauss(0.0006, 0.006) for _ in range(252)],  # 중변동
-            "C": [random.gauss(0.0006, 0.02) for _ in range(252)],  # 고변동
+            "A": weekly_from_daily([random.gauss(0.0003, 0.001) for _ in range(252)]),  # 저변동
+            "B": weekly_from_daily([random.gauss(0.0006, 0.006) for _ in range(252)]),  # 중변동
+            "C": weekly_from_daily([random.gauss(0.0006, 0.02) for _ in range(252)]),  # 고변동
         }
         tickers = [("A", "A", "NASDAQ"), ("B", "B", "NASDAQ"), ("C", "C", "NASDAQ")]
         cagr_pct = [3.0, 6.0, 15.0]
@@ -362,9 +363,9 @@ class TestOptimizeGoalPortfolio:
         (기대수익률이 더 낮은) 추천으로 수렴해야 한다 — RED가 YELLOW보다 더 보수적이어야 한다."""
         random.seed(4)
         returns_map = {
-            "A": [random.gauss(0.0003, 0.001) for _ in range(252)],
-            "B": [random.gauss(0.0006, 0.006) for _ in range(252)],
-            "C": [random.gauss(0.0006, 0.02) for _ in range(252)],
+            "A": weekly_from_daily([random.gauss(0.0003, 0.001) for _ in range(252)]),
+            "B": weekly_from_daily([random.gauss(0.0006, 0.006) for _ in range(252)]),
+            "C": weekly_from_daily([random.gauss(0.0006, 0.02) for _ in range(252)]),
         }
         tickers = [("A", "A", "NASDAQ"), ("B", "B", "NASDAQ"), ("C", "C", "NASDAQ")]
         cagr_pct = [3.0, 6.0, 15.0]
@@ -396,8 +397,8 @@ class TestOptimizeGoalPortfolio:
         """CONSERVATIVE는 frontier_frac이 이미 0이라 시장 신호 감쇠와 무관하게 결과가 동일해야 한다."""
         random.seed(4)
         returns_map = {
-            "A": [random.gauss(0.0003, 0.001) for _ in range(252)],
-            "B": [random.gauss(0.0006, 0.006) for _ in range(252)],
+            "A": weekly_from_daily([random.gauss(0.0003, 0.001) for _ in range(252)]),
+            "B": weekly_from_daily([random.gauss(0.0006, 0.006) for _ in range(252)]),
         }
         tickers = [("A", "A", "NASDAQ"), ("B", "B", "NASDAQ")]
         cagr_pct = [3.0, 6.0]
@@ -429,8 +430,8 @@ class TestOptimizeGoalPortfolio:
         note로 안내하고(크래시/실패 없이) 여전히 추천을 반환해야 한다."""
         random.seed(5)
         returns_map = {
-            "A": [random.gauss(0.0003, 0.006) for _ in range(252)],
-            "B": [random.gauss(0.0006, 0.02) for _ in range(252)],
+            "A": weekly_from_daily([random.gauss(0.0003, 0.006) for _ in range(252)]),
+            "B": weekly_from_daily([random.gauss(0.0006, 0.02) for _ in range(252)]),
         }
         tickers = [("A", "A", "NASDAQ"), ("B", "B", "NASDAQ")]
 
@@ -452,8 +453,8 @@ class TestOptimizeGoalPortfolio:
         """is_equity+equity_floor를 주면 저변동 비주식 종목으로 쏠리지 않고 주식 비중 하한이 강제된다."""
         random.seed(6)
         returns_map = {
-            "SAFE": [random.gauss(0.0001, 0.0005) for _ in range(252)],  # 매우 저변동 — 무제한이면 쏠림
-            "STOCK": [random.gauss(0.0004, 0.01) for _ in range(252)],
+            "SAFE": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),  # 저변동 — 쏠림 유발
+            "STOCK": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
         }
         tickers = [("SAFE", "안전자산", "KOSPI"), ("STOCK", "주식", "KOSPI")]
 
@@ -475,8 +476,8 @@ class TestOptimizeGoalPortfolio:
         """후보가 전부 주식이면 비교 대상이 없어 제약이 무의미하므로 무시되고 일반 최소분산으로 계산된다."""
         random.seed(7)
         returns_map = {
-            "A": [random.gauss(0.0002, 0.002) for _ in range(252)],
-            "B": [random.gauss(0.0004, 0.01) for _ in range(252)],
+            "A": weekly_from_daily([random.gauss(0.0002, 0.002) for _ in range(252)]),
+            "B": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
         }
         tickers = [("A", "A", "KOSPI"), ("B", "B", "KOSPI")]
 
@@ -503,9 +504,9 @@ class TestOptimizeGoalPortfolio:
         """
         random.seed(29)
         returns_map = {
-            "STOCK1": [random.gauss(0.0001, 0.0005) for _ in range(252)],  # 매우 저변동 — 무제한이면 쏠림
-            "STOCK2": [random.gauss(0.00012, 0.0006) for _ in range(252)],
-            "SAFE": [random.gauss(0.0004, 0.01) for _ in range(252)],
+            "STOCK1": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),  # 저변동 — 쏠림 유발
+            "STOCK2": weekly_from_daily([random.gauss(0.00012, 0.0006) for _ in range(252)]),
+            "SAFE": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
         }
         tickers = [("STOCK1", "주식1", "KOSPI"), ("STOCK2", "주식2", "KOSPI"), ("SAFE", "안전자산", "KOSPI")]
 
@@ -527,8 +528,8 @@ class TestOptimizeGoalPortfolio:
         """후보가 전부 주식이면 상한을 지킬 수 없다 — 조용히 버리지 않고 추천하지 않는다(plans/110 C2)."""
         random.seed(31)
         returns_map = {
-            "A": [random.gauss(0.0002, 0.002) for _ in range(252)],
-            "B": [random.gauss(0.0004, 0.01) for _ in range(252)],
+            "A": weekly_from_daily([random.gauss(0.0002, 0.002) for _ in range(252)]),
+            "B": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
         }
         tickers = [("A", "A", "KOSPI"), ("B", "B", "KOSPI")]
 
@@ -552,9 +553,9 @@ class TestOptimizeGoalPortfolio:
         equity_cap 완화 로직과 대칭."""
         random.seed(37)
         returns_map = {
-            "STOCK1": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "STOCK2": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "SAFE": [random.gauss(0.0001, 0.0005) for _ in range(252)],
+            "STOCK1": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "STOCK2": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "SAFE": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),
         }
         tickers = [("STOCK1", "주식1", "KOSPI"), ("STOCK2", "주식2", "KOSPI"), ("SAFE", "안전자산", "KOSPI")]
 
@@ -581,9 +582,9 @@ class TestOptimizeGoalPortfolio:
         """
         random.seed(6)
         returns_map = {
-            "SAFE1": [random.gauss(0.0001, 0.0005) for _ in range(252)],
-            "SAFE2": [random.gauss(0.00012, 0.0006) for _ in range(252)],
-            "STOCK": [random.gauss(0.0004, 0.01) for _ in range(252)],
+            "SAFE1": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),
+            "SAFE2": weekly_from_daily([random.gauss(0.00012, 0.0006) for _ in range(252)]),
+            "STOCK": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
         }
         tickers = [("SAFE1", "안전자산1", "KOSPI"), ("SAFE2", "안전자산2", "KOSPI"), ("STOCK", "주식", "KOSPI")]
 
@@ -1339,7 +1340,7 @@ class TestGetGoalRecommendation:
         }
         random.seed(7)
         returns_map = {
-            sym: [random.gauss(0.0005, 0.01) for _ in range(252)]
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])
             for sym in ["SPY", "QQQ", "VOO", "VTI", "SCHD", "VYM", "069500.KS", "360750.KS", "133690.KS", "458730.KS"]
         }
         dividend_map = {("SCHD", "NYSE"): 3.5, ("VYM", "NYSE"): 2.9}
@@ -1354,7 +1355,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value=dividend_map),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -1401,7 +1402,7 @@ class TestGetGoalRecommendation:
         }
         random.seed(7)
         returns_map = {
-            sym: [random.gauss(0.0005, 0.01) for _ in range(252)]
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])
             for sym in ["SPY", "QQQ", "VOO", "VTI", "SCHD", "VYM", "069500.KS", "360750.KS", "133690.KS", "458730.KS"]
         }
         dividend_map = {("SCHD", "NYSE"): 3.5, ("VYM", "NYSE"): 2.9}
@@ -1416,7 +1417,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value=dividend_map),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -1464,7 +1465,7 @@ class TestGetGoalRecommendation:
         }
         random.seed(7)
         returns_map = {
-            sym: [random.gauss(0.0005, 0.01) for _ in range(252)]
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])
             for sym in ["SPY", "QQQ", "VOO", "VTI", "SCHD", "VYM", "069500.KS", "360750.KS", "133690.KS", "458730.KS"]
         }
         dividend_map = {("SCHD", "NYSE"): 3.5, ("VYM", "NYSE"): 2.9}
@@ -1479,7 +1480,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value=dividend_map),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -1516,7 +1517,7 @@ class TestGetGoalRecommendation:
         }
         random.seed(7)
         returns_map = {
-            sym: [random.gauss(0.0005, 0.01) for _ in range(252)]
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])
             for sym in ["SPY", "QQQ", "VOO", "VTI", "SCHD", "VYM", "069500.KS", "360750.KS", "133690.KS", "458730.KS"]
         }
 
@@ -1530,7 +1531,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
             patch(
@@ -1557,7 +1558,7 @@ class TestGetGoalRecommendation:
             goal_candidate_tickers=None,
         )
         cagr_map = {("SPY", "NYSE"): {"cagr_pct": 10.0}, ("QQQ", "NASDAQ"): {"cagr_pct": 12.0}}
-        returns_map = {"SPY": [0.0005] * 252, "QQQ": [0.0006] * 252}
+        returns_map = {"SPY": weekly_from_daily([0.0005] * 252), "QQQ": weekly_from_daily([0.0006] * 252)}
 
         with (
             patch(
@@ -1569,7 +1570,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -1590,7 +1591,7 @@ class TestGetGoalRecommendation:
             goal_candidate_tickers=[{"ticker": "TLT", "name": "iShares 20+ Year Treasury Bond ETF", "market": "NYSE"}],
         )
         cagr_map = {("TLT", "NYSE"): {"cagr_pct": 4.0}}
-        returns_map = {"TLT": [0.0002] * 252}
+        returns_map = {"TLT": weekly_from_daily([0.0002] * 252)}
 
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
         with (
@@ -1603,7 +1604,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -1623,7 +1624,7 @@ class TestGetGoalRecommendation:
             goal_candidate_tickers=[{"ticker": "SPY", "name": "SPDR S&P 500 ETF", "market": "NYSE"}],
         )
         cagr_map = {("SPY", "NYSE"): {"cagr_pct": 10.0}, ("QQQ", "NASDAQ"): {"cagr_pct": 15.0}}
-        returns_map = {"SPY": [0.0005] * 252, "QQQ": [0.0006] * 252}
+        returns_map = {"SPY": weekly_from_daily([0.0005] * 252), "QQQ": weekly_from_daily([0.0006] * 252)}
 
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
         with (
@@ -1636,7 +1637,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -1752,8 +1753,8 @@ class TestGetGoalRecommendation:
         cagr_map = {("SPY", "NYSE"): {"cagr_pct": 10.0}, ("VOO", "NYSE"): {"cagr_pct": 9.0}}
         random.seed(11)
         returns_map = {
-            "SPY": [random.gauss(0.0004, 0.008) for _ in range(252)],
-            "VOO": [random.gauss(0.0004, 0.008) for _ in range(252)],
+            "SPY": weekly_from_daily([random.gauss(0.0004, 0.008) for _ in range(252)]),
+            "VOO": weekly_from_daily([random.gauss(0.0004, 0.008) for _ in range(252)]),
         }
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
 
@@ -1767,7 +1768,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -1784,9 +1785,9 @@ class TestGetGoalRecommendation:
         """
         random.seed(13)
         returns_map = {
-            "A": [random.gauss(0.0002, 0.001) for _ in range(252)],  # 저변동
-            "B": [random.gauss(0.0004, 0.006) for _ in range(252)],  # 중변동
-            "C": [random.gauss(0.0004, 0.02) for _ in range(252)],  # 고변동
+            "A": weekly_from_daily([random.gauss(0.0002, 0.001) for _ in range(252)]),  # 저변동
+            "B": weekly_from_daily([random.gauss(0.0004, 0.006) for _ in range(252)]),  # 중변동
+            "C": weekly_from_daily([random.gauss(0.0004, 0.02) for _ in range(252)]),  # 고변동
         }
         cagr_map = {
             ("A", "NASDAQ"): {"cagr_pct": 3.0},
@@ -1824,7 +1825,7 @@ class TestGetGoalRecommendation:
                     AsyncMock(return_value={}),
                 ),
                 patch(
-                    "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                    "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                     return_value=returns_map,
                 ),
             ):
@@ -1841,10 +1842,10 @@ class TestGetGoalRecommendation:
     async def test_max_weight_pct_setting_caps_recommended_weights(self):
         random.seed(17)
         returns_map = {
-            "A": [random.gauss(0.0002, 0.001) for _ in range(252)],  # 저변동 → 무제한이면 쏠림
-            "B": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "C": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "D": [random.gauss(0.0004, 0.01) for _ in range(252)],
+            "A": weekly_from_daily([random.gauss(0.0002, 0.001) for _ in range(252)]),  # 저변동 → 무제한이면 쏠림
+            "B": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "C": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "D": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
         }
         cagr_map = {(t, "NASDAQ"): {"cagr_pct": 3.0} for t in ("A", "B", "C", "D")}
         settings_row = SimpleNamespace(
@@ -1869,7 +1870,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -1897,7 +1898,10 @@ class TestGetGoalRecommendation:
         )
         cagr_map = {("133690", "KOSPI"): {"cagr_pct": 14.0}, ("360750", "KOSPI"): {"cagr_pct": 9.0}}
         random.seed(37)
-        returns_map = {sym: [random.gauss(0.0005, 0.01) for _ in range(252)] for sym in ["133690.KS", "360750.KS"]}
+        returns_map = {
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])
+            for sym in ["133690.KS", "360750.KS"]
+        }
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
 
         with (
@@ -1914,7 +1918,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -1948,7 +1952,8 @@ class TestGetGoalRecommendation:
         }
         random.seed(31)
         returns_map = {
-            sym: [random.gauss(0.0005, 0.01) for _ in range(252)] for sym in ["133690.KS", "360750.KS", "458730.KS"]
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])
+            for sym in ["133690.KS", "360750.KS", "458730.KS"]
         }
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
 
@@ -1966,7 +1971,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -2011,7 +2016,10 @@ class TestGetGoalRecommendation:
             ("000660", "KOSPI"): {"cagr_pct": 8.0},
         }
         random.seed(37)
-        returns_map = {sym: [random.gauss(0.0004, 0.008) for _ in range(252)] for sym in ["005930.KS", "000660.KS"]}
+        returns_map = {
+            sym: weekly_from_daily([random.gauss(0.0004, 0.008) for _ in range(252)])
+            for sym in ["005930.KS", "000660.KS"]
+        }
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
 
         with (
@@ -2028,7 +2036,7 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -2070,8 +2078,8 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
-                return_value={},  # Yahoo 서킷브레이커 오픈 상황 시뮬레이션 — 일별수익률 조회 실패
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
+                return_value={},  # Yahoo 서킷브레이커 오픈 상황 시뮬레이션 — 주간 수익률 조회 실패
             ),
         ):
             result = await get_goal_recommendation(mock_cache, 10_000_000.0, [], settings_row, AsyncMock())
@@ -2096,7 +2104,7 @@ class TestGetGoalRecommendation:
         mock_cache = AsyncMock()
         mock_cache.get = AsyncMock(return_value=None)
         cagr_map = {("SPY", "NYSE"): {"cagr_pct": 10.0}, ("QQQ", "NASDAQ"): {"cagr_pct": 15.0}}
-        returns_map = {"SPY": [0.0005] * 252, "QQQ": [0.0006] * 252}
+        returns_map = {"SPY": weekly_from_daily([0.0005] * 252), "QQQ": weekly_from_daily([0.0006] * 252)}
 
         with (
             patch(
@@ -2112,24 +2120,24 @@ class TestGetGoalRecommendation:
                 AsyncMock(return_value={}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
             result = await get_goal_recommendation(mock_cache, 10_000_000.0, [], settings_row, AsyncMock(), gen="g1")
 
         assert result.recommended_items
-        # 결과 1건 + 심볼별 일별수익률(SPY·QQQ) 캐시
+        # 결과 1건 + 심볼별 주간 수익률(SPY·QQQ) 캐시
         keys = [c.args[0] for c in mock_cache.setex.await_args_list]
         assert keys.count(goal_recommendation_key(settings_row.user_id, "g1")) == 1
         assert keys.count(goal_recommendation_stale_key(settings_row.user_id, "g1")) == 1
-        assert sorted(k for k in keys if "daily_returns" in k) == sorted(
-            [daily_returns_key("QQQ"), daily_returns_key("SPY")]
+        assert sorted(k for k in keys if "weekly_krw_returns" in k) == sorted(
+            [weekly_krw_returns_key("QQQ"), weekly_krw_returns_key("SPY")]
         )
 
 
 class TestFetchCandidateReturnsCache:
-    """`_fetch_candidate_returns` 심볼별 일별수익률 캐시."""
+    """`_fetch_candidate_returns` 심볼별 주간 수익률 캐시."""
 
     @staticmethod
     def _candidates(*symbols: str) -> list:
@@ -2138,33 +2146,33 @@ class TestFetchCandidateReturnsCache:
     async def test_cache_hit_skips_fetch_for_cached_symbols(self):
         cache = AsyncMock()
         cache.get = AsyncMock(
-            side_effect=lambda key: json.dumps([0.01, 0.02]) if key == daily_returns_key("SPY") else None
+            side_effect=lambda key: json.dumps({"2026-12-11": 0.01}) if key == weekly_krw_returns_key("SPY") else None
         )
-        fetch = MagicMock(return_value={"QQQ": [0.03]})
+        fetch = MagicMock(return_value={"QQQ": {"2026-12-11": 0.03}})
 
         result = await _fetch_candidate_returns(fetch, self._candidates("SPY", "QQQ"), False, cache)
 
-        assert result == {"SPY": [0.01, 0.02], "QQQ": [0.03]}
+        assert result == {"SPY": {"2026-12-11": 0.01}, "QQQ": {"2026-12-11": 0.03}}
         fetch.assert_called_once_with(["QQQ"])
         cache.setex.assert_awaited_once()
-        assert cache.setex.await_args.args[0] == daily_returns_key("QQQ")
+        assert cache.setex.await_args.args[0] == weekly_krw_returns_key("QQQ")
 
     async def test_failed_symbols_are_not_cached(self):
         cache = AsyncMock()
         cache.get = AsyncMock(return_value=None)
-        fetch = MagicMock(return_value={"SPY": [0.01]})  # QQQ 조회 실패
+        fetch = MagicMock(return_value={"SPY": {"2026-12-11": 0.01}})  # QQQ 조회 실패
 
         result = await _fetch_candidate_returns(fetch, self._candidates("SPY", "QQQ"), False, cache)
 
-        assert result == {"SPY": [0.01]}
-        assert [c.args[0] for c in cache.setex.await_args_list] == [daily_returns_key("SPY")]
+        assert result == {"SPY": {"2026-12-11": 0.01}}
+        assert [c.args[0] for c in cache.setex.await_args_list] == [weekly_krw_returns_key("SPY")]
 
     async def test_without_cache_fetches_all(self):
-        fetch = MagicMock(return_value={"SPY": [0.01]})
+        fetch = MagicMock(return_value={"SPY": {"2026-12-11": 0.01}})
 
         result = await _fetch_candidate_returns(fetch, self._candidates("SPY"), False)
 
-        assert result == {"SPY": [0.01]}
+        assert result == {"SPY": {"2026-12-11": 0.01}}
         fetch.assert_called_once_with(["SPY"])
 
 
@@ -2218,8 +2226,8 @@ class TestGetHorizonRecommendations:
         }
         random.seed(3)
         returns_map = {
-            "153130.KS": [random.gauss(0.0001, 0.0005) for _ in range(252)],
-            "114260.KS": [random.gauss(0.00015, 0.001) for _ in range(252)],
+            "153130.KS": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),
+            "114260.KS": weekly_from_daily([random.gauss(0.00015, 0.001) for _ in range(252)]),
         }
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
 
@@ -2245,7 +2253,7 @@ class TestGetHorizonRecommendations:
                 get_historical_returns_mock,
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -2293,8 +2301,8 @@ class TestGetHorizonRecommendations:
         }
         random.seed(11)
         returns_map = {
-            "153130.KS": [random.gauss(0.0001, 0.0005) for _ in range(252)],
-            "357870.KS": [random.gauss(0.00012, 0.0006) for _ in range(252)],
+            "153130.KS": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),
+            "357870.KS": weekly_from_daily([random.gauss(0.00012, 0.0006) for _ in range(252)]),
         }
 
         with (
@@ -2319,7 +2327,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -2354,8 +2362,8 @@ class TestGetHorizonRecommendations:
         }
         random.seed(5)
         returns_map = {
-            "153130.KS": [random.gauss(0.0001, 0.0005) for _ in range(252)],
-            "114260.KS": [random.gauss(0.00015, 0.001) for _ in range(252)],
+            "153130.KS": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),
+            "114260.KS": weekly_from_daily([random.gauss(0.00015, 0.001) for _ in range(252)]),
         }
         fetch_returns_mock = MagicMock(return_value=returns_map)
 
@@ -2373,7 +2381,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 fetch_returns_mock,
             ),
         ):
@@ -2381,7 +2389,7 @@ class TestGetHorizonRecommendations:
 
         assert len(result.recommendations) == 1
         rec = result.recommendations[0]
-        # CASH_EQUIVALENT는 실제 시세 조회 대상이 아니므로 fetch_yf_daily_returns에 전달되지 않아야 한다.
+        # CASH_EQUIVALENT는 실제 시세 조회 대상이 아니므로 fetch_weekly_krw_returns에 전달되지 않아야 한다.
         queried_symbols = fetch_returns_mock.call_args.args[0]
         assert "CASH_EQUIVALENT" not in queried_symbols
         assert rec.recommended_items
@@ -2423,7 +2431,7 @@ class TestGetHorizonRecommendations:
         }
         random.seed(42)
         returns_map = {
-            sym: [random.gauss(0.0003, 0.008) for _ in range(252)]
+            sym: weekly_from_daily([random.gauss(0.0003, 0.008) for _ in range(252)])
             for sym in ["069500.KS", "153130.KS", "114260.KS", "357870.KS"]
         }
 
@@ -2457,7 +2465,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=dividend_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -2510,11 +2518,11 @@ class TestGetHorizonRecommendations:
         }
         random.seed(5)
         returns_map = {
-            "QQQ": [random.gauss(0.0009, 0.013) for _ in range(252)],
-            "QQQM": [random.gauss(0.0009, 0.013) for _ in range(252)],
-            "VOO": [random.gauss(0.0006, 0.010) for _ in range(252)],
-            "SCHD": [random.gauss(0.0005, 0.009) for _ in range(252)],
-            "QLD": [random.gauss(0.0018, 0.026) for _ in range(252)],
+            "QQQ": weekly_from_daily([random.gauss(0.0009, 0.013) for _ in range(252)]),
+            "QQQM": weekly_from_daily([random.gauss(0.0009, 0.013) for _ in range(252)]),
+            "VOO": weekly_from_daily([random.gauss(0.0006, 0.010) for _ in range(252)]),
+            "SCHD": weekly_from_daily([random.gauss(0.0005, 0.009) for _ in range(252)]),
+            "QLD": weekly_from_daily([random.gauss(0.0018, 0.026) for _ in range(252)]),
         }
 
         with (
@@ -2547,7 +2555,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=dividend_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -2629,7 +2637,8 @@ class TestGetHorizonRecommendations:
 
         random.seed(7)
         returns_map = {
-            sym: [random.gauss(0.0004, 0.008) for _ in range(252)] for sym in ["005930.KS", "000660.KS", "SPY", "VOO"]
+            sym: weekly_from_daily([random.gauss(0.0004, 0.008) for _ in range(252)])
+            for sym in ["005930.KS", "000660.KS", "SPY", "VOO"]
         }
 
         with (
@@ -2662,7 +2671,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(side_effect=_dividend_side_effect),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -2721,9 +2730,9 @@ class TestGetHorizonRecommendations:
         }
         random.seed(5)
         returns_map = {
-            "QQQ": [random.gauss(0.0009, 0.013) for _ in range(252)],
-            "VOO": [random.gauss(0.0006, 0.010) for _ in range(252)],
-            "SCHD": [random.gauss(0.0005, 0.009) for _ in range(252)],
+            "QQQ": weekly_from_daily([random.gauss(0.0009, 0.013) for _ in range(252)]),
+            "VOO": weekly_from_daily([random.gauss(0.0006, 0.010) for _ in range(252)]),
+            "SCHD": weekly_from_daily([random.gauss(0.0005, 0.009) for _ in range(252)]),
         }
 
         async def _dividend_side_effect(cache, tickers):
@@ -2759,7 +2768,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(side_effect=_dividend_side_effect),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -2860,8 +2869,8 @@ class TestGetHorizonRecommendations:
         }
         random.seed(11)
         returns_map = {
-            "069500.KS": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "153130.KS": [random.gauss(0.0001, 0.0005) for _ in range(252)],
+            "069500.KS": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "153130.KS": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),
         }
 
         with (
@@ -2878,7 +2887,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -2911,8 +2920,8 @@ class TestGetHorizonRecommendations:
         }
         random.seed(11)
         returns_map = {
-            "069500.KS": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "153130.KS": [random.gauss(0.0001, 0.0005) for _ in range(252)],
+            "069500.KS": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "153130.KS": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),
         }
 
         with (
@@ -2929,7 +2938,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -2961,8 +2970,8 @@ class TestGetHorizonRecommendations:
         random.seed(11)
         returns_map = {
             # 주식은 변동성을 크게 줘서 무제약 최소분산이면 비중이 낮게 나오도록 구성
-            "069500.KS": [random.gauss(0.0004, 0.03) for _ in range(252)],
-            "153130.KS": [random.gauss(0.0001, 0.0005) for _ in range(252)],
+            "069500.KS": weekly_from_daily([random.gauss(0.0004, 0.03) for _ in range(252)]),
+            "153130.KS": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),
         }
 
         with (
@@ -2979,7 +2988,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3008,7 +3017,7 @@ class TestGetHorizonRecommendations:
 
         cagr_map = {("069500", "KOSPI"): {"cagr_pct": 8.0}}
         random.seed(11)
-        returns_map = {"069500.KS": [random.gauss(0.0004, 0.01) for _ in range(252)]}
+        returns_map = {"069500.KS": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)])}
 
         with (
             patch(
@@ -3024,7 +3033,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3063,8 +3072,8 @@ class TestGetHorizonRecommendations:
         }
         random.seed(9)
         returns_map = {
-            "069500.KS": [random.gauss(0.0004, 0.008) for _ in range(252)],
-            "SPY": [random.gauss(0.0005, 0.01) for _ in range(252)],
+            "069500.KS": weekly_from_daily([random.gauss(0.0004, 0.008) for _ in range(252)]),
+            "SPY": weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)]),
         }
 
         with (
@@ -3081,7 +3090,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3135,8 +3144,8 @@ class TestGetHorizonRecommendations:
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
         random.seed(19)
         returns_map = {
-            "133690.KS": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "360750.KS": [random.gauss(0.0004, 0.01) for _ in range(252)],
+            "133690.KS": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "360750.KS": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
         }
 
         with (
@@ -3153,7 +3162,7 @@ class TestGetHorizonRecommendations:
                 get_historical_returns_mock,
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3201,7 +3210,7 @@ class TestGetHorizonRecommendations:
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
         random.seed(23)
         returns_map = {
-            sym: [random.gauss(0.0004, 0.01) for _ in range(252)]
+            sym: weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)])
             for sym in ["133690.KS", "360750.KS", "409820.KS", "005930.KS"]
         }
 
@@ -3219,7 +3228,7 @@ class TestGetHorizonRecommendations:
                 get_historical_returns_mock,
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3257,8 +3266,8 @@ class TestGetHorizonRecommendations:
         }
         random.seed(11)
         returns_map = {
-            "133690.KS": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "153130.KS": [random.gauss(0.0001, 0.0005) for _ in range(252)],
+            "133690.KS": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "153130.KS": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),
         }
 
         with (
@@ -3275,7 +3284,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3307,8 +3316,8 @@ class TestGetHorizonRecommendations:
         }
         random.seed(23)
         returns_map = {
-            "133690.KS": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "114260.KS": [random.gauss(0.00015, 0.001) for _ in range(252)],
+            "133690.KS": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "114260.KS": weekly_from_daily([random.gauss(0.00015, 0.001) for _ in range(252)]),
         }
 
         with (
@@ -3325,7 +3334,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3368,10 +3377,10 @@ class TestGetHorizonRecommendations:
         }
         random.seed(23)
         returns_map = {
-            "133690.KS": [random.gauss(0.0004, 0.01) for _ in range(252)],
+            "133690.KS": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
             # 채권혼합형이라도 실제로는 변동성이 0이 아니다 — 이 값이 0에 가까우면 합성 자산과
             # 사실상 구분이 안 돼 이 회귀 테스트의 취지(0-분산 합성 자산과의 경쟁)가 무의미해진다.
-            "438100.KS": [random.gauss(0.00015, 0.004) for _ in range(252)],
+            "438100.KS": weekly_from_daily([random.gauss(0.00015, 0.004) for _ in range(252)]),
         }
 
         with (
@@ -3388,7 +3397,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3432,7 +3441,7 @@ class TestGetHorizonRecommendations:
         }
         random.seed(21)
         returns_map = {
-            sym: [random.gauss(0.0005, 0.01) for _ in range(252)]
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])
             for sym in ["069500.KS", "005930.KS", "133690.KS", "360750.KS", "458730.KS"]
         }
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
@@ -3451,7 +3460,7 @@ class TestGetHorizonRecommendations:
                 get_historical_returns_mock,
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3489,7 +3498,7 @@ class TestGetHorizonRecommendations:
         }
         random.seed(23)
         returns_map = {
-            sym: [random.gauss(0.0005, 0.01) for _ in range(252)]
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])
             for sym in ["069500.KS", "005930.KS", "000660.KS", "133690.KS", "360750.KS"]
         }
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
@@ -3508,7 +3517,7 @@ class TestGetHorizonRecommendations:
                 get_historical_returns_mock,
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3546,7 +3555,7 @@ class TestGetHorizonRecommendations:
         }
         random.seed(23)
         returns_map = {
-            sym: [random.gauss(0.0005, 0.01) for _ in range(252)]
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])
             for sym in ["069500.KS", "005930.KS", "000660.KS", "133690.KS", "360750.KS"]
         }
 
@@ -3564,7 +3573,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
             patch(
@@ -3601,7 +3610,8 @@ class TestGetHorizonRecommendations:
         }
         random.seed(29)
         returns_map = {
-            sym: [random.gauss(0.0005, 0.01) for _ in range(252)] for sym in ["133690.KS", "360750.KS", "458730.KS"]
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])
+            for sym in ["133690.KS", "360750.KS", "458730.KS"]
         }
         get_historical_returns_mock = AsyncMock(return_value=cagr_map)
 
@@ -3619,7 +3629,7 @@ class TestGetHorizonRecommendations:
                 get_historical_returns_mock,
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3677,8 +3687,8 @@ class TestGetHorizonRecommendations:
         }
         random.seed(11)
         returns_map = {
-            "153130.KS": [random.gauss(0.0001, 0.0005) for _ in range(252)],
-            "114260.KS": [random.gauss(0.00015, 0.001) for _ in range(252)],
+            "153130.KS": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),
+            "114260.KS": weekly_from_daily([random.gauss(0.00015, 0.001) for _ in range(252)]),
         }
         accounts_by_id = {short_account_id: object(), mid_account_id: object()}
         compute_total_assets_mock = MagicMock(return_value=5_000_000.0)
@@ -3705,7 +3715,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value=cagr_map),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3750,8 +3760,8 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value={("SPY", "NYSE"): {"cagr_pct": 10.0}, ("QQQ", "NASDAQ"): {"cagr_pct": 15.0}}),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
-                return_value={},  # Yahoo 서킷브레이커 오픈 상황 시뮬레이션 — 일별수익률 조회 실패
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
+                return_value={},  # Yahoo 서킷브레이커 오픈 상황 시뮬레이션 — 주간 수익률 조회 실패
             ),
         ):
             result = await get_horizon_recommendations(mock_cache, mock_db, uuid.uuid4(), settings_row)
@@ -3776,7 +3786,9 @@ class TestGetHorizonRecommendations:
         mock_cache = AsyncMock()
         mock_cache.get = AsyncMock(return_value=None)
         random.seed(13)
-        returns_map = {sym: [random.gauss(0.0005, 0.01) for _ in range(252)] for sym in ["SPY", "QQQ"]}
+        returns_map = {
+            sym: weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)]) for sym in ["SPY", "QQQ"]
+        }
 
         with (
             patch(
@@ -3792,7 +3804,7 @@ class TestGetHorizonRecommendations:
                 AsyncMock(return_value={("SPY", "NYSE"): {"cagr_pct": 10.0}, ("QQQ", "NASDAQ"): {"cagr_pct": 15.0}}),
             ),
             patch(
-                "app.services.goal.goal_horizon_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_horizon_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3800,8 +3812,8 @@ class TestGetHorizonRecommendations:
 
         assert len(result.recommendations) == 1
         assert result.recommendations[0].recommended_items
-        # 일별수익률 심볼 캐시를 뺀 결과 캐시는 1건
-        result_keys = [c.args[0] for c in mock_cache.setex.await_args_list if "daily_returns" not in c.args[0]]
+        # 주간 수익률 심볼 캐시를 뺀 결과 캐시는 1건
+        result_keys = [c.args[0] for c in mock_cache.setex.await_args_list if "weekly_krw_returns" not in c.args[0]]
         # 1시간 키 + SWR용 stale 키(plans/90 C6)
         assert len(result_keys) == 2
         assert any("_stale:" in k for k in result_keys)
@@ -3947,9 +3959,9 @@ class TestGetAgeBasedRecommendation:
         )
         random.seed(11)
         returns_map = {
-            "SPY": [random.gauss(0.0005, 0.01) for _ in range(252)],
-            "QQQ": [random.gauss(0.0006, 0.012) for _ in range(252)],
-            "VOO": [random.gauss(0.00055, 0.0105) for _ in range(252)],
+            "SPY": weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)]),
+            "QQQ": weekly_from_daily([random.gauss(0.0006, 0.012) for _ in range(252)]),
+            "VOO": weekly_from_daily([random.gauss(0.00055, 0.0105) for _ in range(252)]),
         }
 
         with (
@@ -3968,7 +3980,7 @@ class TestGetAgeBasedRecommendation:
                 ),
             ),
             patch(
-                "app.services.goal.goal_age_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_age_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -3997,8 +4009,8 @@ class TestGetAgeBasedRecommendation:
         )
         random.seed(13)
         returns_map = {
-            "SPY": [random.gauss(0.0006, 0.012) for _ in range(252)],
-            "114260.KS": [random.gauss(0.0001, 0.001) for _ in range(252)],
+            "SPY": weekly_from_daily([random.gauss(0.0006, 0.012) for _ in range(252)]),
+            "114260.KS": weekly_from_daily([random.gauss(0.0001, 0.001) for _ in range(252)]),
         }
 
         with (
@@ -4011,7 +4023,7 @@ class TestGetAgeBasedRecommendation:
                 AsyncMock(return_value={("SPY", "NYSE"): {"cagr_pct": 10.0}, ("114260", "KOSPI"): {"cagr_pct": 3.0}}),
             ),
             patch(
-                "app.services.goal.goal_age_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_age_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -4038,9 +4050,9 @@ class TestGetAgeBasedRecommendation:
         )
         random.seed(17)
         returns_map = {
-            "SPY": [random.gauss(0.0006, 0.012) for _ in range(252)],
-            "QQQ": [random.gauss(0.0007, 0.014) for _ in range(252)],
-            "114260.KS": [random.gauss(0.0001, 0.001) for _ in range(252)],
+            "SPY": weekly_from_daily([random.gauss(0.0006, 0.012) for _ in range(252)]),
+            "QQQ": weekly_from_daily([random.gauss(0.0007, 0.014) for _ in range(252)]),
+            "114260.KS": weekly_from_daily([random.gauss(0.0001, 0.001) for _ in range(252)]),
         }
 
         with (
@@ -4059,15 +4071,15 @@ class TestGetAgeBasedRecommendation:
                 ),
             ),
             patch(
-                "app.services.goal.goal_age_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_age_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
             result = await get_age_based_recommendation(mock_cache, AsyncMock(), uuid.uuid4(), settings_row)
 
         assert result.recommended_items
-        # 일별수익률 심볼 캐시를 뺀 결과 캐시는 1건
-        result_keys = [c.args[0] for c in mock_cache.setex.await_args_list if "daily_returns" not in c.args[0]]
+        # 주간 수익률 심볼 캐시를 뺀 결과 캐시는 1건
+        result_keys = [c.args[0] for c in mock_cache.setex.await_args_list if "weekly_krw_returns" not in c.args[0]]
         # 1시간 키 + SWR용 stale 키(plans/90 C6)
         assert len(result_keys) == 2
         assert any("_stale:" in k for k in result_keys)
@@ -4088,8 +4100,8 @@ class TestGetAgeBasedRecommendation:
         )
         random.seed(19)
         returns_map = {
-            "SPY": [random.gauss(0.0005, 0.01) for _ in range(252)],
-            "SCHD": [random.gauss(0.0004, 0.009) for _ in range(252)],
+            "SPY": weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)]),
+            "SCHD": weekly_from_daily([random.gauss(0.0004, 0.009) for _ in range(252)]),
         }
         dividend_map = {("SPY", "NYSE"): 0.0, ("SCHD", "NYSE"): 3.5}
 
@@ -4107,7 +4119,7 @@ class TestGetAgeBasedRecommendation:
                 AsyncMock(return_value=dividend_map),
             ),
             patch(
-                "app.services.goal.goal_age_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_age_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -4139,8 +4151,8 @@ class TestGetAgeBasedRecommendation:
         )
         random.seed(23)
         returns_map = {
-            "SPY": [random.gauss(0.0005, 0.01) for _ in range(252)],
-            "SCHD": [random.gauss(0.0004, 0.009) for _ in range(252)],
+            "SPY": weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)]),
+            "SCHD": weekly_from_daily([random.gauss(0.0004, 0.009) for _ in range(252)]),
         }
         dividend_map = {("SPY", "NYSE"): 0.0, ("SCHD", "NYSE"): 3.5}
 
@@ -4162,7 +4174,7 @@ class TestGetAgeBasedRecommendation:
                 AsyncMock(return_value=dividend_map),
             ),
             patch(
-                "app.services.goal.goal_age_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_age_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -4191,8 +4203,8 @@ class TestGetAgeBasedRecommendation:
         )
         random.seed(29)
         returns_map = {
-            "SPY": [random.gauss(0.0006, 0.012) for _ in range(252)],
-            "114260.KS": [random.gauss(0.0001, 0.001) for _ in range(252)],
+            "SPY": weekly_from_daily([random.gauss(0.0006, 0.012) for _ in range(252)]),
+            "114260.KS": weekly_from_daily([random.gauss(0.0001, 0.001) for _ in range(252)]),
         }
         # 두 후보 모두 배당수익률 0% — 60대 이상 기본 하한(3.5%)은 절대 달성 불가능
         dividend_map = {("SPY", "NYSE"): 0.0, ("114260", "KOSPI"): 0.0}
@@ -4211,7 +4223,7 @@ class TestGetAgeBasedRecommendation:
                 AsyncMock(return_value=dividend_map),
             ),
             patch(
-                "app.services.goal.goal_age_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_age_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -4239,9 +4251,9 @@ class TestGetAgeBasedRecommendation:
         )
         random.seed(31)
         returns_map = {
-            "SPY": [random.gauss(0.0006, 0.012) for _ in range(252)],
-            "114260.KS": [random.gauss(0.0001, 0.001) for _ in range(252)],
-            "JEPQ": [random.gauss(0.0003, 0.009) for _ in range(252)],
+            "SPY": weekly_from_daily([random.gauss(0.0006, 0.012) for _ in range(252)]),
+            "114260.KS": weekly_from_daily([random.gauss(0.0001, 0.001) for _ in range(252)]),
+            "JEPQ": weekly_from_daily([random.gauss(0.0003, 0.009) for _ in range(252)]),
         }
         cagr_map = {
             ("SPY", "NYSE"): {"cagr_pct": 10.0},
@@ -4279,7 +4291,7 @@ class TestGetAgeBasedRecommendation:
                 AsyncMock(side_effect=_dividend_side_effect),
             ),
             patch(
-                "app.services.goal.goal_age_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_age_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -4331,9 +4343,9 @@ class TestGetAgeBasedRecommendation:
         }
         random.seed(5)
         returns_map = {
-            "QQQ": [random.gauss(0.0009, 0.013) for _ in range(252)],
-            "VOO": [random.gauss(0.0006, 0.010) for _ in range(252)],
-            "SCHD": [random.gauss(0.0005, 0.009) for _ in range(252)],
+            "QQQ": weekly_from_daily([random.gauss(0.0009, 0.013) for _ in range(252)]),
+            "VOO": weekly_from_daily([random.gauss(0.0006, 0.010) for _ in range(252)]),
+            "SCHD": weekly_from_daily([random.gauss(0.0005, 0.009) for _ in range(252)]),
         }
 
         async def _dividend_side_effect(cache, tickers):
@@ -4357,7 +4369,7 @@ class TestGetAgeBasedRecommendation:
                 AsyncMock(side_effect=_dividend_side_effect),
             ),
             patch(
-                "app.services.goal.goal_age_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_age_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):
@@ -4384,7 +4396,7 @@ class TestComputeWeightedExpectedMetrics:
 
     def test_single_symbol_weighted_average_equals_its_own_values(self):
         random.seed(1)
-        returns_map = {"SPY": [random.gauss(0.0005, 0.01) for _ in range(252)]}
+        returns_map = {"SPY": weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])}
         expected_return, expected_dividend, expected_volatility = compute_weighted_expected_metrics(
             ["SPY"], [100.0], {"SPY": 10.0}, {"SPY": 2.0}, returns_map
         )
@@ -4396,8 +4408,8 @@ class TestComputeWeightedExpectedMetrics:
     def test_two_symbols_weighted_average(self):
         random.seed(2)
         returns_map = {
-            "SPY": [random.gauss(0.0005, 0.01) for _ in range(252)],
-            "QQQ": [random.gauss(0.0007, 0.015) for _ in range(252)],
+            "SPY": weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)]),
+            "QQQ": weekly_from_daily([random.gauss(0.0007, 0.015) for _ in range(252)]),
         }
         expected_return, expected_dividend, _ = compute_weighted_expected_metrics(
             ["SPY", "QQQ"],
@@ -4412,7 +4424,7 @@ class TestComputeWeightedExpectedMetrics:
     def test_missing_return_data_excluded_and_renormalized(self):
         """시세 데이터 없는 종목은 제외되고 나머지 비중으로 재정규화된다."""
         random.seed(3)
-        returns_map = {"SPY": [random.gauss(0.0005, 0.01) for _ in range(252)]}
+        returns_map = {"SPY": weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])}
         expected_return, _, _ = compute_weighted_expected_metrics(
             ["SPY", "MISSING"],
             [50.0, 50.0],
@@ -4436,7 +4448,7 @@ class TestComputePortfolioExpectedMetrics:
     @pytest.mark.asyncio
     async def test_computes_metrics_from_items(self):
         random.seed(4)
-        returns_map = {"SPY": [random.gauss(0.0005, 0.01) for _ in range(252)]}
+        returns_map = {"SPY": weekly_from_daily([random.gauss(0.0005, 0.01) for _ in range(252)])}
 
         with (
             patch(
@@ -4448,7 +4460,7 @@ class TestComputePortfolioExpectedMetrics:
                 AsyncMock(return_value={("SPY", "NYSE"): 2.0}),
             ),
             patch(
-                "app.services.goal.goal_recommendation_service.fetch_yf_daily_returns",
+                "app.services.goal.goal_recommendation_service.fetch_weekly_krw_returns",
                 return_value=returns_map,
             ),
         ):

@@ -321,7 +321,7 @@ def _sync_calc_returns_batch(items: list[tuple[str, str]], years: int = 10) -> d
 def _sync_pykrx_returns_batch(items: list[tuple[str, str]], years: int = 10) -> dict[tuple[str, str], dict]:
     """국내 종목 목록의 N년 수익률을 pykrx로 종목별 조회한다. {(ticker, market): {...}}
 
-    pykrx는 진짜 배치 API가 없어 종목별 순차 호출이다 — `market_data_fetcher._pykrx_daily_returns_fallback`과
+    pykrx는 진짜 배치 API가 없어 종목별 순차 호출이다 — `market_data_fetcher.fetch_yf_close_series`의 폴백과
     동일한 전제. Yahoo가 실패했거나(circuit open 포함) 국내 종목만 대상으로 한다.
     """
 

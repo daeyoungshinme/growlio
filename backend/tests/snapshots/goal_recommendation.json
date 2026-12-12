@@ -3,9 +3,9 @@
     "age_bracket": "50대",
     "cagr_lookback_years": 10,
     "dividend_goal_status": "optimal",
-    "expected_dividend_yield_pct": 2.62,
-    "expected_return_pct": 7.64,
-    "expected_volatility_pct": 2.29,
+    "expected_dividend_yield_pct": 2.54,
+    "expected_return_pct": 7.7,
+    "expected_volatility_pct": 2.26,
     "includes_cash_equivalent": false,
     "is_configured": true,
     "market_signal_level": "GREEN",
@@ -17,35 +17,35 @@
         "market": "KOSPI",
         "name": "TIGER 미국S&P500",
         "ticker": "360750",
-        "weight": 12.2
+        "weight": 13.5
       },
       {
         "dividend_yield_pct": 0.5,
         "market": "KOSPI",
         "name": "TIGER 미국나스닥100",
         "ticker": "133690",
-        "weight": 12.7
+        "weight": 13.5
       },
       {
         "dividend_yield_pct": 3.6,
         "market": "KOSPI",
         "name": "TIGER 미국배당다우존스",
         "ticker": "458730",
-        "weight": 6.2
+        "weight": 5.4
       },
       {
         "dividend_yield_pct": 3.3,
         "market": "KOSPI",
         "name": "KODEX 단기채권",
         "ticker": "153130",
-        "weight": 43.3
+        "weight": 33.7
       },
       {
         "dividend_yield_pct": 3.0,
         "market": "KOSPI",
         "name": "KODEX 국고채3년",
         "ticker": "114260",
-        "weight": 25.6
+        "weight": 33.9
       }
     ],
     "required_dividend_yield_pct": 2.0,
@@ -57,9 +57,9 @@
     "age_bracket": "40대",
     "cagr_lookback_years": 10,
     "dividend_goal_status": "optimal",
-    "expected_dividend_yield_pct": 2.65,
+    "expected_dividend_yield_pct": 2.55,
     "expected_return_pct": 6.72,
-    "expected_volatility_pct": 4.0,
+    "expected_volatility_pct": 4.39,
     "includes_cash_equivalent": false,
     "is_configured": true,
     "market_signal_level": "YELLOW",
@@ -71,35 +71,35 @@
         "market": "KOSPI",
         "name": "KODEX 200",
         "ticker": "069500",
-        "weight": 12.3
+        "weight": 13.7
       },
       {
         "dividend_yield_pct": 1.1,
         "market": "KOSPI",
         "name": "TIGER 미국S&P500",
         "ticker": "360750",
-        "weight": 24.5
+        "weight": 27.5
       },
       {
         "dividend_yield_pct": 3.6,
         "market": "KOSPI",
         "name": "TIGER 미국배당다우존스",
         "ticker": "458730",
-        "weight": 18.2
+        "weight": 13.9
       },
       {
         "dividend_yield_pct": 3.3,
         "market": "KOSPI",
         "name": "KODEX 단기채권",
         "ticker": "153130",
-        "weight": 22.6
+        "weight": 22.4
       },
       {
         "dividend_yield_pct": 3.4,
         "market": "KOSPI",
         "name": "TIGER CD금리투자KIS(합성)",
         "ticker": "357870",
-        "weight": 22.4
+        "weight": 22.5
       }
     ],
     "required_dividend_yield_pct": 1.5,
@@ -173,9 +173,9 @@
     "age_bracket": "60대 이상",
     "cagr_lookback_years": 10,
     "dividend_goal_status": "unreachable",
-    "expected_dividend_yield_pct": 0.58,
-    "expected_return_pct": 6.16,
-    "expected_volatility_pct": 4.64,
+    "expected_dividend_yield_pct": 0.59,
+    "expected_return_pct": 6.15,
+    "expected_volatility_pct": 4.94,
     "includes_cash_equivalent": true,
     "is_configured": true,
     "market_signal_level": "GREEN",
@@ -187,14 +187,14 @@
         "market": "KOSPI",
         "name": "KODEX 200",
         "ticker": "069500",
-        "weight": 25.6
+        "weight": 26.6
       },
       {
         "dividend_yield_pct": 1.3,
         "market": "NYSE",
         "name": "SPDR S&P 500 ETF",
         "ticker": "SPY",
-        "weight": 9.4
+        "weight": 8.4
       },
       {
         "dividend_yield_pct": null,
@@ -222,8 +222,8 @@
     "cagr_lookback_years": 3,
     "dividend_goal_status": "unreachable",
     "expected_dividend_yield_pct": 2.33,
-    "expected_return_pct": 6.5,
-    "expected_volatility_pct": 3.88,
+    "expected_return_pct": 6.49,
+    "expected_volatility_pct": 3.4,
     "includes_cash_equivalent": false,
     "is_configured": true,
     "market_signal_level": "GREEN",
@@ -235,14 +235,14 @@
         "market": "NYSE",
         "name": "SPDR S&P 500 ETF",
         "ticker": "SPY",
-        "weight": 6.3
+        "weight": 6.4
       },
       {
         "dividend_yield_pct": 0.6,
         "market": "NASDAQ",
         "name": "Invesco QQQ Trust",
         "ticker": "QQQ",
-        "weight": 28.7
+        "weight": 28.6
       },
       {
         "dividend_yield_pct": 3.2,
@@ -276,9 +276,9 @@
     "age_bracket": "20대",
     "cagr_lookback_years": 10,
     "dividend_goal_status": null,
-    "expected_dividend_yield_pct": 0.72,
-    "expected_return_pct": 10.45,
-    "expected_volatility_pct": 6.34,
+    "expected_dividend_yield_pct": 0.75,
+    "expected_return_pct": 10.46,
+    "expected_volatility_pct": 5.91,
     "includes_cash_equivalent": true,
     "is_configured": true,
     "market_signal_level": "GREEN",
@@ -290,28 +290,28 @@
         "market": "KOSPI",
         "name": "KODEX 200",
         "ticker": "069500",
-        "weight": 6.9
+        "weight": 8.7
       },
       {
         "dividend_yield_pct": 1.1,
         "market": "KOSPI",
         "name": "TIGER 미국S&P500",
         "ticker": "360750",
-        "weight": 36.9
+        "weight": 36.7
       },
       {
         "dividend_yield_pct": 0.5,
         "market": "KOSPI",
         "name": "TIGER 미국나스닥100",
         "ticker": "133690",
-        "weight": 38.9
+        "weight": 38.8
       },
       {
         "dividend_yield_pct": null,
         "market": "CASH",
         "name": "현금성 자산 (CMA·파킹통장 등)",
         "ticker": "CASH_EQUIVALENT",
-        "weight": 17.3
+        "weight": 15.8
       }
     ],
     "required_dividend_yield_pct": null,
@@ -409,9 +409,9 @@
           "account_count": 1,
           "base_krw": 8000000.0,
           "dividend_goal_status": null,
-          "expected_dividend_yield_pct": 0.69,
+          "expected_dividend_yield_pct": 0.71,
           "expected_return_pct": 5.18,
-          "expected_volatility_pct": 5.92,
+          "expected_volatility_pct": 6.13,
           "includes_cash_equivalent": true,
           "investment_horizon": "SHORT_TERM",
           "market_signal_level": "YELLOW",
@@ -423,21 +423,21 @@
               "market": "KOSPI",
               "name": "KODEX 200",
               "ticker": "069500",
-              "weight": 20.8
+              "weight": 20.9
             },
             {
               "dividend_yield_pct": 2.1,
               "market": "KOSPI",
               "name": "삼성전자",
               "ticker": "005930",
-              "weight": 15.0
+              "weight": 15.9
             },
             {
               "dividend_yield_pct": null,
               "market": "KOSPI",
               "name": "KODEX 레버리지",
               "ticker": "122630",
-              "weight": 34.2
+              "weight": 33.2
             },
             {
               "dividend_yield_pct": null,
@@ -456,9 +456,9 @@
           "account_count": 1,
           "base_krw": 4000000.0,
           "dividend_goal_status": null,
-          "expected_dividend_yield_pct": 3.27,
-          "expected_return_pct": 5.79,
-          "expected_volatility_pct": 1.08,
+          "expected_dividend_yield_pct": 3.24,
+          "expected_return_pct": 5.83,
+          "expected_volatility_pct": 1.1,
           "includes_cash_equivalent": false,
           "investment_horizon": "SHORT_TERM",
           "market_signal_level": "YELLOW",
@@ -470,35 +470,35 @@
               "market": "KOSPI",
               "name": "TIGER 미국S&P500",
               "ticker": "360750",
-              "weight": 1.9
+              "weight": 2.5
             },
             {
               "dividend_yield_pct": 0.5,
               "market": "KOSPI",
               "name": "TIGER 미국나스닥100",
               "ticker": "133690",
-              "weight": 1.5
+              "weight": 2.0
             },
             {
               "dividend_yield_pct": 3.6,
               "market": "KOSPI",
               "name": "TIGER 미국배당다우존스",
               "ticker": "458730",
-              "weight": 1.5
+              "weight": 1.6
             },
             {
               "dividend_yield_pct": 3.3,
               "market": "KOSPI",
               "name": "KODEX 단기채권",
               "ticker": "153130",
-              "weight": 50.0
+              "weight": 46.9
             },
             {
               "dividend_yield_pct": 3.4,
               "market": "KOSPI",
               "name": "TIGER CD금리투자KIS(합성)",
               "ticker": "357870",
-              "weight": 45.1
+              "weight": 47.0
             }
           ],
           "required_dividend_yield_pct": null,
@@ -510,9 +510,9 @@
           "account_count": 1,
           "base_krw": 12000000.0,
           "dividend_goal_status": null,
-          "expected_dividend_yield_pct": 2.68,
-          "expected_return_pct": 6.9,
-          "expected_volatility_pct": 2.36,
+          "expected_dividend_yield_pct": 2.64,
+          "expected_return_pct": 6.94,
+          "expected_volatility_pct": 2.33,
           "includes_cash_equivalent": false,
           "investment_horizon": "MID_TERM",
           "market_signal_level": "YELLOW",
@@ -524,35 +524,35 @@
               "market": "KOSPI",
               "name": "TIGER 미국S&P500",
               "ticker": "360750",
-              "weight": 13.3
+              "weight": 13.9
             },
             {
               "dividend_yield_pct": 0.5,
               "market": "KOSPI",
               "name": "TIGER 미국나스닥100",
               "ticker": "133690",
-              "weight": 13.7
+              "weight": 14.5
             },
             {
               "dividend_yield_pct": 3.6,
               "market": "KOSPI",
               "name": "TIGER 미국배당다우존스",
               "ticker": "458730",
-              "weight": 7.3
+              "weight": 6.1
             },
             {
               "dividend_yield_pct": 3.3,
               "market": "KOSPI",
               "name": "KODEX 단기채권",
               "ticker": "153130",
-              "weight": 33.0
+              "weight": 27.2
             },
             {
               "dividend_yield_pct": 3.4,
               "market": "KOSPI",
               "name": "TIGER CD금리투자KIS(합성)",
               "ticker": "357870",
-              "weight": 32.7
+              "weight": 38.3
             }
           ],
           "required_dividend_yield_pct": null,
@@ -564,9 +564,9 @@
           "account_count": 1,
           "base_krw": 9000000.0,
           "dividend_goal_status": null,
-          "expected_dividend_yield_pct": 2.68,
-          "expected_return_pct": 6.9,
-          "expected_volatility_pct": 2.36,
+          "expected_dividend_yield_pct": 2.64,
+          "expected_return_pct": 6.94,
+          "expected_volatility_pct": 2.33,
           "includes_cash_equivalent": false,
           "investment_horizon": "MID_TERM",
           "market_signal_level": "YELLOW",
@@ -578,35 +578,35 @@
               "market": "KOSPI",
               "name": "TIGER 미국S&P500",
               "ticker": "360750",
-              "weight": 13.3
+              "weight": 13.9
             },
             {
               "dividend_yield_pct": 0.5,
               "market": "KOSPI",
               "name": "TIGER 미국나스닥100",
               "ticker": "133690",
-              "weight": 13.7
+              "weight": 14.5
             },
             {
               "dividend_yield_pct": 3.6,
               "market": "KOSPI",
               "name": "TIGER 미국배당다우존스",
               "ticker": "458730",
-              "weight": 7.3
+              "weight": 6.1
             },
             {
               "dividend_yield_pct": 3.3,
               "market": "KOSPI",
               "name": "KODEX 단기채권",
               "ticker": "153130",
-              "weight": 33.0
+              "weight": 27.2
             },
             {
               "dividend_yield_pct": 3.4,
               "market": "KOSPI",
               "name": "TIGER CD금리투자KIS(합성)",
               "ticker": "357870",
-              "weight": 32.7
+              "weight": 38.3
             }
           ],
           "required_dividend_yield_pct": null,
@@ -618,9 +618,9 @@
           "account_count": 1,
           "base_krw": 7000000.0,
           "dividend_goal_status": null,
-          "expected_dividend_yield_pct": 2.38,
-          "expected_return_pct": 8.71,
-          "expected_volatility_pct": 4.7,
+          "expected_dividend_yield_pct": 2.3,
+          "expected_return_pct": 8.78,
+          "expected_volatility_pct": 4.39,
           "includes_cash_equivalent": false,
           "investment_horizon": "MID_TERM",
           "market_signal_level": "YELLOW",
@@ -632,28 +632,28 @@
               "market": "NYSE",
               "name": "SPDR S&P 500 ETF",
               "ticker": "SPY",
-              "weight": 3.7
+              "weight": 3.9
             },
             {
               "dividend_yield_pct": 0.6,
               "market": "NASDAQ",
               "name": "Invesco QQQ Trust",
               "ticker": "QQQ",
-              "weight": 31.9
+              "weight": 34.4
             },
             {
               "dividend_yield_pct": 3.5,
               "market": "NYSE",
               "name": "Schwab US Dividend Equity ETF",
               "ticker": "SCHD",
-              "weight": 25.3
+              "weight": 22.0
             },
             {
               "dividend_yield_pct": 3.2,
               "market": "NASDAQ",
               "name": "Vanguard Total Bond Market ETF",
               "ticker": "BND",
-              "weight": 39.1
+              "weight": 39.7
             }
           ],
           "required_dividend_yield_pct": null,
@@ -665,9 +665,9 @@
           "account_count": 2,
           "base_krw": 8000000.0,
           "dividend_goal_status": null,
-          "expected_dividend_yield_pct": 0.98,
+          "expected_dividend_yield_pct": 1.02,
           "expected_return_pct": 7.83,
-          "expected_volatility_pct": 8.48,
+          "expected_volatility_pct": 8.69,
           "includes_cash_equivalent": false,
           "investment_horizon": "LONG_TERM",
           "market_signal_level": "YELLOW",
@@ -679,21 +679,21 @@
               "market": "KOSPI",
               "name": "KODEX 200",
               "ticker": "069500",
-              "weight": 29.7
+              "weight": 29.9
             },
             {
               "dividend_yield_pct": 2.1,
               "market": "KOSPI",
               "name": "삼성전자",
               "ticker": "005930",
-              "weight": 21.3
+              "weight": 22.9
             },
             {
               "dividend_yield_pct": null,
               "market": "KOSPI",
               "name": "KODEX 레버리지",
               "ticker": "122630",
-              "weight": 49.0
+              "weight": 47.2
             }
           ],
           "required_dividend_yield_pct": null,
@@ -705,9 +705,9 @@
           "account_count": 1,
           "base_krw": 6000000.0,
           "dividend_goal_status": null,
-          "expected_dividend_yield_pct": 2.39,
-          "expected_return_pct": 7.46,
-          "expected_volatility_pct": 3.3,
+          "expected_dividend_yield_pct": 2.35,
+          "expected_return_pct": 7.48,
+          "expected_volatility_pct": 3.26,
           "includes_cash_equivalent": false,
           "investment_horizon": "LONG_TERM",
           "market_signal_level": "YELLOW",
@@ -719,35 +719,35 @@
               "market": "KOSPI",
               "name": "TIGER 미국S&P500",
               "ticker": "360750",
-              "weight": 18.9
+              "weight": 19.5
             },
             {
               "dividend_yield_pct": 0.5,
               "market": "KOSPI",
               "name": "TIGER 미국나스닥100",
               "ticker": "133690",
-              "weight": 19.7
+              "weight": 20.6
             },
             {
               "dividend_yield_pct": 3.6,
               "market": "KOSPI",
               "name": "TIGER 미국배당다우존스",
               "ticker": "458730",
-              "weight": 10.2
+              "weight": 8.3
             },
             {
               "dividend_yield_pct": 3.3,
               "market": "KOSPI",
               "name": "KODEX 단기채권",
               "ticker": "153130",
-              "weight": 20.1
+              "weight": 18.5
             },
             {
               "dividend_yield_pct": 3.4,
               "market": "KOSPI",
               "name": "TIGER CD금리투자KIS(합성)",
               "ticker": "357870",
-              "weight": 31.1
+              "weight": 33.1
             }
           ],
           "required_dividend_yield_pct": null,
@@ -759,9 +759,9 @@
           "account_count": 1,
           "base_krw": 15000000.0,
           "dividend_goal_status": null,
-          "expected_dividend_yield_pct": 1.92,
+          "expected_dividend_yield_pct": 1.89,
           "expected_return_pct": 11.78,
-          "expected_volatility_pct": 7.58,
+          "expected_volatility_pct": 6.71,
           "includes_cash_equivalent": false,
           "investment_horizon": "LONG_TERM",
           "market_signal_level": "YELLOW",
@@ -773,21 +773,21 @@
               "market": "NYSE",
               "name": "SPDR S&P 500 ETF",
               "ticker": "SPY",
-              "weight": 6.1
+              "weight": 8.4
             },
             {
               "dividend_yield_pct": 0.6,
               "market": "NASDAQ",
               "name": "Invesco QQQ Trust",
               "ticker": "QQQ",
-              "weight": 49.9
+              "weight": 49.3
             },
             {
               "dividend_yield_pct": 3.5,
               "market": "NYSE",
               "name": "Schwab US Dividend Equity ETF",
               "ticker": "SCHD",
-              "weight": 44.0
+              "weight": 42.3
             }
           ],
           "required_dividend_yield_pct": null,
@@ -890,7 +890,7 @@
           "dividend_goal_status": "optimal",
           "expected_dividend_yield_pct": 2.0,
           "expected_return_pct": 6.02,
-          "expected_volatility_pct": 8.17,
+          "expected_volatility_pct": 8.24,
           "includes_cash_equivalent": false,
           "investment_horizon": "SHORT_TERM",
           "market_signal_level": "GREEN",
@@ -902,21 +902,21 @@
               "market": "KOSPI",
               "name": "KODEX 200",
               "ticker": "069500",
-              "weight": 37.5
+              "weight": 36.3
             },
             {
               "dividend_yield_pct": 2.1,
               "market": "KOSPI",
               "name": "삼성전자",
               "ticker": "005930",
-              "weight": 30.7
+              "weight": 31.7
             },
             {
               "dividend_yield_pct": null,
               "market": "KOSPI",
               "name": "KODEX 레버리지",
               "ticker": "122630",
-              "weight": 11.8
+              "weight": 12.0
             },
             {
               "dividend_yield_pct": 3.4,
@@ -935,9 +935,9 @@
           "account_count": 1,
           "base_krw": 4000000.0,
           "dividend_goal_status": "optimal",
-          "expected_dividend_yield_pct": 3.01,
-          "expected_return_pct": 7.31,
-          "expected_volatility_pct": 1.5,
+          "expected_dividend_yield_pct": 2.98,
+          "expected_return_pct": 7.34,
+          "expected_volatility_pct": 1.47,
           "includes_cash_equivalent": false,
           "investment_horizon": "SHORT_TERM",
           "market_signal_level": "GREEN",
@@ -949,21 +949,21 @@
               "market": "KOSPI",
               "name": "TIGER 미국S&P500",
               "ticker": "360750",
-              "weight": 8.0
+              "weight": 8.4
             },
             {
               "dividend_yield_pct": 0.5,
               "market": "KOSPI",
               "name": "TIGER 미국나스닥100",
               "ticker": "133690",
-              "weight": 6.0
+              "weight": 6.7
             },
             {
               "dividend_yield_pct": 3.6,
               "market": "KOSPI",
               "name": "TIGER 미국배당다우존스",
               "ticker": "458730",
-              "weight": 6.0
+              "weight": 4.9
             },
             {
               "dividend_yield_pct": 3.3,
@@ -989,9 +989,9 @@
           "account_count": 1,
           "base_krw": 12000000.0,
           "dividend_goal_status": "optimal",
-          "expected_dividend_yield_pct": 2.35,
-          "expected_return_pct": 8.54,
-          "expected_volatility_pct": 3.45,
+          "expected_dividend_yield_pct": 2.31,
+          "expected_return_pct": 8.56,
+          "expected_volatility_pct": 3.39,
           "includes_cash_equivalent": false,
           "investment_horizon": "MID_TERM",
           "market_signal_level": "GREEN",
@@ -1003,35 +1003,35 @@
               "market": "KOSPI",
               "name": "TIGER 미국S&P500",
               "ticker": "360750",
-              "weight": 19.8
+              "weight": 20.3
             },
             {
               "dividend_yield_pct": 0.5,
               "market": "KOSPI",
               "name": "TIGER 미국나스닥100",
               "ticker": "133690",
-              "weight": 20.6
+              "weight": 21.5
             },
             {
               "dividend_yield_pct": 3.6,
               "market": "KOSPI",
               "name": "TIGER 미국배당다우존스",
               "ticker": "458730",
-              "weight": 10.7
+              "weight": 8.6
             },
             {
               "dividend_yield_pct": 3.3,
               "market": "KOSPI",
               "name": "KODEX 단기채권",
               "ticker": "153130",
-              "weight": 18.4
+              "weight": 17.3
             },
             {
               "dividend_yield_pct": 3.4,
               "market": "KOSPI",
               "name": "TIGER CD금리투자KIS(합성)",
               "ticker": "357870",
-              "weight": 30.5
+              "weight": 32.3
             }
           ],
           "required_dividend_yield_pct": 2.0,
@@ -1043,9 +1043,9 @@
           "account_count": 1,
           "base_krw": 9000000.0,
           "dividend_goal_status": "optimal",
-          "expected_dividend_yield_pct": 2.35,
-          "expected_return_pct": 8.54,
-          "expected_volatility_pct": 3.45,
+          "expected_dividend_yield_pct": 2.31,
+          "expected_return_pct": 8.56,
+          "expected_volatility_pct": 3.39,
           "includes_cash_equivalent": false,
           "investment_horizon": "MID_TERM",
           "market_signal_level": "GREEN",
@@ -1057,35 +1057,35 @@
               "market": "KOSPI",
               "name": "TIGER 미국S&P500",
               "ticker": "360750",
-              "weight": 19.8
+              "weight": 20.3
             },
             {
               "dividend_yield_pct": 0.5,
               "market": "KOSPI",
               "name": "TIGER 미국나스닥100",
               "ticker": "133690",
-              "weight": 20.6
+              "weight": 21.5
             },
             {
               "dividend_yield_pct": 3.6,
               "market": "KOSPI",
               "name": "TIGER 미국배당다우존스",
               "ticker": "458730",
-              "weight": 10.7
+              "weight": 8.6
             },
             {
               "dividend_yield_pct": 3.3,
               "market": "KOSPI",
               "name": "KODEX 단기채권",
               "ticker": "153130",
-              "weight": 18.4
+              "weight": 17.3
             },
             {
               "dividend_yield_pct": 3.4,
               "market": "KOSPI",
               "name": "TIGER CD금리투자KIS(합성)",
               "ticker": "357870",
-              "weight": 30.5
+              "weight": 32.3
             }
           ],
           "required_dividend_yield_pct": 2.0,
@@ -1097,9 +1097,9 @@
           "account_count": 1,
           "base_krw": 7000000.0,
           "dividend_goal_status": "optimal",
-          "expected_dividend_yield_pct": 2.25,
-          "expected_return_pct": 10.28,
-          "expected_volatility_pct": 5.4,
+          "expected_dividend_yield_pct": 2.16,
+          "expected_return_pct": 10.34,
+          "expected_volatility_pct": 5.03,
           "includes_cash_equivalent": false,
           "investment_horizon": "MID_TERM",
           "market_signal_level": "GREEN",
@@ -1111,28 +1111,28 @@
               "market": "NYSE",
               "name": "SPDR S&P 500 ETF",
               "ticker": "SPY",
-              "weight": 4.3
+              "weight": 4.5
             },
             {
               "dividend_yield_pct": 0.6,
               "market": "NASDAQ",
               "name": "Invesco QQQ Trust",
               "ticker": "QQQ",
-              "weight": 36.9
+              "weight": 39.8
             },
             {
               "dividend_yield_pct": 3.5,
               "market": "NYSE",
               "name": "Schwab US Dividend Equity ETF",
               "ticker": "SCHD",
-              "weight": 29.2
+              "weight": 25.2
             },
             {
               "dividend_yield_pct": 3.2,
               "market": "NASDAQ",
               "name": "Vanguard Total Bond Market ETF",
               "ticker": "BND",
-              "weight": 29.6
+              "weight": 30.5
             }
           ],
           "required_dividend_yield_pct": 2.0,
@@ -1146,7 +1146,7 @@
           "dividend_goal_status": "unreachable",
           "expected_dividend_yield_pct": 1.16,
           "expected_return_pct": 8.83,
-          "expected_volatility_pct": 8.61,
+          "expected_volatility_pct": 8.77,
           "includes_cash_equivalent": false,
           "investment_horizon": "LONG_TERM",
           "market_signal_level": "GREEN",
@@ -1158,14 +1158,14 @@
               "market": "KOSPI",
               "name": "KODEX 200",
               "ticker": "069500",
-              "weight": 34.9
+              "weight": 33.9
             },
             {
               "dividend_yield_pct": 2.1,
               "market": "KOSPI",
               "name": "삼성전자",
               "ticker": "005930",
-              "weight": 25.1
+              "weight": 26.1
             },
             {
               "dividend_yield_pct": null,
@@ -1184,9 +1184,9 @@
           "account_count": 1,
           "base_krw": 6000000.0,
           "dividend_goal_status": "optimal",
-          "expected_dividend_yield_pct": 2.04,
-          "expected_return_pct": 9.15,
-          "expected_volatility_pct": 4.54,
+          "expected_dividend_yield_pct": 2.0,
+          "expected_return_pct": 9.16,
+          "expected_volatility_pct": 4.47,
           "includes_cash_equivalent": false,
           "investment_horizon": "LONG_TERM",
           "market_signal_level": "GREEN",
@@ -1198,35 +1198,35 @@
               "market": "KOSPI",
               "name": "TIGER 미국S&P500",
               "ticker": "360750",
-              "weight": 26.0
+              "weight": 26.2
             },
             {
               "dividend_yield_pct": 0.5,
               "market": "KOSPI",
               "name": "TIGER 미국나스닥100",
               "ticker": "133690",
-              "weight": 27.2
+              "weight": 28.1
             },
             {
               "dividend_yield_pct": 3.6,
               "market": "KOSPI",
               "name": "TIGER 미국배당다우존스",
               "ticker": "458730",
-              "weight": 13.9
+              "weight": 11.8
             },
             {
               "dividend_yield_pct": 3.3,
               "market": "KOSPI",
               "name": "KODEX 단기채권",
               "ticker": "153130",
-              "weight": 6.0
+              "weight": 4.9
             },
             {
               "dividend_yield_pct": 3.4,
               "market": "KOSPI",
               "name": "TIGER CD금리투자KIS(합성)",
               "ticker": "357870",
-              "weight": 26.9
+              "weight": 29.0
             }
           ],
           "required_dividend_yield_pct": 2.0,
@@ -1240,7 +1240,7 @@
           "dividend_goal_status": "unreachable",
           "expected_dividend_yield_pct": 1.55,
           "expected_return_pct": 12.73,
-          "expected_volatility_pct": 10.54,
+          "expected_volatility_pct": 9.36,
           "includes_cash_equivalent": false,
           "investment_horizon": "LONG_TERM",
           "market_signal_level": "GREEN",
@@ -1444,35 +1444,35 @@
         "market": "KOSPI",
         "name": "TIGER 미국S&P500",
         "ticker": "360750",
-        "weight": 25.3
+        "weight": 25.6
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국나스닥100",
         "ticker": "133690",
-        "weight": 26.5
+        "weight": 28.1
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국배당다우존스",
         "ticker": "458730",
-        "weight": 13.0
+        "weight": 9.4
       },
       {
         "market": "KOSPI",
         "name": "KODEX 단기채권",
         "ticker": "153130",
-        "weight": 4.8
+        "weight": 4.5
       },
       {
         "market": "KOSPI",
         "name": "TIGER CD금리투자KIS(합성)",
         "ticker": "357870",
-        "weight": 25.4
+        "weight": 27.4
       }
     ],
     8.61,
-    4.58,
+    4.7,
     "배당 목표(연 2.5%)를 다른 조건과 함께 만족하는 포트폴리오를 찾지 못해 자산 목표 기준으로만 계산했습니다"
   ],
   "opt_aggressive_dividend_fallback": [
@@ -1481,29 +1481,29 @@
         "market": "NYSE",
         "name": "SPDR S&P 500 ETF",
         "ticker": "SPY",
-        "weight": 4.7
+        "weight": 5.6
       },
       {
         "market": "NASDAQ",
         "name": "Invesco QQQ Trust",
         "ticker": "QQQ",
-        "weight": 20.8
+        "weight": 20.9
       },
       {
         "market": "NYSE",
         "name": "Schwab US Dividend Equity ETF",
         "ticker": "SCHD",
-        "weight": 40.0
+        "weight": 38.7
       },
       {
         "market": "NASDAQ",
         "name": "JPMorgan Nasdaq Equity Premium Income ETF",
         "ticker": "JEPQ",
-        "weight": 34.5
+        "weight": 34.8
       }
     ],
     11.75,
-    6.9,
+    6.4,
     "선택한 리스크 성향을 반영하기에는 후보 종목 간 기대수익률 차이가 크지 않습니다"
   ],
   "opt_balanced_equity_floor": [
@@ -1512,25 +1512,25 @@
         "market": "KOSPI",
         "name": "KODEX 200",
         "ticker": "069500",
-        "weight": 13.7
+        "weight": 14.9
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국S&P500",
         "ticker": "360750",
-        "weight": 26.7
+        "weight": 28.4
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국나스닥100",
         "ticker": "133690",
-        "weight": 19.8
+        "weight": 21.7
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국배당다우존스",
         "ticker": "458730",
-        "weight": 19.9
+        "weight": 15.1
       },
       {
         "market": "KOSPI",
@@ -1545,8 +1545,8 @@
         "weight": 10.0
       }
     ],
-    8.57,
-    4.83,
+    8.6,
+    5.08,
     null
   ],
   "opt_bond_cash_ceilings_red": [
@@ -1555,25 +1555,25 @@
         "market": "KOSPI",
         "name": "KODEX 200",
         "ticker": "069500",
-        "weight": 12.0
+        "weight": 13.1
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국S&P500",
         "ticker": "360750",
-        "weight": 23.2
+        "weight": 24.6
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국나스닥100",
         "ticker": "133690",
-        "weight": 17.4
+        "weight": 19.0
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국배당다우존스",
         "ticker": "458730",
-        "weight": 17.4
+        "weight": 13.3
       },
       {
         "market": "KOSPI",
@@ -1588,8 +1588,8 @@
         "weight": 10.0
       }
     ],
-    8.39,
-    4.23,
+    8.42,
+    4.45,
     "시장 위험 신호(RED)를 반영해 추천 비중을 보수적으로 조정했습니다"
   ],
   "opt_conservative_basic": [
@@ -1598,31 +1598,31 @@
         "market": "KOSPI",
         "name": "KODEX 200",
         "ticker": "069500",
-        "weight": 3.5
+        "weight": 3.8
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국S&P500",
         "ticker": "360750",
-        "weight": 6.6
+        "weight": 7.0
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국나스닥100",
         "ticker": "133690",
-        "weight": 5.0
+        "weight": 5.4
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국배당다우존스",
         "ticker": "458730",
-        "weight": 5.0
+        "weight": 3.8
       },
       {
         "market": "KOSPI",
         "name": "KODEX 단기채권",
         "ticker": "153130",
-        "weight": 39.9
+        "weight": 40.0
       },
       {
         "market": "KOSPI",
@@ -1631,8 +1631,8 @@
         "weight": 40.0
       }
     ],
-    7.51,
-    1.47,
+    7.52,
+    1.56,
     null
   ],
   "opt_insufficient_returns": [
@@ -1647,31 +1647,31 @@
         "market": "KOSPI",
         "name": "KODEX 200",
         "ticker": "069500",
-        "weight": 3.5
+        "weight": 3.8
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국S&P500",
         "ticker": "360750",
-        "weight": 6.6
+        "weight": 7.0
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국나스닥100",
         "ticker": "133690",
-        "weight": 5.0
+        "weight": 5.4
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국배당다우존스",
         "ticker": "458730",
-        "weight": 5.0
+        "weight": 3.8
       },
       {
         "market": "KOSPI",
         "name": "KODEX 단기채권",
         "ticker": "153130",
-        "weight": 39.9
+        "weight": 40.0
       },
       {
         "market": "KOSPI",
@@ -1681,7 +1681,7 @@
       }
     ],
     8.0,
-    1.47,
+    1.56,
     "선택한 리스크 성향을 반영하기에는 후보 종목 간 기대수익률 차이가 크지 않습니다"
   ],
   "opt_unreachable_dividend": [
@@ -1690,31 +1690,31 @@
         "market": "KOSPI",
         "name": "KODEX 200",
         "ticker": "069500",
-        "weight": 3.5
+        "weight": 3.8
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국S&P500",
         "ticker": "360750",
-        "weight": 6.6
+        "weight": 7.0
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국나스닥100",
         "ticker": "133690",
-        "weight": 5.0
+        "weight": 5.4
       },
       {
         "market": "KOSPI",
         "name": "TIGER 미국배당다우존스",
         "ticker": "458730",
-        "weight": 5.0
+        "weight": 3.8
       },
       {
         "market": "KOSPI",
         "name": "KODEX 단기채권",
         "ticker": "153130",
-        "weight": 39.9
+        "weight": 40.0
       },
       {
         "market": "KOSPI",
@@ -1723,8 +1723,8 @@
         "weight": 40.0
       }
     ],
-    7.51,
-    1.47,
+    7.52,
+    1.56,
     "배당 목표(연 12.0%)를 충족하는 조합을 찾지 못해 자산 목표 기준으로만 계산했습니다"
   ],
   "opt_unreachable_return": [
@@ -1767,9 +1767,9 @@
       "age_bracket": null,
       "cagr_lookback_years": 10,
       "dividend_goal_status": "unreachable",
-      "expected_dividend_yield_pct": 2.34,
-      "expected_return_pct": 9.88,
-      "expected_volatility_pct": 4.91,
+      "expected_dividend_yield_pct": 2.25,
+      "expected_return_pct": 9.97,
+      "expected_volatility_pct": 4.6,
       "includes_cash_equivalent": false,
       "is_configured": true,
       "market_signal_level": "RED",
@@ -1781,28 +1781,28 @@
           "market": "NYSE",
           "name": "SPDR S&P 500 ETF",
           "ticker": "SPY",
-          "weight": 3.9
+          "weight": 4.1
         },
         {
           "dividend_yield_pct": 0.6,
           "market": "NASDAQ",
           "name": "Invesco QQQ Trust",
           "ticker": "QQQ",
-          "weight": 33.4
+          "weight": 36.2
         },
         {
           "dividend_yield_pct": 3.5,
           "market": "NYSE",
           "name": "Schwab US Dividend Equity ETF",
           "ticker": "SCHD",
-          "weight": 26.5
+          "weight": 23.1
         },
         {
           "dividend_yield_pct": 3.2,
           "market": "NASDAQ",
           "name": "Vanguard Total Bond Market ETF",
           "ticker": "BND",
-          "weight": 36.2
+          "weight": 36.6
         }
       ],
       "required_dividend_yield_pct": 3.0,
@@ -1866,9 +1866,9 @@
       "age_bracket": null,
       "cagr_lookback_years": 10,
       "dividend_goal_status": null,
-      "expected_dividend_yield_pct": 3.02,
-      "expected_return_pct": 7.51,
-      "expected_volatility_pct": 1.47,
+      "expected_dividend_yield_pct": 2.99,
+      "expected_return_pct": 7.52,
+      "expected_volatility_pct": 1.56,
       "includes_cash_equivalent": false,
       "is_configured": true,
       "market_signal_level": "GREEN",
@@ -1880,35 +1880,35 @@
           "market": "KOSPI",
           "name": "KODEX 200",
           "ticker": "069500",
-          "weight": 3.5
+          "weight": 3.8
         },
         {
           "dividend_yield_pct": 1.1,
           "market": "KOSPI",
           "name": "TIGER 미국S&P500",
           "ticker": "360750",
-          "weight": 6.6
+          "weight": 7.0
         },
         {
           "dividend_yield_pct": 0.5,
           "market": "KOSPI",
           "name": "TIGER 미국나스닥100",
           "ticker": "133690",
-          "weight": 5.0
+          "weight": 5.4
         },
         {
           "dividend_yield_pct": 3.6,
           "market": "KOSPI",
           "name": "TIGER 미국배당다우존스",
           "ticker": "458730",
-          "weight": 5.0
+          "weight": 3.8
         },
         {
           "dividend_yield_pct": 3.3,
           "market": "KOSPI",
           "name": "KODEX 단기채권",
           "ticker": "153130",
-          "weight": 39.9
+          "weight": 40.0
         },
         {
           "dividend_yield_pct": 3.4,
@@ -1973,7 +1973,7 @@
       "dividend_goal_status": "improvable",
       "expected_dividend_yield_pct": 2.37,
       "expected_return_pct": 4.9,
-      "expected_volatility_pct": 8.26,
+      "expected_volatility_pct": 8.07,
       "includes_cash_equivalent": false,
       "is_configured": true,
       "market_signal_level": "YELLOW",
@@ -2070,9 +2070,9 @@
       "age_bracket": null,
       "cagr_lookback_years": 10,
       "dividend_goal_status": null,
-      "expected_dividend_yield_pct": 3.02,
-      "expected_return_pct": 7.51,
-      "expected_volatility_pct": 1.47,
+      "expected_dividend_yield_pct": 2.99,
+      "expected_return_pct": 7.52,
+      "expected_volatility_pct": 1.56,
       "includes_cash_equivalent": false,
       "is_configured": true,
       "market_signal_level": "GREEN",
@@ -2084,35 +2084,35 @@
           "market": "KOSPI",
           "name": "KODEX 200",
           "ticker": "069500",
-          "weight": 3.5
+          "weight": 3.8
         },
         {
           "dividend_yield_pct": 1.1,
           "market": "KOSPI",
           "name": "TIGER 미국S&P500",
           "ticker": "360750",
-          "weight": 6.6
+          "weight": 7.0
         },
         {
           "dividend_yield_pct": 0.5,
           "market": "KOSPI",
           "name": "TIGER 미국나스닥100",
           "ticker": "133690",
-          "weight": 5.0
+          "weight": 5.4
         },
         {
           "dividend_yield_pct": 3.6,
           "market": "KOSPI",
           "name": "TIGER 미국배당다우존스",
           "ticker": "458730",
-          "weight": 5.0
+          "weight": 3.8
         },
         {
           "dividend_yield_pct": 3.3,
           "market": "KOSPI",
           "name": "KODEX 단기채권",
           "ticker": "153130",
-          "weight": 39.9
+          "weight": 40.0
         },
         {
           "dividend_yield_pct": 3.4,
@@ -2213,9 +2213,9 @@
       "age_bracket": null,
       "cagr_lookback_years": 10,
       "dividend_goal_status": null,
-      "expected_dividend_yield_pct": 2.32,
-      "expected_return_pct": 9.46,
-      "expected_volatility_pct": 3.98,
+      "expected_dividend_yield_pct": 2.22,
+      "expected_return_pct": 9.54,
+      "expected_volatility_pct": 3.92,
       "includes_cash_equivalent": false,
       "is_configured": true,
       "market_signal_level": "GREEN",
@@ -2227,21 +2227,21 @@
           "market": "KOSPI",
           "name": "TIGER 미국S&P500",
           "ticker": "360750",
-          "weight": 24.0
+          "weight": 25.4
         },
         {
           "dividend_yield_pct": 0.5,
           "market": "KOSPI",
           "name": "TIGER 미국나스닥100",
           "ticker": "133690",
-          "weight": 18.0
+          "weight": 20.1
         },
         {
           "dividend_yield_pct": 3.6,
           "market": "KOSPI",
           "name": "TIGER 미국배당다우존스",
           "ticker": "458730",
-          "weight": 18.0
+          "weight": 14.5
         },
         {
           "dividend_yield_pct": 3.3,
@@ -2395,9 +2395,9 @@
       "age_bracket": null,
       "cagr_lookback_years": 10,
       "dividend_goal_status": "unreachable",
-      "expected_dividend_yield_pct": 1.28,
-      "expected_return_pct": 11.01,
-      "expected_volatility_pct": 5.24,
+      "expected_dividend_yield_pct": 1.32,
+      "expected_return_pct": 11.03,
+      "expected_volatility_pct": 5.21,
       "includes_cash_equivalent": false,
       "is_configured": true,
       "market_signal_level": "GREEN",
@@ -2409,28 +2409,28 @@
           "market": "KOSPI",
           "name": "TIGER 미국S&P500",
           "ticker": "360750",
-          "weight": 29.1
+          "weight": 31.2
         },
         {
           "dividend_yield_pct": 0.5,
           "market": "KOSPI",
           "name": "TIGER 미국나스닥100",
           "ticker": "133690",
-          "weight": 30.4
+          "weight": 32.4
         },
         {
           "dividend_yield_pct": null,
           "market": "KOSPI",
           "name": "KODEX 미국S&P500TR",
           "ticker": "379800",
-          "weight": 15.9
+          "weight": 11.6
         },
         {
           "dividend_yield_pct": 3.3,
           "market": "KOSPI",
           "name": "KODEX 단기채권",
           "ticker": "153130",
-          "weight": 24.6
+          "weight": 24.8
         }
       ],
       "required_dividend_yield_pct": 1.5,
@@ -2618,9 +2618,9 @@
       "age_bracket": null,
       "cagr_lookback_years": 10,
       "dividend_goal_status": "unreachable",
-      "expected_dividend_yield_pct": 3.02,
-      "expected_return_pct": 7.51,
-      "expected_volatility_pct": 1.47,
+      "expected_dividend_yield_pct": 2.99,
+      "expected_return_pct": 7.52,
+      "expected_volatility_pct": 1.56,
       "includes_cash_equivalent": false,
       "is_configured": true,
       "market_signal_level": "GREEN",
@@ -2632,35 +2632,35 @@
           "market": "KOSPI",
           "name": "KODEX 200",
           "ticker": "069500",
-          "weight": 3.5
+          "weight": 3.8
         },
         {
           "dividend_yield_pct": 1.1,
           "market": "KOSPI",
           "name": "TIGER 미국S&P500",
           "ticker": "360750",
-          "weight": 6.6
+          "weight": 7.0
         },
         {
           "dividend_yield_pct": 0.5,
           "market": "KOSPI",
           "name": "TIGER 미국나스닥100",
           "ticker": "133690",
-          "weight": 5.0
+          "weight": 5.4
         },
         {
           "dividend_yield_pct": 3.6,
           "market": "KOSPI",
           "name": "TIGER 미국배당다우존스",
           "ticker": "458730",
-          "weight": 5.0
+          "weight": 3.8
         },
         {
           "dividend_yield_pct": 3.3,
           "market": "KOSPI",
           "name": "KODEX 단기채권",
           "ticker": "153130",
-          "weight": 39.9
+          "weight": 40.0
         },
         {
           "dividend_yield_pct": 3.4,

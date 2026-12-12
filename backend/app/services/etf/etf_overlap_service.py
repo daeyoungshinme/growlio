@@ -9,9 +9,9 @@
 - `SAME_INDEX`: 추종 지수 키가 같다. 키 우선순위 — 명시 태그/큐레이션 유니버스 > Naver 기초지수명
   (`guess_tracking_index`로 정규화, 안 되면 원문 정규화) > 종목명 휴리스틱 > 해외 ETF 정식명칭 휴리스틱.
 - `HIGH_CORR`: 최근 1년 **주간** 수익률 상관계수 ≥ `_HIGH_CORR_THRESHOLD`이면서 변동성 비율이
-  `_MAX_VOL_RATIO` 이내. 일별 수익률 목록(`fetch_yf_daily_returns`)은 날짜가 없어 정렬할 수 없으므로
-  날짜가 붙은 종가(`fetch_yf_close_series`)를 주간으로 리샘플링해 쓴다. 변동성 비율 조건은 레버리지 ETF
-  (KODEX 레버리지 vs KODEX 200 — 상관은 0.99지만 위험은 2배)를 "중복"으로 오판하지 않기 위함이다.
+  `_MAX_VOL_RATIO` 이내. 날짜가 붙은 종가(`fetch_yf_close_series`)를 주간으로 리샘플링해 쓴다.
+  변동성 비율 조건은 레버리지 ETF(KODEX 레버리지 vs KODEX 200 — 상관은 0.99지만
+  위험은 2배)를 "중복"으로 오판하지 않기 위함이다.
 
 비교 쌍 규칙:
 - 최소 한쪽은 등록 후보여야 한다(보유 종목끼리는 이 기능의 관심사가 아님).

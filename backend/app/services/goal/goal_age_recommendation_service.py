@@ -33,7 +33,7 @@ from app.services.goal.goal_candidate_service import (
 )
 from app.services.goal.goal_portfolio_optimizer import _MIN_CANDIDATES
 from app.services.goal.goal_recommendation_service import refresh_recommendation_in_background
-from app.services.market_data.market_data_fetcher import fetch_yf_daily_returns
+from app.services.market_data.krw_series import fetch_weekly_krw_returns
 from app.services.market_data.price_service import get_historical_returns
 from app.services.portfolio.portfolio_service import build_portfolio_overview
 from app.services.portfolio.position_aggregator import query_latest_position_map
@@ -236,7 +236,9 @@ async def _compute_age_based_recommendation(
         no_data_result.note = _grc._join_notes(duplicate_index_note, no_data_result.note)
         return await _with_bracket(no_data_result, None)
 
-    returns_map = await _grc._fetch_candidate_returns(fetch_yf_daily_returns, filtered, include_cash_equivalent, cache)
+    returns_map = await _grc._fetch_candidate_returns(
+        fetch_weekly_krw_returns, filtered, include_cash_equivalent, cache
+    )
     if has_equity_bound and not include_cash_equivalent:
         _grc._ensure_safe_asset(filtered, returns_map)
     missing_count = _grc._missing_candidate_count(len(candidate_dicts), filtered, returns_map)

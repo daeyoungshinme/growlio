@@ -26,24 +26,49 @@ from app.services.goal.goal_return_solver import (
     months_until_year_end,
     solve_required_annual_return_pct,
 )
+from tests.return_series_helpers import weekly_from_daily
 
 _SOLVER = "app.services.goal.goal_return_solver"
 
 
-def _noise(seed: int, n: int = 252, mean: float = 0.0004, vol: float = 0.01) -> list[float]:
+def _noise(seed: int, n: int = 252, mean: float = 0.0004, vol: float = 0.01) -> dict[str, float]:
     rng = random.Random(seed)
-    return [rng.gauss(mean, vol) for _ in range(n)]
+    return weekly_from_daily([rng.gauss(mean, vol) for _ in range(n)])
 
 
 class TestCovarianceAlignment:
-    """C1 — 길이가 다른 시계열은 최근 구간끼리 맞춰야 같은 날짜를 비교한다."""
+    """C1 — 수익률은 길이·순번이 아니라 같은 주끼리 비교한다."""
 
     def test_new_etf_correlation_uses_recent_window(self):
         old = _noise(1, n=252)
-        new = old[-60:]  # 상장 60일 된 ETF — 같은 기간엔 오래된 ETF와 똑같이 움직인다
+        new = dict(list(old.items())[-12:])  # 상장 12주 된 ETF — 같은 기간엔 오래된 ETF와 똑같이 움직인다
         cov = _annualized_covariance(("OLD", "NEW"), {"OLD": old, "NEW": new})
         corr = cov[0, 1] / np.sqrt(cov[0, 0] * cov[1, 1])
         assert corr > 0.9
+
+    def test_missing_weeks_do_not_shift_the_pairing(self):
+        """한쪽에 빈 주가 있어도 나머지는 같은 주끼리 짝지어진다 — 순번으로 맞추면 상관이 사라진다(plans/215 C1)."""
+        full = _noise(1)
+        gapped = {w: r for i, (w, r) in enumerate(full.items()) if i not in (30, 40, 45)}
+        cov = _annualized_covariance(("A", "B"), {"A": full, "B": gapped})
+        assert cov[0, 1] / np.sqrt(cov[0, 0] * cov[1, 1]) > 0.99
+
+    def test_no_overlap_gives_note_instead_of_nan(self):
+        weeks = list(_noise(1).items())
+        returns = {"A": dict(weeks[:20]), "B": dict(weeks[30:])}
+        items, expected, vol, note = _optimize_goal_portfolio(
+            ["A", "B"], [("A", "A", "KOSPI"), ("B", "B", "KOSPI")], [5.0, 6.0], returns, 1.0
+        )
+        assert (items, expected, vol) == ([], None, None)
+        assert "겹치는" in note
+
+    def test_flat_cash_series_keeps_covariance_finite(self):
+        returns = {"A": _noise(1), "B": _noise(2)}
+        returns["CASH"] = grc._cash_equivalent_returns(returns)
+        cov = _annualized_covariance(("A", "CASH", "B"), returns)
+        assert np.isfinite(cov).all()
+        assert not cov[1].any()
+        assert np.allclose(cov[np.ix_([0, 2], [0, 2])], _annualized_covariance(("A", "B"), returns))
 
 
 class TestEquityBoundCannotBeDropped:
@@ -76,8 +101,8 @@ class TestEquityBoundCannotBeDropped:
         equity = sum(i["weight"] for i in items if i["ticker"] != "S3")
         assert equity <= 35.05
 
-    def test_ensure_safe_asset_adds_cash_when_bond_lost_daily_returns(self):
-        """IRP 채권이 CAGR은 있는데 일별수익률이 모자라면 옵티마이저에서 빠진다 — 그 전에 현금성을 넣는다."""
+    def test_ensure_safe_asset_adds_cash_when_bond_lost_returns(self):
+        """IRP 채권이 CAGR은 있는데 주간 수익률이 모자라면 옵티마이저에서 빠진다 — 그 전에 현금성을 넣는다."""
         bond = grc._GoalCandidate("BOND.KS", ("BOND", "채권", "KOSPI"), 3.0, "OTHER", 0.0)
         equity = grc._GoalCandidate("EQ.KS", ("EQ", "주식", "KOSPI"), 8.0, "EQUITY", 0.0)
         candidates = [bond, equity]
@@ -324,7 +349,7 @@ class TestPreviewMetrics:
             ),
             patch.object(service._grc, "_fetch_dividend_yields", new=AsyncMock(return_value={})),
             patch.object(service, "to_yf_symbol", return_value="A"),
-            patch.object(service, "run_yf_bounded", new=AsyncMock(return_value={"A": _noise(1)})),
+            patch.object(service, "get_weekly_krw_returns", new=AsyncMock(return_value={"A": _noise(1)})),
         ):
             result = await service.compute_portfolio_expected_metrics(
                 MagicMock(), [("A", "KOSPI", "A", 50.0)], non_tradable_weight_pct=50.0
