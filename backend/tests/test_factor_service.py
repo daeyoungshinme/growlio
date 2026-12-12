@@ -390,3 +390,49 @@ class TestGetFactorAnalysis:
             await get_factor_analysis(uuid.uuid4(), mock_db, cache=cache)
 
         cache.setex.assert_called_once()
+
+
+class TestMarketCapCurrencyAndNonTradables:
+    """plans/215 B5·B6."""
+
+    def test_same_dollar_size_scores_the_same(self, override_settings):
+        from app.services.factor_service import _sync_fetch_factor_data
+
+        info = {"005930.KS": {"marketCap": 130e12}, "247540.KQ": {"marketCap": 130e12}, "US": {"marketCap": 100e9}}
+        with (
+            patch("app.services.factor_service.fetch_yf_close_series", return_value={}),
+            patch("app.services.factor_service.fetch_yf_info", return_value=info),
+        ):
+            data = _sync_fetch_factor_data(list(info), 1300.0)
+        assert {_score_size(d["market_cap"]) for d in data.values()} == {_score_size(100e9)}
+
+    @pytest.mark.asyncio
+    async def test_cash_items_are_not_looked_up(self, mock_db, override_settings):
+        portfolio = MagicMock()
+        portfolio.name = "P"
+        portfolio.items = [
+            SimpleNamespace(ticker="SPY", market="NYSE", name="SPY", weight=40),
+            SimpleNamespace(ticker="CASH", market="KRW", name="현금", weight=60),
+        ]
+        mock_db.scalar = AsyncMock(return_value=portfolio)
+        fetch = AsyncMock(return_value={"SPY": {"momentum_pct": 5.0}})
+        with patch("app.services.factor_service.run_yf_bounded", new=fetch):
+            result = await get_factor_analysis_for_portfolio("pid", mock_db, user_id=uuid.uuid4())
+        assert fetch.await_args.args[1] == ["SPY"]
+        assert [h["weight_pct"] for h in result["holdings"]] == [100.0]
+
+    @pytest.mark.asyncio
+    async def test_empty_market_data_cached_briefly(self, mock_db, override_settings):
+        from app.utils.cache_keys import TTL_EFFICIENCY_DEGRADED
+
+        portfolio = MagicMock()
+        portfolio.name = "P"
+        portfolio.items = [SimpleNamespace(ticker="SPY", market="NYSE", name="SPY", weight=100)]
+        mock_db.scalar = AsyncMock(return_value=portfolio)
+        empty = {"SPY": {"pe_ratio": None, "pb_ratio": None, "market_cap": None, "momentum_pct": None}}
+        with (
+            patch("app.services.factor_service.run_yf_bounded", new=AsyncMock(return_value=empty)),
+            patch("app.services.factor_service.set_cached_json", new=AsyncMock()) as cached,
+        ):
+            await get_factor_analysis_for_portfolio("pid", mock_db, user_id=uuid.uuid4())
+        assert cached.await_args.args[3] == TTL_EFFICIENCY_DEGRADED

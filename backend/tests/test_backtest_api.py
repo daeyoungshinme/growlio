@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.api_helpers import make_user, setup_app
@@ -63,3 +64,25 @@ class TestRunBacktest:
         ):
             resp = client.post("/api/v1/backtest/run", json=payload)
         assert resp.status_code == 200
+
+    @pytest.mark.parametrize(("missing", "degraded"), [([], False), (["MSFT"], True)])
+    def test_result_with_missing_prices_is_cached_briefly(self, override_settings, missing, degraded):
+        """가격을 못 받은 결과를 하루 동안 굳히지 않는다(plans/215)."""
+        from app.schemas.backtest import BacktestResult
+        from app.utils.cache_keys import TTL_BACKTEST, TTL_BACKTEST_DEGRADED
+
+        app = setup_app(make_user(), _make_mock_db())
+        result = BacktestResult(dates=["2020-01-01"], series=[], metrics=[], missing_symbols=missing)
+        cache = AsyncMock()
+        cache.get = AsyncMock(return_value=None)
+        with (
+            patch("app.api.v1.backtest.run_backtest", AsyncMock(return_value=result)),
+            patch("app.api.v1.backtest.get_cache_store", AsyncMock(return_value=cache)),
+            TestClient(app, raise_server_exceptions=False) as client,
+        ):
+            resp = client.post(
+                "/api/v1/backtest/run",
+                json={"portfolio_ids": [], "start_date": "2020-01-01", "end_date": "2023-12-31"},
+            )
+        assert resp.status_code == 200
+        assert cache.setex.await_args.args[1] == (TTL_BACKTEST_DEGRADED if degraded else TTL_BACKTEST)

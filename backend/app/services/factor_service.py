@@ -15,12 +15,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.constants import is_non_tradable
+from app.core.database import release_read_connection
 from app.schemas.service_dtypes import FactorData
 from app.services.market_data.market_data_fetcher import fetch_yf_close_series, fetch_yf_info
 from app.services.market_data.yahoo_price import run_yf_bounded
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yf_symbol
 from app.services.portfolio.position_aggregator import query_latest_position_map
 from app.utils.cache_keys import (
+    TTL_EFFICIENCY_DEGRADED,
     TTL_FACTOR_ANALYSIS,
     CacheStoreType,
     account_ids_suffix,
@@ -29,6 +32,7 @@ from app.utils.cache_keys import (
     get_cached_json,
     set_cached_json,
 )
+from app.utils.currency import get_usd_krw_rate
 from app.utils.kst import today_kst
 
 logger = structlog.get_logger()
@@ -42,8 +46,8 @@ def _safe_float(v: Any) -> float | None:
         return None
 
 
-def _sync_fetch_factor_data(symbols: list[str]) -> dict[str, FactorData]:
-    """yfinance .info에서 P/E, P/B, 시가총액, 12-1M 모멘텀 수집."""
+def _sync_fetch_factor_data(symbols: list[str], usd_krw: float) -> dict[str, FactorData]:
+    """yfinance .info에서 P/E, P/B, 시가총액(달러), 12-1M 모멘텀 수집."""
     from datetime import timedelta
 
     # Step 1: 역사 데이터 일괄 다운로드 (모멘텀 계산용, 12-1M = 최근 21일 제외 335일)
@@ -64,10 +68,14 @@ def _sync_fetch_factor_data(symbols: list[str]) -> dict[str, FactorData]:
     result: dict[str, FactorData] = {}
     for sym in symbols:
         info = info_map.get(sym, {})
+        market_cap = _safe_float(info.get("marketCap"))
+        if market_cap is not None and sym.endswith((".KS", ".KQ")):
+            # Yahoo는 국내 시총을 원화로 준다 — 규모 점수는 달러 기준이라 그대로 쓰면 초대형주로 잡힌다(plans/215 B6)
+            market_cap = market_cap / usd_krw if usd_krw > 0 else None
         result[sym] = {
             "pe_ratio": _safe_float(info.get("trailingPE") or info.get("forwardPE")),
             "pb_ratio": _safe_float(info.get("priceToBook")),
-            "market_cap": _safe_float(info.get("marketCap")),
+            "market_cap": market_cap,
             "momentum_pct": momentum_map.get(sym),
         }
     return result
@@ -163,6 +171,18 @@ def _portfolio_factors(holdings: list[dict]) -> dict:
     }
 
 
+async def _fetch_factor_data(
+    db: AsyncSession, cache: CacheStoreType, yf_symbols: list[str]
+) -> tuple[dict[str, FactorData], int]:
+    """(심볼별 팩터 데이터, 결과 캐시 TTL) — 하나도 못 받았으면(전부 중립 50점) 짧게만 캐시한다."""
+    usd_krw = await get_usd_krw_rate(cache)
+    # 1년 일봉·종목별 .info 조회 동안 커넥션을 쥐지 않게(plans/125 A4)
+    await release_read_connection(db)
+    data = await run_yf_bounded(_sync_fetch_factor_data, yf_symbols, usd_krw)
+    has_any = any(v is not None for fd in data.values() for v in fd.values())
+    return data, TTL_FACTOR_ANALYSIS if has_any else TTL_EFFICIENCY_DEGRADED
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -195,8 +215,10 @@ async def get_factor_analysis_for_portfolio(
     if not portfolio or not portfolio.items:
         return _empty_factor_result()
 
-    positions = [{"ticker": item.ticker, "market": item.market, "name": item.name} for item in portfolio.items]
-    weights = [float(item.weight) / 100.0 for item in portfolio.items]
+    # 현금·부동산은 시세가 없다 — 걸러내지 않으면 "CASH"가 같은 이름의 미국 상장사 지표로 잡힌다(plans/215 B5)
+    items = [item for item in portfolio.items if not is_non_tradable(item.ticker, item.market)]
+    positions = [{"ticker": item.ticker, "market": item.market, "name": item.name} for item in items]
+    weights = [float(item.weight) / 100.0 for item in items]
 
     total_weight = sum(weights)
     if total_weight <= 0:
@@ -205,7 +227,7 @@ async def get_factor_analysis_for_portfolio(
 
     yf_symbols = [_to_yf_symbol(p["ticker"], p["market"]) for p in positions]
 
-    factor_data = await run_yf_bounded(_sync_fetch_factor_data, yf_symbols)
+    factor_data, ttl = await _fetch_factor_data(db, cache, yf_symbols)
 
     holdings = _build_holdings(positions, yf_symbols, weights, factor_data)
     result_data: dict = {
@@ -216,7 +238,7 @@ async def get_factor_analysis_for_portfolio(
         "note": "yfinance 기반 팩터 점수 (0-100, 높을수록 해당 팩터 노출도 높음)",
     }
 
-    await set_cached_json(cache, cache_key, result_data, TTL_FACTOR_ANALYSIS)
+    await set_cached_json(cache, cache_key, result_data, ttl)
     return result_data
 
 
@@ -235,19 +257,19 @@ async def get_factor_analysis(
         return cached
 
     pos_map = await query_latest_position_map(user_id, db, include_name=True, account_ids=account_ids)
+    positions = [p for p in pos_map.values() if not is_non_tradable(p["ticker"], p["market"])]
 
-    if not pos_map:
+    if not positions:
         return _empty_factor_result()
 
-    total_value = sum(p["value_krw"] for p in pos_map.values())
+    total_value = sum(p["value_krw"] for p in positions)
     if total_value <= 0:
         return _empty_factor_result()
 
-    positions = list(pos_map.values())
     yf_symbols = [_to_yf_symbol(p["ticker"], p["market"]) for p in positions]
     weights = [p["value_krw"] / total_value for p in positions]
 
-    factor_data = await run_yf_bounded(_sync_fetch_factor_data, yf_symbols)
+    factor_data, ttl = await _fetch_factor_data(db, cache, yf_symbols)
 
     holdings = _build_holdings(positions, yf_symbols, weights, factor_data)
     result_data: dict = {
@@ -257,7 +279,7 @@ async def get_factor_analysis(
         "note": "yfinance 기반 팩터 점수 (0-100, 높을수록 해당 팩터 노출도 높음)",
     }
 
-    await set_cached_json(cache, cache_key, result_data, TTL_FACTOR_ANALYSIS)
+    await set_cached_json(cache, cache_key, result_data, ttl)
     return result_data
 
 

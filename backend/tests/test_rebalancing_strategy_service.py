@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import uuid
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from app.exceptions import NotFoundError
+from app.services.rebalancing.service import analyze_rebalancing
 from app.services.rebalancing.strategy_service import (
     _build_summary,
     _build_trade_recommendations,
@@ -15,6 +18,8 @@ from app.services.rebalancing.strategy_service import (
     _overall_direction,
     _per_ticker_factor_reason,
     _sharpe,
+    _symbol_weights,
+    get_rebalancing_strategy,
 )
 
 
@@ -70,13 +75,32 @@ class TestFactorReason:
         assert "unknown_factor 팩터 강화" in result
 
 
+def _analysis(current: dict[str, dict], items: list, *, cash_krw: float = 0.0, base_type: str = "TOTAL_ASSETS"):
+    """보유 현황·목표 항목을 실제 리밸런싱 분석에 태운다 — 효율 분석이 진단과 같은 비중을 쓰는지 함께 본다."""
+    stock = sum(p["value_krw"] for p in current.values())
+    overview = {
+        "total_assets_krw": stock + cash_krw,
+        "total_stock_krw": stock,
+        "all_positions": [{**p, "qty": 1.0, "current_price": p["value_krw"]} for p in current.values()],
+        "accounts": [],
+    }
+    portfolio = SimpleNamespace(id=uuid.uuid4(), name="P", base_type=base_type, items=items)
+    return analyze_rebalancing(portfolio, overview, include_implicit_cash=True)
+
+
+def _recommend(current, items, factor_changes, current_holdings, target_holdings):
+    return _build_trade_recommendations(
+        _analysis(current, items).items, factor_changes, current_holdings, target_holdings
+    )
+
+
 class TestBuildTradeRecommendations:
     def _make_item(self, ticker: str, market: str, name: str, weight: float):
         return SimpleNamespace(ticker=ticker, market=market, name=name, weight=weight)
 
     def test_new_ticker_gets_new_action(self):
         items = [self._make_item("035420", "KOSPI", "NAVER", 30.0)]
-        recs = _build_trade_recommendations({}, items, {}, [], [])
+        recs = _recommend({}, items, {}, [], [])
         assert len(recs) == 1
         assert recs[0]["action"] == "신규 편입"
         assert recs[0]["ticker"] == "035420"
@@ -84,7 +108,7 @@ class TestBuildTradeRecommendations:
     def test_below_threshold_skipped(self):
         current = {"005930-KOSPI": {"ticker": "005930", "market": "KOSPI", "name": "삼성전자", "value_krw": 1000000.0}}
         items = [self._make_item("005930", "KOSPI", "삼성전자", 11.5)]  # 10% current, 11.5% target → delta 1.5 < 2
-        recs = _build_trade_recommendations(current, items, {}, [], [])
+        recs = _recommend(current, items, {}, [], [])
         assert all(r["ticker"] != "005930" or r["action"] != "비중 확대" for r in recs)
 
     def test_increase_weight(self):
@@ -97,7 +121,7 @@ class TestBuildTradeRecommendations:
             self._make_item("005930", "KOSPI", "삼성전자", 70.0),
             self._make_item("035420", "KOSPI", "NAVER", 30.0),
         ]
-        recs = _build_trade_recommendations(current, items, {}, [], [])
+        recs = _recommend(current, items, {}, [], [])
         assert any(r["action"] == "비중 확대" for r in recs)
 
     def test_decrease_weight(self):
@@ -109,21 +133,21 @@ class TestBuildTradeRecommendations:
             self._make_item("005930", "KOSPI", "삼성전자", 40.0),
             self._make_item("035420", "KOSPI", "NAVER", 30.0),
         ]
-        recs = _build_trade_recommendations(current, items, {}, [], [])
+        recs = _recommend(current, items, {}, [], [])
         assert any(r["action"] == "비중 축소" for r in recs)
 
     def test_sell_action_for_missing_from_target(self):
         current = {"999999-KOSPI": {"ticker": "999999", "market": "KOSPI", "name": "구종목", "value_krw": 5000000.0}}
         items = []
-        recs = _build_trade_recommendations(current, items, {}, [], [])
+        recs = _recommend(current, items, {}, [], [])
         assert any(r["action"] == "전량 매도" and r["ticker"] == "999999" for r in recs)
 
     def test_empty_inputs(self):
-        assert _build_trade_recommendations({}, [], {}, [], []) == []
+        assert _recommend({}, [], {}, [], []) == []
 
     def test_results_limited_to_10(self):
         items = [self._make_item(f"00{i:04d}", "KOSPI", f"종목{i}", 5.0) for i in range(15)]
-        recs = _build_trade_recommendations({}, items, {}, [], [])
+        recs = _recommend({}, items, {}, [], [])
         assert len(recs) <= 10
 
     @staticmethod
@@ -136,8 +160,8 @@ class TestBuildTradeRecommendations:
             weight=weight,
             group_key="SP500",
             members=[
-                SimpleNamespace(ticker="SPY", market="NYSE", role="MEMBER", leverage=1.0),
-                SimpleNamespace(ticker="SSO", market="NYSE", role="MEMBER", leverage=2.0),
+                SimpleNamespace(ticker="SPY", market="NYSE", name="SPY", role="MEMBER", leverage=1.0),
+                SimpleNamespace(ticker="SSO", market="NYSE", name="SSO", role="MEMBER", leverage=2.0),
             ],
         )
 
@@ -149,7 +173,7 @@ class TestBuildTradeRecommendations:
             "AAPL-NASDAQ": {"ticker": "AAPL", "market": "NASDAQ", "name": "애플", "value_krw": 5_000_000.0},
         }
         items = [self._sp500_group(50.0), self._make_item("AAPL", "NASDAQ", "애플", 50.0)]
-        assert _build_trade_recommendations(current, items, {}, [], []) == []
+        assert _recommend(current, items, {}, [], []) == []
 
     def test_leveraged_member_counts_exposure(self):
         """레버리지 멤버(SSO 2배)는 리밸런싱 분석과 같이 평가액×배수로 그룹 노출에 더한다."""
@@ -158,7 +182,7 @@ class TestBuildTradeRecommendations:
             "AAPL-NASDAQ": {"ticker": "AAPL", "market": "NASDAQ", "name": "애플", "value_krw": 7_500_000.0},
         }
         items = [self._sp500_group(50.0), self._make_item("AAPL", "NASDAQ", "애플", 50.0)]
-        recs = _build_trade_recommendations(current, items, {}, [], [])
+        recs = _recommend(current, items, {}, [], [])
         # SSO 25% × 2 = 그룹 노출 50% → 그룹은 목표대로, AAPL만 75% → 50% 축소
         assert [(r["ticker"], r["action"]) for r in recs] == [("AAPL", "비중 축소")]
 
@@ -247,7 +271,7 @@ class TestBuildTradeRecommendationsPerTickerReason:
         current_holdings = [self._holding("005930", momentum_score=30.0)]
         target_holdings = [self._holding("005930", momentum_score=80.0)]
 
-        recs = _build_trade_recommendations(current_pos, items, {}, current_holdings, target_holdings)
+        recs = _recommend(current_pos, items, {}, current_holdings, target_holdings)
 
         increase_rec = next(r for r in recs if r["action"] == "비중 확대")
         assert "모멘텀 팩터 강화" in increase_rec["reason"]
@@ -263,7 +287,7 @@ class TestBuildTradeRecommendationsPerTickerReason:
         ]
         factor_changes = {"value": {"delta": 10}}
 
-        recs = _build_trade_recommendations(current_pos, items, factor_changes, [], [])
+        recs = _recommend(current_pos, items, factor_changes, [], [])
 
         increase_rec = next(r for r in recs if r["action"] == "비중 확대")
         assert "가치 팩터 강화" in increase_rec["reason"]
@@ -278,7 +302,7 @@ class TestBuildTradeRecommendationsPerTickerReason:
             self._make_item("035420", "KOSPI", "NAVER", 30.0),
         ]
 
-        recs = _build_trade_recommendations(current_pos, items, {}, [], [])
+        recs = _recommend(current_pos, items, {}, [], [])
 
         decrease_rec = next(r for r in recs if r["action"] == "비중 축소")
         assert decrease_rec["reason"] == "리스크 감소 또는 비중 조정"
@@ -295,7 +319,7 @@ class TestBuildTradeRecommendationsPerTickerReason:
             self._make_item("035420", "KOSPI", "NAVER", 70.0),
         ]
 
-        recs = _build_trade_recommendations(current_pos, items, {}, [], [])
+        recs = _recommend(current_pos, items, {}, [], [])
 
         assert all(r["ticker"] != "005930" for r in recs)
 
@@ -407,10 +431,6 @@ class TestGetRebalancingStrategyOwnership:
     """plans/62 A1 — 남의 portfolio_id로 전략(포트폴리오 이름·종목·비중)이 조회되지 않아야 한다."""
 
     async def test_portfolio_query_filters_by_owner(self, mock_db, make_user_id):
-        import uuid
-
-        from app.services.rebalancing.strategy_service import get_rebalancing_strategy
-
         mock_db.scalar.return_value = None
         portfolio_id = str(uuid.uuid4())
 
@@ -421,3 +441,108 @@ class TestGetRebalancingStrategyOwnership:
         compiled = stmt.compile()
         assert "portfolios.user_id" in str(compiled)
         assert make_user_id in compiled.params.values()
+
+
+def _pos(ticker: str, market: str, value: float) -> dict[str, dict]:
+    return {f"{ticker}-{market}": {"ticker": ticker, "market": market, "name": ticker, "value_krw": value}}
+
+
+def _item(ticker: str, market: str, weight: float):
+    return SimpleNamespace(ticker=ticker, market=market, name=ticker, weight=weight)
+
+
+class TestCashAwareWeights:
+    """plans/215 B4·B5 — 현재 비중도 목표처럼 현금을 포함하고, 현금은 시세 조회 대상이 아니다."""
+
+    def test_holding_exactly_at_target_needs_no_change(self):
+        analysis = _analysis(
+            _pos("SPY", "NYSE", 4_000_000.0),
+            [_item("SPY", "NYSE", 40.0), _item("CASH", "KRW", 60.0)],
+            cash_krw=6_000_000.0,
+        )
+        assert _build_trade_recommendations(analysis.items, {}, [], []) == []
+        assert _symbol_weights(analysis) == ({"SPY": 0.4}, {"SPY": 0.4})
+
+    def test_cash_gap_is_not_a_new_holding(self):
+        analysis = _analysis(
+            _pos("SPY", "NYSE", 10_000_000.0), [_item("SPY", "NYSE", 40.0), _item("CASH", "KRW", 60.0)]
+        )
+        recs = _build_trade_recommendations(analysis.items, {}, [], [])
+        assert {(r["ticker"], r["action"]) for r in recs} == {("SPY", "비중 축소"), ("CASH", "비중 확대")}
+
+    def test_idle_cash_shows_as_decrease(self):
+        """목표에 현금이 없으면 놀고 있는 예수금이 줄일 몫이다."""
+        analysis = _analysis(_pos("SPY", "NYSE", 8_000_000.0), [_item("SPY", "NYSE", 100.0)], cash_krw=2_000_000.0)
+        recs = _build_trade_recommendations(analysis.items, {}, [], [])
+        assert {(r["ticker"], r["action"]) for r in recs} == {("SPY", "비중 확대"), ("CASH", "비중 축소")}
+        assert _symbol_weights(analysis) == ({"SPY": 0.8}, {"SPY": 1.0})
+
+    def test_leveraged_group_member_keeps_its_own_symbol(self):
+        """위험 계산의 현재 쪽은 실제 보유 종목 — 노출 배수를 또 곱하지 않는다(시세에 이미 들어 있다)."""
+        items = [TestBuildTradeRecommendations._sp500_group(100.0)]
+        analysis = _analysis(_pos("SSO", "NYSE", 5_000_000.0), items, cash_krw=5_000_000.0)
+        assert _symbol_weights(analysis) == ({"SSO": 0.5}, {"VOO": 1.0})
+
+    def test_real_estate_is_left_out_of_both_sides(self):
+        overview = {
+            "total_assets_krw": 10_000_000.0,
+            "total_stock_krw": 5_000_000.0,
+            "all_positions": [{"ticker": "SPY", "market": "NYSE", "name": "SPY", "value_krw": 5_000_000.0, "qty": 1.0}],
+            "accounts": [{"asset_type": "REAL_ESTATE", "amount_krw": 5_000_000.0}],
+        }
+        portfolio = SimpleNamespace(
+            id=uuid.uuid4(),
+            name="P",
+            base_type="TOTAL_ASSETS",
+            items=[_item("SPY", "NYSE", 50.0), _item("REAL_ESTATE", "KR_PROPERTY", 50.0)],
+        )
+        analysis = analyze_rebalancing(portfolio, overview, include_implicit_cash=True)
+        assert _symbol_weights(analysis) == ({"SPY": 1.0}, {"SPY": 1.0})
+
+
+_STRATEGY = "app.services.rebalancing.strategy_service"
+
+
+class TestGetRebalancingStrategy:
+    async def _run(self, mock_db, mock_cache, positions):
+        portfolio = SimpleNamespace(
+            id=uuid.uuid4(),
+            name="P",
+            base_type="TOTAL_ASSETS",
+            account_ids=None,
+            items=[_item("SPY", "NYSE", 40.0), _item("CASH", "KRW", 60.0)],
+        )
+        mock_db.scalar = AsyncMock(return_value=portfolio)
+        overview = {
+            "total_assets_krw": 10_000_000.0,
+            "total_stock_krw": 4_000_000.0,
+            "all_positions": [{"ticker": "SPY", "market": "NYSE", "name": "SPY", "value_krw": 4_000_000.0, "qty": 1.0}],
+            "accounts": [],
+        }
+        factors = AsyncMock(return_value={"portfolio_factors": {}, "holdings": []})
+        with (
+            patch(f"{_STRATEGY}.build_portfolio_overview", new=AsyncMock(return_value=overview)),
+            patch(f"{_STRATEGY}.get_factor_analysis", new=factors),
+            patch(f"{_STRATEGY}.get_factor_analysis_for_portfolio", new=factors),
+            patch(f"{_STRATEGY}.get_risk_return_positions", new=AsyncMock(return_value=positions)) as risk,
+            patch(f"{_STRATEGY}.set_cached_json", new=AsyncMock()) as cached,
+        ):
+            result = await get_rebalancing_strategy(uuid.uuid4(), str(portfolio.id), mock_db, mock_cache)
+        return result, risk, cached
+
+    async def test_on_target_portfolio_reports_no_change(self, mock_db, mock_cache):
+        from app.utils.cache_keys import TTL_REBALANCING_STRATEGY
+
+        same = {"risk": 6.0, "return": 5.0}
+        result, risk, cached = await self._run(mock_db, mock_cache, (same, dict(same)))
+        assert result["trade_recommendations"] == []
+        assert result["frontier_changes"]["risk_change"] == 0.0
+        assert risk.await_args.args[:2] == ({"SPY": 0.4}, {"SPY": 0.4})  # "CASH" 심볼을 조회하지 않는다
+        assert cached.await_args.args[3] == TTL_REBALANCING_STRATEGY
+
+    async def test_missing_prices_cached_briefly(self, mock_db, mock_cache):
+        from app.utils.cache_keys import TTL_EFFICIENCY_DEGRADED
+
+        result, _, cached = await self._run(mock_db, mock_cache, (None, None))
+        assert result["frontier_changes"]["risk_change"] is None
+        assert cached.await_args.args[3] == TTL_EFFICIENCY_DEGRADED

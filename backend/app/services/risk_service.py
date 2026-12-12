@@ -26,6 +26,7 @@ from app.core.database import release_read_connection
 from app.core.job_runner import report_handled_failure
 from app.services.accounts._snapshot_queries import latest_snapshot_rows
 from app.services.etf.index_exposure_service import get_index_exposure
+from app.services.market_data.krw_series import USDKRW_SYMBOL, build_krw_close_frame, weekly_returns
 from app.services.market_data.market_data_fetcher import fetch_yf_close_series
 from app.services.market_data.yahoo_price import run_yf_bounded
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yf_symbol
@@ -47,12 +48,9 @@ if TYPE_CHECKING:
 logger = structlog.get_logger()
 
 SP500_SYMBOL = "^GSPC"
-USDKRW_SYMBOL = "USDKRW=X"
 # 달러로 거래되는 시장 — 원화 환산 대상(토스 해외 포지션 market은 "US")
 _USD_MARKETS = frozenset({"NYSE", "NASDAQ", "AMEX", "US"})
 
-_LOOKBACK_ROWS = 252  # 최근 1년 거래일
-_FFILL_LIMIT = 3  # 휴장일 메우기 상한(연휴 포함)
 _MIN_SYMBOL_COVERAGE = 0.6  # 이보다 짧은 이력의 종목은 계산에서 뺀다
 _MIN_RETURN_POINTS = 20  # 이보다 적으면 data_available=False
 _MIN_WEEKLY_POINTS = 20  # 주간 베타 최소 표본
@@ -107,65 +105,6 @@ def _annualized_vol_pct(returns: list[float]) -> float:
     return std * math.sqrt(252) * 100
 
 
-def _normalize_index(series: pd.Series) -> pd.Series:
-    """Yahoo(시간대 포함)·pykrx(날짜) 인덱스를 시간대 없는 자정 날짜로 맞춘다."""
-    import pandas as pd
-
-    idx = pd.DatetimeIndex(pd.to_datetime(series.index))
-    if idx.tz is not None:
-        idx = idx.tz_localize(None)
-    out = series.copy()
-    out.index = idx.normalize()
-    return out[~out.index.duplicated(keep="last")]
-
-
-def _to_krw(series: pd.Series, fx: pd.Series | None) -> pd.Series | None:
-    """달러 종가 × 같은 날(없으면 직전) 환율. 환율이 없으면 None — 원화 기준을 지킬 수 없다."""
-    if fx is None or fx.empty:
-        return None
-    rate = fx.reindex(fx.index.union(series.index)).ffill().reindex(series.index)
-    return (series * rate).dropna()
-
-
-def build_krw_close_frame(
-    closes: dict[str, pd.Series], usd_symbols: set[str], symbols: list[str]
-) -> tuple[pd.DataFrame, list[str]]:
-    """종목별 종가 → 원화 종가 DataFrame(날짜 정렬·휴장일 메움·최근 1년).
-
-    Returns: (frame, 환율이 없어 원화로 못 바꾼 달러 종목)
-    """
-    import pandas as pd
-
-    fx_raw = closes.get(USDKRW_SYMBOL)
-    fx = _normalize_index(fx_raw) if fx_raw is not None else None
-    columns: dict[str, pd.Series] = {}
-    no_fx: list[str] = []
-    for sym in symbols:
-        raw = closes.get(sym)
-        if raw is None or raw.empty:
-            continue
-        s = _normalize_index(raw)
-        if sym in usd_symbols:
-            converted = _to_krw(s, fx)
-            if converted is None:
-                no_fx.append(sym)
-                continue
-            s = converted
-        columns[sym] = s
-    if not columns:
-        return pd.DataFrame(), no_fx
-    frame = pd.concat(columns, axis=1).sort_index()
-    frame = frame.ffill(limit=_FFILL_LIMIT)
-    return frame.tail(_LOOKBACK_ROWS + 1), no_fx
-
-
-def _weekly_returns(daily: pd.Series) -> list[float]:
-    level = (1 + daily).cumprod()
-    # resample은 pandas 내부 numpy 경고를 내서(테스트 경고 게이트) 주 단위 groupby로 같은 값을 만든다
-    weekly = level.groupby(level.index.to_period("W-FRI")).last().pct_change(fill_method=None).dropna()
-    return [float(x) for x in weekly if math.isfinite(x)]
-
-
 def compute_risk_result(
     holdings: list[dict[str, Any]],
     cash_krw: float,
@@ -182,7 +121,7 @@ def compute_risk_result(
     if no_fx:
         logger.warning("risk_fx_missing", symbols=no_fx[:5])
 
-    # 상한(_FFILL_LIMIT)보다 긴 휴장(추석 등)도 마지막 종가 기준 수익률로 — pct_change 기본 pad(폐기 예정)와 같은 값을
+    # 3일(`krw_series` 상한)보다 긴 휴장(추석 등)도 마지막 종가 기준으로 — pct_change 기본 pad(폐기 예정)와 같은 값을
     # 명시적으로 만든다. pandas 3에서 기본 fill이 사라져도 연휴 뒤 첫 수익률이 NaN→0으로 빠지지 않는다
     returns = frame.ffill().pct_change(fill_method=None).iloc[1:] if not frame.empty else frame
     covered = {c for c in returns.columns if returns[c].notna().mean() >= _MIN_SYMBOL_COVERAGE}
@@ -213,7 +152,7 @@ def compute_risk_result(
         bench = returns[SP500_SYMBOL].dropna()
         joined_idx = daily_port.index.intersection(bench.index)
         if len(joined_idx) >= _MIN_RETURN_POINTS:
-            beta = _calc_beta(_weekly_returns(daily_port.loc[joined_idx]), _weekly_returns(bench.loc[joined_idx]))
+            beta = _calc_beta(weekly_returns(daily_port.loc[joined_idx]), weekly_returns(bench.loc[joined_idx]))
             bench_vol = _annualized_vol_pct([float(x) for x in bench.loc[joined_idx]])
             vol_ratio = round(vol / bench_vol, 2) if bench_vol > 0 else None
 

@@ -8,8 +8,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+
 import numpy as np
 
+MIN_RETURN_WEEKS = 12
+"""공분산·기대수익률을 추정할 최소 주간 수익률 수(약 석 달)."""
 _MIN_ASSETS_FOR_COV_SHRINKAGE = 2
 _MIN_ASSETS_FOR_MEAN_SHRINKAGE = 3
 _ASSUMED_RETURN_NOISE_VAR_PCT2 = 25.0
@@ -85,6 +89,21 @@ def shrink_covariance(returns: np.ndarray, cov_sample: np.ndarray) -> np.ndarray
     np.fill_diagonal(target_out, var_out)
 
     return shrinkage * target_out + (1.0 - shrinkage) * cov_sample
+
+
+def common_week_returns(symbols: Sequence[str], returns_map: Mapping[str, Mapping[str, float]]) -> np.ndarray:
+    """{심볼: {주 마감일: 수익률}} → 모든 심볼에 있는 주만 남긴 (N, T) 배열.
+
+    날짜로 맞춘다 — 길이만 맞춰 뒤에서부터 짝지으면 휴장일이 다른 시장끼리 다른 날이 섞여 상관이 사라진다(plans/215 C1).
+    """
+    weeks = sorted(set.intersection(*(set(returns_map[s]) for s in symbols)))
+    return np.array([[returns_map[s][w] for w in weeks] for s in symbols], dtype=float)
+
+
+def annualized_weekly_covariance(rets: np.ndarray) -> np.ndarray:
+    """주간 수익률 (N, T)의 연환산 공분산(Ledoit-Wolf 축소 적용)."""
+    cov = np.cov(rets) * 52 if rets.shape[0] > 1 else np.array([[float(np.var(rets[0], ddof=1)) * 52]])
+    return shrink_covariance(rets, cov)
 
 
 def shrink_expected_returns(raw_means: np.ndarray) -> np.ndarray:

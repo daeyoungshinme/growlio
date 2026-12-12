@@ -12,7 +12,7 @@ from app.limiter import limiter
 from app.models.user import User
 from app.schemas.backtest import BacktestResult, BacktestRunRequest
 from app.services.backtest.backtest_service import run_backtest
-from app.utils.cache_keys import TTL_BACKTEST, backtest_key
+from app.utils.cache_keys import TTL_BACKTEST, TTL_BACKTEST_DEGRADED, backtest_key
 
 router = APIRouter(prefix="/backtest", tags=["backtest"])
 
@@ -42,5 +42,7 @@ async def run_backtest_endpoint(
         return BacktestResult.model_validate_json(cached)
 
     result = await run_backtest(current_user.id, body, db)
-    await cache.setex(cache_key, TTL_BACKTEST, result.model_dump_json())
+    # 가격을 못 받았거나 근사치로 채운 결과는 일시 장애일 수 있다 — 하루 굳히지 않는다
+    degraded = bool(result.missing_symbols or result.approximated_symbols)
+    await cache.setex(cache_key, TTL_BACKTEST_DEGRADED if degraded else TTL_BACKTEST, result.model_dump_json())
     return result

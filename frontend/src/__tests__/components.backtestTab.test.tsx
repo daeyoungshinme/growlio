@@ -49,6 +49,23 @@ describe("BacktestTab (plans/119 C6)", () => {
     expect(notes).toHaveTextContent("005930");
   });
 
+  it("원화 기준과 제외 항목·환율 시작일을 안내한다 (plans/215 B1·B2)", async () => {
+    vi.mocked(runBacktest).mockResolvedValueOnce({
+      dates: ["2003-12-01", "2003-12-02"],
+      series: [],
+      metrics: [],
+      excluded_items: ["부동산"],
+      fx_start_date: "2003-12-01",
+    });
+    renderWithProviders(<BacktestTab />);
+    fireEvent.click(await screen.findByRole("button", { name: /백테스팅 실행/ }));
+
+    const notes = await screen.findByRole("list", { name: "계산 참고 사항" });
+    expect(notes).toHaveTextContent("환율 기록이 2003-12-01부터");
+    expect(notes).toHaveTextContent("부동산");
+    expect(screen.getByText(/원화 기준이에요/)).toBeInTheDocument();
+  });
+
   it("안내할 것이 없으면 참고 사항을 그리지 않는다", async () => {
     vi.mocked(runBacktest).mockResolvedValueOnce({
       dates: ["2024-01-02"],

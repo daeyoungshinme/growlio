@@ -3,6 +3,7 @@
 Buy & Hold 전략으로 가상 포트폴리오의 과거 수익률을 시뮬레이션한다.
 - yfinance 히스토리컬 가격 사용
 - 벤치마크: S&P500 (SPY)
+- 전부 **원화 기준** — 미국 종목·SPY는 그날 환율을 곱한다. 목표의 현금 몫은 수익 0으로 남기고 부동산은 뺀다
 - 현재 보유 비중 그대로: 최신 AssetSnapshot positions 비중(합산 제외 계좌·예수금 제외)을 시작일부터 보유했다고 가정
 
 순수 계산 함수는 backtest_metrics.py 참고.
@@ -10,17 +11,16 @@ Buy & Hold 전략으로 가상 포트폴리오의 과거 수익률을 시뮬레�
 
 from __future__ import annotations
 
-import asyncio
 import uuid
-from datetime import date
-from functools import partial
+from datetime import date, timedelta
 
 import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.constants import POSITION_STOCK_ASSET_TYPES, is_non_tradable
+from app.constants import POSITION_STOCK_ASSET_TYPES, is_non_tradable, is_real_estate
+from app.core.database import release_read_connection
 from app.models.asset import AssetAccount, AssetSnapshot, Position
 from app.models.portfolio import Portfolio
 from app.schemas.backtest import (
@@ -30,10 +30,16 @@ from app.schemas.backtest import (
     PortfolioMetrics,
     SeriesData,
 )
-from app.services.backtest.backtest_metrics import compute_metrics, compute_portfolio_series, late_listed_symbols
+from app.services.backtest.backtest_metrics import (
+    compute_portfolio_series,
+    convert_prices_to_krw,
+    late_listed_symbols,
+    reference_dates,
+)
+from app.services.market_data.krw_series import USDKRW_SYMBOL, is_usd_symbol
 from app.services.market_data.price_sync_sources import sync_pykrx_close_series, yf_symbol_to_krx_ticker
+from app.services.market_data.yahoo_price import run_yf_bounded, yf_download
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yf_symbol
-from app.services.market_data.yahoo_price import yf_download
 from app.utils.circuit_breaker import yahoo_circuit
 
 logger = structlog.get_logger()
@@ -223,39 +229,26 @@ async def _download_price_data(
             if sym not in all_symbols:
                 all_symbols.append(sym)
 
-    loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(
-        None,
-        partial(
-            _sync_download_history,
-            all_symbols,
-            req.start_date,
-            req.end_date,
-            req.reinvest_dividends,
-            approximated,
-        ),
+    if any(is_usd_symbol(sym) for sym in all_symbols):
+        all_symbols.append(USDKRW_SYMBOL)
+
+    return await run_yf_bounded(
+        _sync_download_history, all_symbols, req.start_date, req.end_date, req.reinvest_dividends, approximated
     )
 
 
-def _build_date_axis(
-    price_data: dict[str, list[tuple[str, float]]],
-    all_symbols: list[str],
-    req: BacktestRunRequest,
-) -> list[str]:
-    """공통 날짜 축을 구성한다. SPY 또는 첫 번째 심볼의 거래일 기준."""
-    ref_sym = "SPY" if "SPY" in price_data else (all_symbols[0] if all_symbols else None)
-    if ref_sym and ref_sym in price_data:
-        return [d for d, _ in price_data[ref_sym]]
-
-    from datetime import timedelta
+def _build_date_axis(price_data: dict[str, list[tuple[str, float]]], req: BacktestRunRequest) -> list[str]:
+    """공통 날짜 축. 가격을 하나도 못 받았으면 평일 달력으로 채운다."""
+    if dates := reference_dates(price_data):
+        return dates
 
     cur = req.start_date
-    dates: list[str] = []
+    calendar: list[str] = []
     while cur <= req.end_date:
         if cur.weekday() < 5:
-            dates.append(cur.isoformat())
+            calendar.append(cur.isoformat())
         cur += timedelta(days=1)
-    return dates
+    return calendar
 
 
 def _compute_performance_metrics(
@@ -276,26 +269,21 @@ def _compute_performance_metrics(
             for h in p.items
             if not is_non_tradable(h.ticker, h.market)
         ]
-        s, m = compute_portfolio_series(p.name, investable, price_data, dates)
+        cash_weight = sum(
+            float(h.weight)
+            for h in p.items
+            if is_non_tradable(h.ticker, h.market) and not is_real_estate(h.ticker, h.market)
+        )
+        s, m = compute_portfolio_series(p.name, investable, price_data, dates, cash_weight)
         all_series.append(s)
         all_metrics.append(m)
 
     # S&P500 시리즈
     if req.include_spy and "SPY" in price_data:
-        spy_prices = dict(price_data["SPY"])
-        spy_vals: list[float] = []
-        base_price: float | None = None
-        for d in dates:
-            spy_p = spy_prices.get(d)
-            if spy_p and base_price is None:
-                base_price = spy_p
-            if base_price and base_price > 0:
-                spy_vals.append(round((spy_prices.get(d, base_price) / base_price) * 100, 4))
-            else:
-                spy_vals.append(100.0)
-        spy_series = SeriesData(name="S&P 500", values=spy_vals)
+        spy = [{"ticker": "SPY", "market": "NYSE", "weight": 100.0}]
+        spy_series, spy_metrics = compute_portfolio_series("S&P 500", spy, price_data, dates)
         all_series.append(spy_series)
-        all_metrics.append(compute_metrics("S&P 500", spy_vals))
+        all_metrics.append(spy_metrics)
 
     # 현재 보유 비중 그대로 — 최신 스냅샷 positions 비중을 시작일부터 들고 있었다고 가정
     if req.include_real_portfolio and real_holdings:
@@ -331,13 +319,15 @@ async def run_backtest(
     if req.include_real_portfolio:
         real_holdings = await _get_real_portfolio_holdings(user_id, db, asset_types=real_asset_types)
 
-    # 3. yfinance 히스토리컬 일괄 다운로드
+    # 3. yfinance 히스토리컬 일괄 다운로드(수 초~수십 초) — 그동안 커넥션을 쥐지 않는다
     approximated: set[str] = set()
-    price_data = await _download_price_data(portfolios, req, real_holdings, approximated)
+    await release_read_connection(db)
+    price_data, fx_start = convert_prices_to_krw(
+        await _download_price_data(portfolios, req, real_holdings, approximated)
+    )
 
     # 4. 공통 날짜 축 구성
-    all_symbols = list(price_data.keys())
-    dates = _build_date_axis(price_data, all_symbols, req)
+    dates = _build_date_axis(price_data, req)
 
     if not dates:
         return BacktestResult(dates=[], series=[], metrics=[])
@@ -350,6 +340,8 @@ async def run_backtest(
         dates=dates,
         series=all_series,
         metrics=all_metrics,
+        fx_start_date=fx_start,
+        excluded_items=sorted({h.name for p in portfolios for h in p.items if is_real_estate(h.ticker, h.market)}),
         **_data_quality_notes(holdings, price_data, dates, approximated),
     )
 
