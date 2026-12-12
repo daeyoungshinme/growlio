@@ -18,7 +18,7 @@ from app.models.tactical import TacticalStrategy
 from app.services.market_signal import technical_indicators as ti
 from app.services.tactical import tactical_allocation_service as tactical
 from app.services.tactical import tactical_tilt as tilt
-from app.services.tactical.tactical_backtest import simulate, vix_to_macro_level
+from app.services.tactical.tactical_backtest import backfill_schd, simulate, vix_to_macro_level
 
 # ---------------------------------------------------------------------------
 # 기술적 지표
@@ -238,7 +238,7 @@ class TestTilt:
 
     def test_proposed_weights_apply_confirmed_tilt(self):
         s = _strategy(last_tilt="FAVOR_QQQ", tilt_shift_pct=10)
-        expected = {"QQQ": 40.0, "SPY": 30.0, "DIA": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 30.0}
+        expected = {"QQQ": 40.0, "SPY": 30.0, "DIA": 0.0, "SCHD": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 30.0}
         assert tactical.proposed_weights_for(s, "NEUTRAL", {}) == expected
         # 전략이 없으면 오늘 판정으로 미리보기, 이동폭은 기본값(0 = 끔 — plans/70)
         preview = tactical.proposed_weights_for(None, "NEUTRAL", {"observed_tilt": "FAVOR_SPY"})
@@ -316,7 +316,7 @@ class TestWeights:
     def test_valid_table_fills_missing_assets(self):
         raw = {"RISK_ON": {"QQQ": 100}, "NEUTRAL": {"SPY": 50, "CASH": 50}, "RISK_OFF": {"CASH": 100}}
         out = tactical.validate_regime_weights(raw)
-        assert out["RISK_ON"] == {"QQQ": 100.0, "SPY": 0.0, "DIA": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 0.0}
+        assert out["RISK_ON"] == {a: (100.0 if a == "QQQ" else 0.0) for a in tactical.TACTICAL_ASSETS}
 
     @pytest.mark.parametrize(
         "raw",
@@ -357,6 +357,16 @@ class TestWeights:
         )
         assert table["RISK_ON"]["DIA"] == 20.0
         assert table["NEUTRAL"]["DIA"] == 0.0
+
+    def test_schd_table_accepted_and_tilt_keeps_schd_share(self):
+        on = {"QQQ": 40.0, "SPY": 30.0, "SCHD": 20.0, "CASH": 10.0}
+        table = tactical.validate_regime_weights(
+            {"RISK_ON": on, "NEUTRAL": {"SPY": 50, "CASH": 50}, "RISK_OFF": {"CASH": 100}}
+        )
+        assert table["RISK_ON"]["SCHD"] == 20.0
+        assert table["NEUTRAL"]["SCHD"] == 0.0  # SCHD 없는 기존 저장값
+        assert "미국배당다우존스 20%" in tactical.format_weights(table["RISK_ON"])
+        assert tilt.apply_tilt(on, "FAVOR_QQQ", 10) == {"QQQ": 50.0, "SPY": 20.0, "SCHD": 20.0, "CASH": 10.0}
 
     def test_tilt_keeps_dia_share(self):
         out = tilt.apply_tilt({"QQQ": 40, "SPY": 30, "DIA": 20, "CASH": 10}, "FAVOR_QQQ", 10)
@@ -486,9 +496,37 @@ class TestIndexGroups:
         assert tactical.pending_action(s, portfolio) is None
 
     def test_other_index_group_is_not_tactical(self):
-        portfolio = SimpleNamespace(items=[_item("SCHD", 100, group_key="US_DIV_DOWJONES100")])
+        portfolio = SimpleNamespace(items=[_item("SOXX", 100, group_key="US_PHLX_SEMI")])
         assert tactical.is_tactical_managed(portfolio) is False
-        assert tactical._current_weights(portfolio) == {"SCHD": 100.0}
+        assert tactical._current_weights(portfolio) == {"SOXX": 100.0}
+
+    @pytest.mark.asyncio
+    async def test_schd_group_is_preserved_or_created_from_holdings(self):
+        """SCHD = 미국배당다우존스 지수 그룹(plans/214) — 국내 ETF 보유분도 묶여 전량 매도가 나지 않는다."""
+        table = {r: {"SPY": 50.0, "SCHD": 30.0, "CASH": 20.0} for r in tactical.REGIMES}
+        strategy = _strategy(last_regime="NEUTRAL", regime_weights=table)
+        members = (("SCHD", "NYSE", "MEMBER", 1.0), ("402970", "KOSPI", "DOMESTIC_ALT", 1.0))
+        group = _item("458730", 100, market="KOSPI", group_key="US_DIV_DOWJONES100", members=members)
+        assert tactical.is_tactical_managed(SimpleNamespace(items=[group])) is True
+        added = await self._apply([group], strategy, "NEUTRAL")
+        kept = next(i for i in added if i.group_key == "US_DIV_DOWJONES100")
+        assert (kept.ticker, float(kept.weight)) == ("458730", 30.0)
+        assert {(m.ticker, m.role) for m in kept.members} == {("SCHD", "MEMBER"), ("402970", "DOMESTIC_ALT")}
+
+        suggestions = {
+            "US_DIV_DOWJONES100": _suggestion(
+                "US_DIV_DOWJONES100",
+                "미국배당다우존스",
+                [("SCHD", "NYSE", 1.0), ("458730", "KOSPI", 1.0), ("402970", "KOSPI", 1.0)],
+                domestic_alt=("458730", "KOSPI"),
+            )
+        }
+        # 단독 SCHD 항목은 그룹으로 바뀐다
+        added = await self._apply([_item("SCHD", 100)], strategy, "NEUTRAL", suggestions=suggestions)
+        new = next(i for i in added if i.group_key == "US_DIV_DOWJONES100")
+        assert (new.ticker, new.market, float(new.weight)) == ("SCHD", "NYSE", 30.0)
+        assert {(m.ticker, m.role) for m in new.members} == {("402970", "MEMBER"), ("458730", "DOMESTIC_ALT")}
+        assert _keys_unique(added)
 
     @pytest.mark.asyncio
     async def test_apply_preserves_existing_group_and_creates_missing_one(self):
@@ -642,6 +680,27 @@ class TestSimulate:
         default = simulate(closes, pd.Series(15.0, index=idx), tactical.DEFAULT_REGIME_WEIGHTS, idx[300])
         assert len(default["metrics"]) == 4  # 전술·평균 비중 고정·SPY·QQQ
         assert "dia" not in default["series"][0]
+
+    def test_backfill_schd_uses_proxy_before_listing(self):
+        idx = pd.bdate_range("2011-10-03", periods=6)
+        closes = pd.DataFrame(
+            {
+                "SPY": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0],
+                "VYM": [10.0, 11.0, 22.0, 22.0, 22.0, 22.0],
+                "SCHD": [np.nan, np.nan, 40.0, 41.0, 42.0, 43.0],
+            },
+            index=idx,
+        )
+        out = backfill_schd(closes)
+        assert "VYM" not in out.columns
+        assert out["SCHD"].tolist() == pytest.approx([40 / 2.2, 20.0, 40.0, 41.0, 42.0, 43.0])
+        # VYM이 없으면 SPY 수익률(여기선 0%)로 채운다
+        assert backfill_schd(closes.drop(columns=["VYM"]))["SCHD"].tolist()[:2] == [40.0, 40.0]
+
+    def test_backfill_schd_drops_column_without_prices(self):
+        idx = pd.bdate_range("2011-10-03", periods=2)
+        closes = pd.DataFrame({"SPY": [1.0, 1.0], "SCHD": [np.nan, np.nan]}, index=idx)
+        assert list(backfill_schd(closes).columns) == ["SPY"]
 
     def test_too_short_period_raises(self):
         idx = pd.bdate_range("2020-01-01", periods=10)
@@ -1015,6 +1074,39 @@ class TestFetchWrappers:
         assert "현금 수익률 0" in result["assumptions"]
         assert result["years"] == 1
         assert cached == result
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("has_vym", [True, False])
+    async def test_backtest_with_schd_keeps_full_period(self, has_vym):
+        """SCHD 상장 전 구간을 채워 시작일이 상장일로 잘리지 않는다 — VYM이 없으면 SPY로 채우고 짧게 캐시(plans/214)."""
+        from app.services.tactical import tactical_backtest as bt
+        from app.utils.cache_keys import TTL_TACTICAL_BACKTEST, TTL_TACTICAL_BACKTEST_DEGRADED
+
+        base = _trend_closes()
+        fetched = {**base, "SCHD": base["SPY"].iloc[-60:]} | ({"VYM": base["SPY"] * 2} if has_vym else {})
+        fetch = AsyncMock(side_effect=lambda tickers, _days: {t: s for t, s in fetched.items() if t in tickers})
+        ok_series = pd.Series([18.0], index=[pd.Timestamp("2026-01-02")])
+        store = AsyncMock()
+        table = {r: {"SPY": 50.0, "SCHD": 50.0} for r in tactical.REGIMES}
+        with (
+            patch.object(bt, "fetch_close_history", fetch),
+            patch.object(bt, "_fetch_vix_history", AsyncMock(return_value=ok_series)),
+            patch.object(bt, "_fetch_cash_yield_history", AsyncMock(return_value=ok_series)),
+            patch.object(bt, "get_cached_json", AsyncMock(return_value=None)),
+            patch.object(bt, "set_cached_json", store),
+        ):
+            result = await bt.run_tactical_backtest(table, 1, object())
+            default = await bt.run_tactical_backtest(tactical.DEFAULT_REGIME_WEIGHTS, 1, object())
+        assert result["start_date"] == default["start_date"]
+        assert result["metrics"][-1]["name"] == "SCHD 보유"
+        assert "schd" in result["series"][0]
+        assert f"{'VYM' if has_vym else 'SPY'} 수익률로 대체" in result["assumptions"]
+        ttls = [c.args[3] for c in store.await_args_list]
+        assert ttls == [TTL_TACTICAL_BACKTEST if has_vym else TTL_TACTICAL_BACKTEST_DEGRADED, TTL_TACTICAL_BACKTEST]
+        # SCHD 0%면 시세를 받지 않고 비교선도 없다
+        assert fetch.await_args_list[1].args[0] == ["QQQ", "SPY", "DIA"]
+        assert "schd" not in default["series"][0]
+        assert "SCHD" not in default["assumptions"]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

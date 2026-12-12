@@ -27,6 +27,7 @@ const INPUT_LABEL: Record<TacticalAsset, string> = {
   QQQ: "나스닥100",
   SPY: "S&P500",
   DIA: "다우",
+  SCHD: "미국배당(SCHD)",
   QLD: "나스닥 2배",
   SSO: "S&P 2배",
   CASH: "현금",
@@ -164,6 +165,11 @@ export default function TacticalWeightsEditor({
     [...LEVERAGED_ASSETS].some((a) => (parseCell(draft[r][a]) ?? 0) > 0),
   );
 
+  // 중립·방어 국면의 SCHD — 현금 대신 넣으면 20년 최대낙폭이 25%→35%로 커졌다(plans/214)
+  const schdInDefense = (["NEUTRAL", "RISK_OFF"] as const).some(
+    (r) => (parseCell(draft[r].SCHD) ?? 0) > 0,
+  );
+
   const setCell = (r: TacticalRegime, a: TacticalAsset, v: string) =>
     setDraft((prev) => ({ ...prev, [r]: { ...prev[r], [a]: v } }));
 
@@ -241,7 +247,7 @@ export default function TacticalWeightsEditor({
                   {!ok && " · 100%가 되어야 해요"}
                 </span>
               </legend>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                 {TACTICAL_ASSETS.map((a) => (
                   <label key={a} className="flex flex-col gap-1">
                     <span className={LABEL_SM}>{INPUT_LABEL[a]} (%)</span>
@@ -269,6 +275,13 @@ export default function TacticalWeightsEditor({
             커질 수 있어요(복리 감쇠).
             {leveragedIn.includes("RISK_OFF") &&
               " 방어 국면에 레버리지를 두면 하락장 방어 효과가 크게 줄어요."}
+          </p>
+        )}
+
+        {schdInDefense && (
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            SCHD도 주식이라 하락장에서 S&P500만큼 떨어질 수 있어요. 현금 대신 쓰면 중립·방어 국면의
+            방어 효과가 줄어요.
           </p>
         )}
 

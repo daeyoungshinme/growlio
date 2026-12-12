@@ -4,8 +4,8 @@ import type { MarketRiskLevel } from "./marketSignals";
 /** 나스닥100/S&P500 전술 배분 국면 — 백엔드 tactical_allocation_service.Regime */
 export type TacticalRegime = "RISK_ON" | "NEUTRAL" | "RISK_OFF";
 export type TrendState = "UP" | "NEUTRAL" | "DOWN" | "UNKNOWN";
-/** DIA(다우)·QLD·SSO(2배 레버리지)는 비중표에만 쓰이고 국면 판정에는 쓰이지 않는다 */
-export type TacticalAsset = "QQQ" | "SPY" | "DIA" | "QLD" | "SSO" | "CASH";
+/** DIA(다우)·SCHD(미국배당다우존스)·QLD·SSO(2배 레버리지)는 비중표에만 쓰이고 국면 판정에는 쓰이지 않는다 */
+export type TacticalAsset = "QQQ" | "SPY" | "DIA" | "SCHD" | "QLD" | "SSO" | "CASH";
 /** 백엔드 technical_indicators.PullbackStage — 종가가 가장 깊이 내려간 이평선(웅덩이매매법 분할매수 구간) */
 export type PullbackStage = "NONE" | "SMA20" | "SMA60" | "SMA120" | "SMA120_RSI" | "UNKNOWN";
 export type TacticalWeights = Record<TacticalAsset, number>;
@@ -67,13 +67,13 @@ export interface TacticalStatus {
   regime_weights: RegimeWeightsTable;
   is_default_weights: boolean;
   proposed_weights: TacticalWeights | null;
-  /** 현재 목표 비중 — 나스닥100·S&P500·다우 지수 그룹은 대표 종목과 무관하게 QQQ·SPY·DIA 키, 그 외 종목은 ticker 키 */
+  /** 현재 목표 비중 — 나스닥100·S&P500·다우·미국배당 지수 그룹은 대표 종목과 무관하게 QQQ·SPY·DIA·SCHD 키, 그 외 종목은 ticker 키 */
   current_weights: Record<string, number>;
   /** 전술 자산별 지수 그룹 구성(plans/76) — 그룹이 아닌 자산은 없음. 적용해도 대표·멤버·국내 대체는 유지된다 */
   current_groups: Partial<Record<TacticalAsset, TacticalGroupSummary>>;
-  /** 포트폴리오가 전술 자산(나스닥100·S&P500·다우 그룹, QLD/SSO, 현금)으로만 구성됐는지 — false면 적용 시 다른 종목이 목표에서 빠진다 */
+  /** 포트폴리오가 전술 자산(나스닥100·S&P500·다우·미국배당 그룹, QLD/SSO, 현금)으로만 구성됐는지 — false면 적용 시 다른 종목이 목표에서 빠진다 */
   portfolio_compatible: boolean;
-  /** 적용하면 사라지는 지수 그룹 이름(제안 비중 0%) — 비중이 돌아와도 대표·멤버 구성은 복원되지 않는다 */
+  /** 적용하면 사라지는 지수 그룹·단독 지수 종목 이름(제안 비중 0%) — 그룹은 비중이 돌아와도 대표·멤버 구성은 복원되지 않는다 */
   groups_removed_on_apply?: string[];
   /** 틸트 이동폭(%p, 0이면 끔). proposed_weights에는 이미 반영돼 있다 */
   tilt_shift_pct: number;
@@ -122,7 +122,7 @@ export interface TacticalBacktestResult {
   years: number;
   start_date: string;
   end_date: string;
-  /** [전술 배분, 평균 비중 고정, SPY 보유, QQQ 보유, (DIA 시세가 있으면) DIA 보유] */
+  /** [전술 배분, 평균 비중 고정, SPY 보유, QQQ 보유, (DIA 시세가 있으면) DIA 보유, (비중표에 있으면) SCHD 보유] */
   metrics: TacticalBacktestMetric[];
   series: {
     date: string;
@@ -131,6 +131,7 @@ export interface TacticalBacktestResult {
     spy: number;
     qqq: number;
     dia?: number;
+    schd?: number;
   }[];
   /** 전술 배분이 기간 중 평균적으로 든 목표 비중(시간가중) — "평균 비중 고정" 비교선의 비중 */
   avg_weights: TacticalWeights;

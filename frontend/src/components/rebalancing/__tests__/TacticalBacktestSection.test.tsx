@@ -39,7 +39,7 @@ function makeResult(overrides: Partial<TacticalBacktestResult> = {}): TacticalBa
       { date: "2016-10-24", strategy: 100, static: 100, spy: 100, qqq: 100 },
       { date: "2026-10-23", strategy: 340, static: 290, spy: 320, qqq: 480 },
     ],
-    avg_weights: { QQQ: 40, SPY: 38, DIA: 0, QLD: 0, SSO: 0, CASH: 22 },
+    avg_weights: { QQQ: 40, SPY: 38, DIA: 0, SCHD: 0, QLD: 0, SSO: 0, CASH: 22 },
     turnover_pct_per_year: 85.3,
     regime_switches: 39,
     regime_time_pct: { RISK_ON: 60, NEUTRAL: 25, RISK_OFF: 15 },
@@ -74,6 +74,16 @@ describe("toChartSeries", () => {
       }),
     );
     expect(withDia.series[withDia.series.length - 1]!.name).toBe("DIA 보유");
+
+    const withSchd = toChartSeries(
+      makeResult({
+        series: [{ date: "2016-10-24", strategy: 100, static: 100, spy: 100, qqq: 100, schd: 90 }],
+      }),
+    );
+    expect(withSchd.series[withSchd.series.length - 1]).toEqual({
+      name: "SCHD 보유",
+      values: [90],
+    });
   });
 });
 

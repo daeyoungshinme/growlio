@@ -173,7 +173,9 @@ async def backtest_tactical_rules(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """이 포트폴리오의 국면별 비중표·틸트·웅덩이 투입폭으로 과거 규칙을 재현한 백테스트(SPY·QQQ·DIA 단순보유와 비교)."""
+    """이 포트폴리오의 국면별 비중표·틸트·웅덩이 투입폭으로 과거 규칙을 재현한 백테스트.
+
+    SPY·QQQ·DIA(비중표에 있으면 SCHD도) 단순보유와 비교한다."""
     from app.services.tactical.tactical_backtest import run_tactical_backtest
 
     await tactical.get_owned_portfolio(portfolio_id, current_user.id, db)

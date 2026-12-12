@@ -170,7 +170,7 @@ class TestWeightsFitStoredPrecision:
 
     def test_clean_values_are_untouched(self):
         weights = tactical.validate_regime_weights(self._table({"QQQ": 50, "SPY": 40, "CASH": 10}))["RISK_ON"]
-        assert weights == {"QQQ": 50.0, "SPY": 40.0, "DIA": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 10.0}
+        assert weights == {"QQQ": 50.0, "SPY": 40.0, "DIA": 0.0, "SCHD": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 10.0}
 
     def test_stored_fractional_table_is_not_replaced_by_default(self):
         """검증을 거부로 바꾸면 이미 저장된 표가 조용히 기본 비중으로 바뀐다."""

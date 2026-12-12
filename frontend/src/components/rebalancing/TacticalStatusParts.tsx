@@ -160,7 +160,7 @@ export function WeightsCompare({ status }: { status: TacticalStatus }) {
         {TACTICAL_ASSETS.map((a) => {
           const cur = status.current_weights[a] ?? 0;
           const next = proposed?.[a] ?? 0;
-          // DIA·QLD·SSO는 선택 자산 — 현재·제안 모두 0이면 행을 숨긴다
+          // DIA·SCHD·QLD·SSO는 선택 자산 — 현재·제안 모두 0이면 행을 숨긴다
           if (OPTIONAL_ASSETS.has(a) && cur === 0 && next === 0) return null;
           return (
             <tr key={a} className="border-t border-gray-100 dark:border-gray-700">

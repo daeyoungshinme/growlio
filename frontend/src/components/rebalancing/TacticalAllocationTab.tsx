@@ -206,7 +206,7 @@ function TacticalStatusView({
   );
 }
 
-/** 리밸런싱 페이지 "목표 조정 › 전술" 모드 — 포트폴리오를 골라 QQQ/SPY(+DIA·QLD·SSO) 전술 배분 국면·제안 비중을 보고 적용한다. */
+/** 리밸런싱 페이지 "목표 조정 › 전술" 모드 — 포트폴리오를 골라 QQQ/SPY(+DIA·SCHD·QLD·SSO) 전술 배분 국면·제안 비중을 보고 적용한다. */
 export default function TacticalAllocationTab({
   selectedPortfolioId,
   onSelectPortfolio,

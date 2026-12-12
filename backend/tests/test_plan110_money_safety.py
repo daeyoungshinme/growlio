@@ -470,6 +470,13 @@ class TestTacticalApplyChecks:
     def test_group_with_weight_is_not_announced(self):
         assert tactical_apply.groups_removed_on_apply(self._portfolio(), {"DIA": 10.0}) == []
 
+    def test_standalone_index_asset_at_zero_weight_is_announced(self):
+        """단독 SCHD는 전술 자산이라 "전술 외 종목" 경고에 안 걸린다 — 0%로 빠지면 여기서 알린다(plans/214)."""
+        items = [SimpleNamespace(ticker="SCHD", name="SCHD ETF"), SimpleNamespace(ticker="CASH", name="현금")]
+        portfolio = SimpleNamespace(items=items)
+        assert tactical_apply.groups_removed_on_apply(portfolio, {"QQQ": 100.0}) == ["SCHD ETF"]
+        assert tactical_apply.groups_removed_on_apply(portfolio, {"SCHD": 20.0}) == []
+
     def test_no_proposal_means_no_notice(self):
         assert tactical_apply.groups_removed_on_apply(self._portfolio(), None) == []
 

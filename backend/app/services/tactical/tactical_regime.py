@@ -1,10 +1,10 @@
 """나스닥100/S&P500 전술 배분 — 매크로 복합신호 + 차트 추세로 국면을 판정해 목표 비중을 제안한다.
 
-비중 자산은 QQQ·SPY·DIA(다우)·QLD·SSO(나스닥·S&P 2배)·현금. QQQ·SPY·DIA는 각각 나스닥100·S&P500·다우 **지수 그룹**의
-비중이다(plans/76) — 판정 지표·백테스트는 QQQ·SPY·DIA 가격으로 지수를 재현하고, 포트폴리오에는 지수 그룹 항목
+비중 자산은 QQQ·SPY·DIA(다우)·SCHD(미국배당다우존스)·QLD·SSO(나스닥·S&P 2배)·현금. QQQ·SPY·DIA·SCHD는 각각 해당
+**지수 그룹**의 비중이다(plans/76) — 판정 지표·백테스트는 이 ETF 가격으로 지수를 재현하고, 포트폴리오에는 지수 그룹 항목
 (plans/74, 대표 종목+멤버)으로 적용해 같은 지수를 여러 종목으로 들고 있어도 전량 매도가 나지 않는다.
-DIA·QLD·SSO는 비중표에만 쓰이는 선택 자산이고(기본 0%) 국면 판정에는 넣지 않는다 — DIA는 SPY와 상관이 0.95를 넘어
-새 정보가 거의 없고, 레버리지 ETF는 기초지수(QQQ·SPY) 신호와 같으며,
+DIA·SCHD·QLD·SSO는 비중표에만 쓰이는 선택 자산이고(기본 0%) 국면 판정에는 넣지 않는다 — DIA는 SPY와 상관이 0.95를
+넘어 새 정보가 거의 없고, SCHD는 S&P500 몫을 나누는 용도이며(plans/214), 레버리지 ETF는 기초지수(QQQ·SPY) 신호와 같으며,
 판정 규칙은 백테스트로 검증된 QQQ/SPY 기준을 유지한다.
 
 제안 비중 = 국면 비중표 → 나스닥/S&P 틸트(`tactical_tilt`, 월 1회) → 눌림목 현금 투입(`tactical_dip`, 공격 국면만).
@@ -52,9 +52,9 @@ Regime = Literal["RISK_ON", "NEUTRAL", "RISK_OFF"]
 REGIMES: tuple[Regime, ...] = ("RISK_ON", "NEUTRAL", "RISK_OFF")
 REGIME_LABELS: dict[str, str] = {"RISK_ON": "공격", "NEUTRAL": "중립", "RISK_OFF": "방어"}
 
-TACTICAL_ASSETS: tuple[str, ...] = ("QQQ", "SPY", "DIA", "QLD", "SSO", "CASH")
+TACTICAL_ASSETS: tuple[str, ...] = ("QQQ", "SPY", "DIA", "SCHD", "QLD", "SSO", "CASH")
 # 0%면 비중 문구에서 생략하는 선택 자산(기본 비중표에 없음)
-OPTIONAL_ASSETS = frozenset({"DIA", "QLD", "SSO"})
+OPTIONAL_ASSETS = frozenset({"DIA", "SCHD", "QLD", "SSO"})
 LEVERAGED_ASSETS = frozenset({"QLD", "SSO"})
 # 포트폴리오 항목 저장 형식 — 프론트 종목검색 저장값과 동일(NYSE Arca 상장 ETF는 Yahoo PCX→"NYSE";
 # KIS 주문 시 kis/exchange_master가 AMS 종목마스터로 AMEX 보정)
@@ -62,6 +62,7 @@ _ASSET_META: dict[str, tuple[str, str]] = {
     "QQQ": ("Invesco QQQ Trust", "NASDAQ"),
     "SPY": ("SPDR S&P 500 ETF Trust", "NYSE"),
     "DIA": ("SPDR Dow Jones Industrial Average ETF Trust", "NYSE"),
+    "SCHD": ("Schwab US Dividend Equity ETF", "NYSE"),
     "QLD": ("ProShares Ultra QQQ", "NYSE"),
     "SSO": ("ProShares Ultra S&P500", "NYSE"),
     "CASH": ("현금", "KRW"),
@@ -72,20 +73,26 @@ ASSET_LABELS: dict[str, str] = {
     "QQQ": "나스닥100",
     "SPY": "S&P500",
     "DIA": "다우존스",
+    "SCHD": "미국배당다우존스",
     "QLD": "나스닥100 2배",
     "SSO": "S&P500 2배",
     "CASH": "현금",
 }
 # 지수 그룹으로 적용하는 자산 → 그룹 키(etf_index_classifier.INDEX_LABELS 키, plans/76)
-ASSET_GROUP_KEYS: dict[str, str] = {"QQQ": "US_NASDAQ100", "SPY": "US_SP500", "DIA": "US_DJIA"}
+ASSET_GROUP_KEYS: dict[str, str] = {
+    "QQQ": "US_NASDAQ100",
+    "SPY": "US_SP500",
+    "DIA": "US_DJIA",
+    "SCHD": "US_DIV_DOWJONES100",
+}
 _GROUP_KEY_ASSET: dict[str, str] = {v: k for k, v in ASSET_GROUP_KEYS.items()}
 # 레버리지 자산 → (같은 지수 그룹 자산, 배수). 비중표에서 0%면 짝 그룹의 레버리지 멤버(노출 합산)로 둔다
 _LEVERAGED_PAIR: dict[str, tuple[str, float]] = {"QLD": ("QQQ", 2.0), "SSO": ("SPY", 2.0)}
 
 DEFAULT_REGIME_WEIGHTS: dict[str, dict[str, float]] = {
-    "RISK_ON": {"QQQ": 50.0, "SPY": 40.0, "DIA": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 10.0},
-    "NEUTRAL": {"QQQ": 30.0, "SPY": 40.0, "DIA": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 30.0},
-    "RISK_OFF": {"QQQ": 10.0, "SPY": 30.0, "DIA": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 60.0},
+    "RISK_ON": {"QQQ": 50.0, "SPY": 40.0, "DIA": 0.0, "SCHD": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 10.0},
+    "NEUTRAL": {"QQQ": 30.0, "SPY": 40.0, "DIA": 0.0, "SCHD": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 30.0},
+    "RISK_OFF": {"QQQ": 10.0, "SPY": 30.0, "DIA": 0.0, "SCHD": 0.0, "QLD": 0.0, "SSO": 0.0, "CASH": 60.0},
 }
 
 _TREND_LABELS: dict[TrendState, str] = {"UP": "상승", "NEUTRAL": "혼조", "DOWN": "하락", "UNKNOWN": "확인 불가"}
@@ -282,7 +289,7 @@ def validate_regime_weights(raw: dict[str, Any]) -> dict[str, dict[str, float]]:
     for regime in REGIMES:
         weights = raw[regime]
         if not isinstance(weights, dict) or not weights or not set(weights) <= set(TACTICAL_ASSETS):
-            raise ValueError("비중 자산은 QQQ·SPY·DIA·QLD·SSO·CASH만 사용할 수 있습니다.")
+            raise ValueError(f"비중 자산은 {'·'.join(TACTICAL_ASSETS)}만 사용할 수 있습니다.")
         cleaned = {k: float(v) for k, v in weights.items()}
         if any(v < 0 or v > 100 for v in cleaned.values()):
             raise ValueError("각 비중은 0~100 사이여야 합니다.")

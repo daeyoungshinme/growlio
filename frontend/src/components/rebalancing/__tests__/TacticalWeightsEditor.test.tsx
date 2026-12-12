@@ -3,9 +3,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import TacticalWeightsEditor from "@/components/rebalancing/TacticalWeightsEditor";
 
 const TABLE = {
-  RISK_ON: { QQQ: 50, SPY: 40, DIA: 0, QLD: 0, SSO: 0, CASH: 10 },
-  NEUTRAL: { QQQ: 30, SPY: 40, DIA: 0, QLD: 0, SSO: 0, CASH: 30 },
-  RISK_OFF: { QQQ: 10, SPY: 30, DIA: 0, QLD: 0, SSO: 0, CASH: 60 },
+  RISK_ON: { QQQ: 50, SPY: 40, DIA: 0, SCHD: 0, QLD: 0, SSO: 0, CASH: 10 },
+  NEUTRAL: { QQQ: 30, SPY: 40, DIA: 0, SCHD: 0, QLD: 0, SSO: 0, CASH: 30 },
+  RISK_OFF: { QQQ: 10, SPY: 30, DIA: 0, SCHD: 0, QLD: 0, SSO: 0, CASH: 60 },
 };
 
 function renderEditor(props: Partial<Parameters<typeof TacticalWeightsEditor>[0]> = {}) {
@@ -62,7 +62,10 @@ describe("TacticalWeightsEditor", () => {
     fireEvent.click(saveBtn());
     expect(onSave).toHaveBeenCalledWith({
       notify_enabled: true,
-      regime_weights: { ...TABLE, RISK_ON: { QQQ: 60, SPY: 30, DIA: 0, QLD: 0, SSO: 0, CASH: 10 } },
+      regime_weights: {
+        ...TABLE,
+        RISK_ON: { QQQ: 60, SPY: 30, DIA: 0, SCHD: 0, QLD: 0, SSO: 0, CASH: 10 },
+      },
       tilt_shift_pct: 20,
       dip_shift_pct: 0,
       use_macro: true,
@@ -85,10 +88,25 @@ describe("TacticalWeightsEditor", () => {
       QQQ: 50,
       SPY: 20,
       DIA: 20,
+      SCHD: 0,
       QLD: 0,
       SSO: 0,
       CASH: 10,
     });
+  });
+
+  it("SCHD 비중을 넣어 저장하고, 중립·방어 국면에 넣을 때만 방어 약화를 안내한다", () => {
+    const { onSave } = renderEditor();
+    fireEvent.change(cell("공격 국면 S&P500 비중"), { target: { value: "20" } });
+    fireEvent.change(cell("공격 국면 미국배당(SCHD) 비중"), { target: { value: "20" } });
+    expect(screen.queryByText(/SCHD도 주식이라/)).toBeNull();
+    fireEvent.change(cell("방어 국면 현금 비중"), { target: { value: "40" } });
+    fireEvent.change(cell("방어 국면 미국배당(SCHD) 비중"), { target: { value: "20" } });
+    expect(screen.getByText(/SCHD도 주식이라/)).toBeDefined();
+    fireEvent.click(saveBtn());
+    const { regime_weights } = onSave.mock.calls[0]![0];
+    expect(regime_weights.RISK_ON).toMatchObject({ SPY: 20, SCHD: 20, CASH: 10 });
+    expect(regime_weights.RISK_OFF).toMatchObject({ SPY: 30, SCHD: 20, CASH: 40 });
   });
 
   it("이동폭만 바꿔도 저장할 수 있다", () => {
@@ -172,6 +190,7 @@ describe("TacticalWeightsEditor", () => {
       QQQ: 50,
       SPY: 20,
       DIA: 0,
+      SCHD: 0,
       QLD: 0,
       SSO: 0,
       CASH: 30,
