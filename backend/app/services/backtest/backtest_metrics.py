@@ -11,6 +11,7 @@ from collections.abc import Sequence
 
 from app.exceptions import ServiceUnavailableError
 from app.schemas.backtest import PortfolioMetrics, SeriesData
+from app.services.market_data.fx_official import merge_official_rows
 from app.services.market_data.krw_series import USDKRW_SYMBOL, is_usd_symbol
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yf_symbol
 
@@ -157,7 +158,8 @@ def convert_prices_to_krw(
 ) -> tuple[dict[str, list[tuple[str, float]]], str | None]:
     """달러 종목 종가에 그날(없으면 직전) 환율을 곱해 원화로 맞춘다 — 안 하면 국내 종목(원화)과 섞여 비교된다.
 
-    환율(`USDKRW=X`) 기록은 2003-12부터라 그보다 앞선 구간은 원화로 못 바꾼다. 달러 종목만 잘라내면 그 종목이 늦게
+    환율은 연준 공표값(1990~) + 최근 며칠 Yahoo다(`fx_official`). 공표값을 못 받아 Yahoo(2003-12~)만 있으면 그보다 앞선
+    구간은 원화로 못 바꾼다. 달러 종목만 잘라내면 그 종목이 늦게
     상장한 것처럼 현금으로 계산되므로 **전 종목을** 환율 시작일부터로 자른다. 시작 직후 며칠(`grace_days`)의 빈칸은
     휴장일 차이라 첫 환율을 쓴다.
 
@@ -165,7 +167,7 @@ def convert_prices_to_krw(
     """
     from datetime import date as _date
 
-    fx_rows = sorted(price_data.get(USDKRW_SYMBOL) or [])
+    fx_rows = merge_official_rows(price_data.get(USDKRW_SYMBOL) or [])
     prices = {s: rows for s, rows in price_data.items() if s != USDKRW_SYMBOL}
     usd = {s for s in prices if is_usd_symbol(s) and prices[s]}
     if not usd:

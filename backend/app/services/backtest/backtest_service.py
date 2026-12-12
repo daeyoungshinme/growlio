@@ -4,7 +4,8 @@ Buy & Hold 전략으로 가상 포트폴리오의 과거 수익률을 시뮬레�
 - yfinance 히스토리컬 가격 사용
 - 벤치마크: S&P500 (SPY)
 - 전부 **원화 기준** — 미국 종목·SPY는 그날 환율을 곱한다. 목표의 현금 몫은 수익 0으로 남기고 부동산은 뺀다
-- 현재 보유 비중 그대로: 최신 AssetSnapshot positions 비중(합산 제외 계좌·예수금 제외)을 시작일부터 보유했다고 가정
+- 현재 보유 비중 그대로: 최신 AssetSnapshot positions 비중(합산 제외 계좌 제외)을 시작일부터 보유했다고 가정.
+  예수금은 비교하는 목표에 현금 항목이 있을 때만 현금 몫으로 넣는다 — 한쪽만 현금을 들면 비교가 안 된다
 
 순수 계산 함수는 backtest_metrics.py 참고.
 """
@@ -21,6 +22,7 @@ from sqlalchemy.orm import selectinload
 
 from app.constants import POSITION_STOCK_ASSET_TYPES, is_non_tradable, is_real_estate
 from app.core.database import release_read_connection
+from app.enums import AssetType
 from app.models.asset import AssetAccount, AssetSnapshot, Position
 from app.models.portfolio import Portfolio
 from app.schemas.backtest import (
@@ -36,6 +38,7 @@ from app.services.backtest.backtest_metrics import (
     late_listed_symbols,
     reference_dates,
 )
+from app.services.market_data.fx_official import ensure_official_fx
 from app.services.market_data.krw_series import USDKRW_SYMBOL, is_usd_symbol
 from app.services.market_data.price_sync_sources import sync_pykrx_close_series, yf_symbol_to_krx_ticker
 from app.services.market_data.yahoo_price import run_yf_bounded, yf_download
@@ -136,10 +139,12 @@ async def _get_real_portfolio_holdings(
     user_id: uuid.UUID,
     db: AsyncSession,
     asset_types: list[str] | None = None,
+    include_cash: bool = False,
 ) -> list[dict] | None:
     """최신 AssetSnapshot의 positions로부터 실제 보유 종목 비중을 계산.
 
-    반환: [{ticker, market, weight}, ...] — compute_portfolio_series에 바로 전달 가능.
+    반환: [{ticker, market, weight}, ...]. `include_cash`면 예수금·현금성 계좌 잔액을 `CASH` 항목으로 넣는다
+    (진단과 같은 기준 — 총액에서 종목 평가액과 부동산 계좌를 뺀 나머지).
     스냅샷이 없거나 포지션이 비어 있으면 None 반환.
     """
     latest_sub = (
@@ -192,6 +197,16 @@ async def _get_real_portfolio_holdings(
     if not ticker_map:
         return None
 
+    if include_cash:
+        total_amount = await db.scalar(
+            select(func.sum(AssetSnapshot.amount_krw))
+            .join(AssetAccount, AssetSnapshot.account_id == AssetAccount.id)
+            .where(AssetSnapshot.id.in_(snap_ids), AssetAccount.asset_type != AssetType.REAL_ESTATE)
+        )
+        cash_krw = float(total_amount or 0) - sum(ticker_map.values())
+        if cash_krw > 0:
+            ticker_map[("CASH", "KRW")] = cash_krw
+
     total_krw = sum(ticker_map.values())
     if total_krw <= 0:
         return None
@@ -225,6 +240,8 @@ async def _download_price_data(
 
     if real_holdings:
         for rh in real_holdings:
+            if is_non_tradable(rh["ticker"], rh["market"]):
+                continue
             sym = _to_yf_symbol(rh["ticker"], rh["market"])
             if sym not in all_symbols:
                 all_symbols.append(sym)
@@ -251,6 +268,23 @@ def _build_date_axis(price_data: dict[str, list[tuple[str, float]]], req: Backte
     return calendar
 
 
+def _is_cash_item(ticker: str, market: str) -> bool:
+    return is_non_tradable(ticker, market) and not is_real_estate(ticker, market)
+
+
+def _targets_cash(portfolios: list[Portfolio]) -> bool:
+    return any(_is_cash_item(h.ticker, h.market) and float(h.weight) > 0 for p in portfolios for h in p.items)
+
+
+def _simulate(
+    name: str, items: list[dict], price_data: dict[str, list[tuple[str, float]]], dates: list[str]
+) -> tuple[SeriesData, PortfolioMetrics]:
+    """현금 항목은 수익 0인 몫으로 떼고, 부동산은 뺀 나머지 종목으로 시리즈를 만든다."""
+    investable = [h for h in items if not is_non_tradable(h["ticker"], h["market"])]
+    cash_weight = sum(h["weight"] for h in items if _is_cash_item(h["ticker"], h["market"]))
+    return compute_portfolio_series(name, investable, price_data, dates, cash_weight)
+
+
 def _compute_performance_metrics(
     portfolios: list[Portfolio],
     price_data: dict[str, list[tuple[str, float]]],
@@ -264,17 +298,8 @@ def _compute_performance_metrics(
 
     # 각 포트폴리오 시리즈
     for p in portfolios:
-        investable = [
-            {"ticker": h.ticker, "market": h.market, "weight": float(h.weight), "name": h.name}
-            for h in p.items
-            if not is_non_tradable(h.ticker, h.market)
-        ]
-        cash_weight = sum(
-            float(h.weight)
-            for h in p.items
-            if is_non_tradable(h.ticker, h.market) and not is_real_estate(h.ticker, h.market)
-        )
-        s, m = compute_portfolio_series(p.name, investable, price_data, dates, cash_weight)
+        items = [{"ticker": h.ticker, "market": h.market, "weight": float(h.weight)} for h in p.items]
+        s, m = _simulate(p.name, items, price_data, dates)
         all_series.append(s)
         all_metrics.append(m)
 
@@ -287,7 +312,7 @@ def _compute_performance_metrics(
 
     # 현재 보유 비중 그대로 — 최신 스냅샷 positions 비중을 시작일부터 들고 있었다고 가정
     if req.include_real_portfolio and real_holdings:
-        s, m = compute_portfolio_series(REAL_PORTFOLIO_SERIES_NAME, real_holdings, price_data, dates)
+        s, m = _simulate(REAL_PORTFOLIO_SERIES_NAME, real_holdings, price_data, dates)
         all_series.append(s)
         all_metrics.append(m)
 
@@ -317,11 +342,14 @@ async def run_backtest(
 
     real_holdings: list[dict] | None = None
     if req.include_real_portfolio:
-        real_holdings = await _get_real_portfolio_holdings(user_id, db, asset_types=real_asset_types)
+        real_holdings = await _get_real_portfolio_holdings(
+            user_id, db, asset_types=real_asset_types, include_cash=_targets_cash(portfolios)
+        )
 
     # 3. yfinance 히스토리컬 일괄 다운로드(수 초~수십 초) — 그동안 커넥션을 쥐지 않는다
     approximated: set[str] = set()
     await release_read_connection(db)
+    await ensure_official_fx()
     price_data, fx_start = convert_prices_to_krw(
         await _download_price_data(portfolios, req, real_holdings, approximated)
     )
@@ -353,7 +381,11 @@ def _all_investable_holdings(portfolios: list[Portfolio], real_holdings: list[di
         for h in p.items
         if not is_non_tradable(h.ticker, h.market)
     ]
-    holdings.extend({"ticker": h["ticker"], "market": h["market"]} for h in real_holdings or [])
+    holdings.extend(
+        {"ticker": h["ticker"], "market": h["market"]}
+        for h in real_holdings or []
+        if not is_non_tradable(h["ticker"], h["market"])
+    )
     return holdings
 
 

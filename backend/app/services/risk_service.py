@@ -5,7 +5,7 @@
 
 함정:
 - 종목별 종가는 **날짜로 맞춘다** — 한국·미국 휴장일이 달라 순번으로 짝지으면 다른 날 수익률이 섞인다.
-- 미국 상장 종목·S&P500은 `USDKRW=X`를 곱해 원화로 본다(원화 투자자가 실제로 겪는 변동).
+- 미국 상장 종목·S&P500은 환율(`krw_series`)을 곱해 원화로 본다(원화 투자자가 실제로 겪는 변동).
 - 증권 계좌 예수금은 수익률 0 자산으로 넣는다 — 빼면 VaR·변동성이 과대.
 - 베타는 주간 수익률 — 한국·미국 장 시간차 때문에 같은 날 일간 상관은 과소 추정된다.
 """
@@ -26,6 +26,7 @@ from app.core.database import release_read_connection
 from app.core.job_runner import report_handled_failure
 from app.services.accounts._snapshot_queries import latest_snapshot_rows
 from app.services.etf.index_exposure_service import get_index_exposure
+from app.services.market_data.fx_official import ensure_official_fx
 from app.services.market_data.krw_series import USDKRW_SYMBOL, build_krw_close_frame, weekly_returns
 from app.services.market_data.market_data_fetcher import fetch_yf_close_series
 from app.services.market_data.yahoo_price import run_yf_bounded
@@ -274,6 +275,7 @@ async def get_portfolio_risk_metrics(
             for p in pos_map.values()
         ]
         symbols = sorted({h["symbol"] for h in holdings} | {SP500_SYMBOL, USDKRW_SYMBOL})
+        await ensure_official_fx()
         closes = await run_yf_bounded(_sync_fetch_closes, symbols)
         result = await asyncio.to_thread(compute_risk_result, holdings, cash_krw, closes)
         result.update(_concentration(pos_map, exposure))
