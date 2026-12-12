@@ -18,9 +18,9 @@ from typing import TYPE_CHECKING
 
 import structlog
 
-from app.services.market_data.fx_official import ensure_official_fx, merge_official_series
+from app.services.market_data.fx_official import USDKRW_SYMBOL, ensure_official_fx, merge_official_series
 from app.services.market_data.market_data_fetcher import fetch_yf_close_series
-from app.services.market_data.yahoo_price import run_yf_bounded
+from app.services.market_data.yahoo_price import is_usd_symbol, run_yf_bounded
 from app.utils.cache_keys import (
     TTL_WEEKLY_RETURNS,
     CacheStoreType,
@@ -35,18 +35,12 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger()
 
-USDKRW_SYMBOL = "USDKRW=X"
 LOOKBACK_ROWS = 252  # 최근 1년 거래일
 _FFILL_LIMIT = 3  # 휴장일 메우기 상한(연휴 포함)
 _FETCH_DAYS = 400  # 252거래일 + 연휴·주간 리샘플 여유
 
 type WeeklyReturns = dict[str, float]
 """주 마감일(금요일, "YYYY-MM-DD") → 그 주 원화 수익률(소수). 날짜를 키로 들고 다녀야 종목끼리 맞출 수 있다."""
-
-
-def is_usd_symbol(symbol: str) -> bool:
-    """Yahoo 심볼이 달러로 거래되는지 — `.KS`·`.T` 같은 거래소 접미사와 환율(`=X`)이 아니면 미국 상장이다."""
-    return "." not in symbol and "=" not in symbol
 
 
 def normalize_index(series: pd.Series) -> pd.Series:

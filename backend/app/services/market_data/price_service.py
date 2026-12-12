@@ -25,6 +25,7 @@ from app.core.config import settings
 from app.models.asset import AssetAccount
 from app.services.accounts._account_queries import active_accounts_stmt
 from app.services.accounts.credential_service import decrypt_kis_credentials
+from app.services.market_data.fx_official import ensure_official_fx
 from app.services.market_data.price_sync_sources import sync_naver_quote, sync_pykrx_price
 from app.services.market_data.yahoo_price import (
     _sync_pykrx_returns_batch,
@@ -310,7 +311,7 @@ async def get_historical_returns(
     cache: CacheStoreType = None,
     years: int = 10,
 ) -> dict[tuple[str, str], dict]:
-    """각 종목의 최근 N년 누적/연환산 수익률을 반환한다.
+    """각 종목의 최근 N년 누적/연환산 수익률을 **원화 기준**으로 반환한다(미국 상장 종목은 환율 변동 포함, plans/217).
 
     Yahoo Finance는 종목별 개별 호출 대신 한 번의 batch download로 조회한다(`_sync_calc_returns_batch`).
     Yahoo가 실패했거나(클라우드 호스팅 IP 차단 등) 회로가 열려 있어도, 국내(KOSPI/KOSDAQ) 종목은
@@ -338,6 +339,7 @@ async def get_historical_returns(
     newly_fetched: dict[tuple[str, str], dict] = {}
 
     if missing:
+        await ensure_official_fx()
         batch_result = await fetch_yahoo_returns_batch(missing, years)
         newly_fetched.update(batch_result)
         missing = [tm for tm in missing if tm not in batch_result]

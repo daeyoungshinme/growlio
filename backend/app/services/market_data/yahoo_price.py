@@ -22,6 +22,7 @@ import structlog
 
 from app.constants import DOMESTIC_MARKETS
 from app.core.config import settings
+from app.services.market_data.fx_official import USDKRW_SYMBOL, merge_official_rows, rates_on
 from app.services.market_data.price_sync_sources import sync_fdr_kosdaq_tickers, sync_pykrx_close_series
 from app.utils.circuit_breaker import yahoo_circuit
 from app.utils.kst import today_kst
@@ -67,6 +68,11 @@ def to_yf_symbol(ticker: str, market: str) -> str:
     return ticker
 
 
+def is_usd_symbol(symbol: str) -> bool:
+    """Yahoo 심볼이 달러로 거래되는지 — `.KS`·`.T` 같은 거래소 접미사와 환율(`=X`)이 아니면 미국 상장이다."""
+    return "." not in symbol and "=" not in symbol
+
+
 _KOSDAQ_RETRY_DELAY_SECONDS = 300.0
 """집합이 비어 있는 상태(기동 직후 첫 로드 실패)에서만 쓰는 1회 재시도 지연 — 다음 정기 실행(07:35)까지
 KOSDAQ 보유종목이 `.KS`로 조회되는 구간을 줄인다. 이미 로드된 집합이 있으면 재시도하지 않는다(전일 값으로 충분)."""
@@ -93,7 +99,7 @@ def _sync_usdkrw() -> float:
     import yfinance as yf
 
     try:
-        hist = yf.Ticker("USDKRW=X").history(period="5d")
+        hist = yf.Ticker(USDKRW_SYMBOL).history(period="5d")
         if not hist.empty:
             rate = float(hist["Close"].iloc[-1])
             if rate > 0:
@@ -263,11 +269,23 @@ def _pykrx_calc_return(ticker: str, market: str, start: date, end: date) -> dict
     return _cagr_from_prices(float(series.iloc[0]), float(series.iloc[-1]), series.index[0], series.index[-1])
 
 
+def _fx_rows_from_close(close: Any) -> list[tuple[str, float]]:
+    """다운로드 결과의 환율 열 + 연준 공표 환율(`fx_official`). 둘 다 없으면 빈 목록."""
+    try:
+        col = close[USDKRW_SYMBOL].dropna()
+        yahoo = [(d.strftime("%Y-%m-%d"), float(v)) for d, v in col.items()]
+    except (KeyError, AttributeError):
+        yahoo = []
+    return merge_official_rows(yahoo)
+
+
 def _sync_calc_returns_batch(items: list[tuple[str, str]], years: int = 10) -> dict[tuple[str, str], dict]:
     """여러 종목의 N년 수익률을 한 번의 yfinance batch download로 계산한다. {(ticker, market): {...}}
 
     `_sync_yahoo_batch`(현재가)와 동일한 패턴 — 종목별 개별 `yf.Ticker().history()` 호출 대신
     한 번의 `yf.download()`로 묶어 조회 속도를 높이고 Yahoo 요청 수를 줄인다.
+    미국 상장 종목은 시작·종료일 환율로 바꾼 **원화 수익률**이다 — 국내 종목과 한 표·한 평균에 들어간다(plans/217).
+    환율이 없으면 달러 값을 섞지 않고 결과에서 뺀다.
     """
 
     if not items:
@@ -279,8 +297,11 @@ def _sync_calc_returns_batch(items: list[tuple[str, str]], years: int = 10) -> d
     except ValueError:
         start = end.replace(year=end.year - years, day=28)
 
-    sym_map = {to_yf_symbol(t, m): (t, m) for t, m in items}
-    symbols = list(sym_map.keys())
+    # 같은 종목이 시장 코드만 달리(토스 US·KIS NASDAQ) 함께 올 수 있어 항목별로 돌려준다
+    sym_by_item = {(t, m): to_yf_symbol(t, m) for t, m in items}
+    symbols = list(dict.fromkeys(sym_by_item.values()))
+    if any(is_usd_symbol(s) for s in symbols):
+        symbols.append(USDKRW_SYMBOL)
 
     result: dict[tuple[str, str], dict] = {}
     for attempt in range(3):
@@ -300,12 +321,20 @@ def _sync_calc_returns_batch(items: list[tuple[str, str]], years: int = 10) -> d
                     continue
                 return result
 
-            for sym, key in sym_map.items():
+            fx_rows = _fx_rows_from_close(close)
+            for key, sym in sym_by_item.items():
                 try:
                     col = close[sym].dropna()
                     if len(col) < 2:
                         continue
-                    r = _cagr_from_prices(float(col.iloc[0]), float(col.iloc[-1]), col.index[0], col.index[-1])
+                    start_price, end_price = float(col.iloc[0]), float(col.iloc[-1])
+                    if is_usd_symbol(sym):
+                        if not fx_rows:
+                            logger.warning("historical_return_fx_missing", sym=sym)
+                            continue
+                        start_fx, end_fx = rates_on(fx_rows, [d.strftime("%Y-%m-%d") for d in col.index[[0, -1]]])
+                        start_price, end_price = start_price * start_fx, end_price * end_fx
+                    r = _cagr_from_prices(start_price, end_price, col.index[0], col.index[-1])
                     if r:
                         result[key] = r
                 except (KeyError, IndexError, ValueError) as e:

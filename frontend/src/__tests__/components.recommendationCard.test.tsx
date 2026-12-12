@@ -375,7 +375,7 @@ describe("RecommendationCard", () => {
       expect(await screen.findByText(/SPY/)).toBeDefined();
       expect(screen.getByText("60.0%")).toBeDefined();
       expect(screen.getByText("40.0%")).toBeDefined();
-      expect(screen.getByText(/최근 10년 CAGR 기준/)).toBeDefined();
+      expect(screen.getByText(/최근 10년 원화 CAGR 기준/)).toBeDefined();
       expect(screen.getByText(/예상 변동성은 연 12\.3%입니다/)).toBeDefined();
     });
 

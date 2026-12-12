@@ -298,7 +298,7 @@ class TestSyncCalcReturnsBatch:
         from app.services.market_data.yahoo_price import _sync_calc_returns_batch
 
         dates = pd.date_range(end=date.today().isoformat(), periods=300, freq="B", tz="UTC")
-        close_df = pd.DataFrame({"AAPL": [100.0 + i * 0.05 for i in range(300)]}, index=dates)
+        close_df = pd.DataFrame({"AAPL": [100.0 + i * 0.05 for i in range(300)], "USDKRW=X": 1300.0}, index=dates)
         download_data = MagicMock()
         download_data.get.return_value = close_df
 
@@ -307,6 +307,38 @@ class TestSyncCalcReturnsBatch:
 
         assert ("AAPL", "NASDAQ") in result
         assert "cagr_pct" in result[("AAPL", "NASDAQ")]
+
+    @staticmethod
+    def _run(close_df, items):
+        from app.services.market_data.yahoo_price import _sync_calc_returns_batch
+
+        data = MagicMock()
+        data.get.return_value = close_df
+        with patch("yfinance.download", return_value=data) as download:
+            return _sync_calc_returns_batch(items, years=1), download.call_args.args[0]
+
+    def test_usd_symbol_return_includes_fx_change(self, override_settings):
+        """달러로 제자리인 미국 종목은 환율이 10% 오른 만큼 오르고, 국내 종목은 환율과 무관하다(plans/217)."""
+        dates = pd.to_datetime(["2025-01-02", "2026-01-02"])
+        close = pd.DataFrame(
+            {"SPY": [100.0, 100.0], "005930.KS": [50.0, 60.0], "USDKRW=X": [1300.0, 1430.0]}, index=dates
+        )
+        result, asked = self._run(close, [("SPY", "NYSE"), ("SPY", "US"), ("005930", "KOSPI")])
+        assert asked == ["SPY", "005930.KS", "USDKRW=X"]
+        assert result[("SPY", "NYSE")]["cumulative_return_pct"] == 10.0
+        assert result[("SPY", "US")] == result[("SPY", "NYSE")]
+        assert result[("005930", "KOSPI")]["cumulative_return_pct"] == 20.0
+
+    def test_missing_fx_drops_usd_symbols_only(self, override_settings):
+        dates = pd.to_datetime(["2025-01-02", "2026-01-02"])
+        close = pd.DataFrame({"SPY": [100.0, 110.0], "005930.KS": [50.0, 60.0]}, index=dates)
+        result, _ = self._run(close, [("SPY", "NYSE"), ("005930", "KOSPI")])
+        assert set(result) == {("005930", "KOSPI")}
+
+    def test_domestic_only_does_not_request_fx(self, override_settings):
+        close = pd.DataFrame({"005930.KS": [50.0, 60.0]}, index=pd.to_datetime(["2025-01-02", "2026-01-02"]))
+        _, asked = self._run(close, [("005930", "KOSPI")])
+        assert asked == ["005930.KS"]
 
     def test_returns_empty_on_exception(self, override_settings):
         from app.services.market_data.yahoo_price import _sync_calc_returns_batch

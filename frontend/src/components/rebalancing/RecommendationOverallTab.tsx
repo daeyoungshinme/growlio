@@ -50,7 +50,7 @@ export default function RecommendationOverallTab({ data, selection, actions }: P
         {data.required_dividend_yield_pct != null &&
           ` · 목표 배당수익률 연 ${data.required_dividend_yield_pct.toFixed(1)}%`}{" "}
         — 아래 비중으로 조정하면 기대수익률 {data.expected_return_pct?.toFixed(1)}% (최근{" "}
-        {data.cagr_lookback_years}년 CAGR 기준)
+        {data.cagr_lookback_years}년 원화 CAGR 기준)
         {data.expected_dividend_yield_pct != null &&
           ` (배당수익률 약 ${data.expected_dividend_yield_pct.toFixed(1)}%)`}
         를 기대할 수 있습니다.

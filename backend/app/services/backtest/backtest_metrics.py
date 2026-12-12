@@ -6,13 +6,12 @@ I/O 없는 수학 로직만 포함 — 테스트 시 외부 의존성 불필요.
 from __future__ import annotations
 
 import math
-from bisect import bisect_right
 from collections.abc import Sequence
 
 from app.exceptions import ServiceUnavailableError
 from app.schemas.backtest import PortfolioMetrics, SeriesData
-from app.services.market_data.fx_official import merge_official_rows
-from app.services.market_data.krw_series import USDKRW_SYMBOL, is_usd_symbol
+from app.services.market_data.fx_official import USDKRW_SYMBOL, merge_official_rows, rates_on
+from app.services.market_data.yahoo_price import is_usd_symbol
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yf_symbol
 
 _TRADING_DAYS_PER_YEAR = 252
@@ -181,9 +180,9 @@ def convert_prices_to_krw(
     if clipped:
         prices = {s: [(d, p) for d, p in rows if d >= fx_start] for s, rows in prices.items()}
 
-    fx_dates = [d for d, _ in fx_rows]
     for sym in usd:
-        prices[sym] = [(d, p * fx_rows[max(bisect_right(fx_dates, d) - 1, 0)][1]) for d, p in prices[sym]]
+        rates = rates_on(fx_rows, [d for d, _ in prices[sym]])
+        prices[sym] = [(d, p * r) for (d, p), r in zip(prices[sym], rates, strict=True)]
     return prices, fx_start if clipped else None
 
 

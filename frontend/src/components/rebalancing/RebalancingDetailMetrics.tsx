@@ -61,10 +61,18 @@ export default function RebalancingDetailMetrics({ analysis, defaultOpen = false
           집중도 지수(HHI)는 낮을수록 종목이 고르게 나뉜 상태예요.
         </p>
         {hasCagrData && (
-          <div className="grid grid-cols-2 gap-3">
-            <CagrCard label="현재 포트폴리오 CAGR" cagr={analysis.current_weighted_cagr_10y_pct} />
-            <CagrCard label="목표 포트폴리오 CAGR" cagr={analysis.target_weighted_cagr_10y_pct} />
-          </div>
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <CagrCard
+                label="현재 포트폴리오 CAGR"
+                cagr={analysis.current_weighted_cagr_10y_pct}
+              />
+              <CagrCard label="목표 포트폴리오 CAGR" cagr={analysis.target_weighted_cagr_10y_pct} />
+            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              최근 10년 원화 기준이에요 — 미국 종목은 환율 변동까지 들어가요.
+            </p>
+          </>
         )}
       </div>
     </CollapsibleCard>
