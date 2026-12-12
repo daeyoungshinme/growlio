@@ -39,9 +39,9 @@ import { MemoryRouter } from "react-router-dom";
 import TacticalAllocationTab from "@/components/rebalancing/TacticalAllocationTab";
 
 const DEFAULT_TABLE = {
-  RISK_ON: { QQQ: 50, SPY: 40, DIA: 0, QLD: 0, SSO: 0, CASH: 10 },
-  NEUTRAL: { QQQ: 30, SPY: 40, DIA: 0, QLD: 0, SSO: 0, CASH: 30 },
-  RISK_OFF: { QQQ: 10, SPY: 30, DIA: 0, QLD: 0, SSO: 0, CASH: 60 },
+  RISK_ON: { QQQ: 50, SPY: 40, DIA: 0, SCHD: 0, QLD: 0, SSO: 0, CASH: 10 },
+  NEUTRAL: { QQQ: 30, SPY: 40, DIA: 0, SCHD: 0, QLD: 0, SSO: 0, CASH: 30 },
+  RISK_OFF: { QQQ: 10, SPY: 30, DIA: 0, SCHD: 0, QLD: 0, SSO: 0, CASH: 60 },
 };
 
 function makeStatus(overrides: Partial<TacticalStatus> = {}): TacticalStatus {
@@ -151,7 +151,9 @@ describe("TacticalAllocationTab", () => {
     expect(tacticalApi.fetchTacticalStatus).toHaveBeenCalledWith("p1");
     expect(screen.getByText("기타 종목")).toBeDefined();
     expect(
-      screen.getByText(/나스닥100·S&P500·다우존스·나스닥100 2배·S&P500 2배·현금 외 종목이 있어요/),
+      screen.getByText(
+        /나스닥100·S&P500·다우존스·미국배당다우존스·나스닥100 2배·S&P500 2배·현금 외 종목이 있어요/,
+      ),
     ).toBeDefined();
     // 비중표에 DIA가 없으면 비중 비교 행을 숨긴다
     expect(screen.queryByText("다우존스")).toBeNull();
@@ -215,12 +217,22 @@ describe("TacticalAllocationTab", () => {
   });
 
   it("DIA 제안 비중이 있으면 비교 행을 보여준다", async () => {
-    const proposed = { QQQ: 40, SPY: 30, DIA: 20, QLD: 0, SSO: 0, CASH: 10 };
+    const proposed = { QQQ: 40, SPY: 30, DIA: 20, SCHD: 0, QLD: 0, SSO: 0, CASH: 10 };
     vi.mocked(tacticalApi.fetchTacticalStatus).mockResolvedValue(
       makeStatus({ proposed_weights: proposed }),
     );
     renderTab();
     expect(await screen.findByText("다우존스")).toBeDefined();
+  });
+
+  it("SCHD는 기타 종목이 아니라 미국배당다우존스 행으로 보여준다", async () => {
+    vi.mocked(tacticalApi.fetchTacticalStatus).mockResolvedValue(
+      makeStatus({ current_weights: { QQQ: 50, SPY: 20, SCHD: 20, CASH: 10 } }),
+    );
+    renderTab();
+    const row = (await screen.findByText("미국배당다우존스")).closest("tr")!;
+    expect(row.textContent).toContain("20%");
+    expect(screen.queryByText("기타 종목")).toBeNull();
   });
 
   it("전략이 꺼져 있으면 켜기 버튼으로 알림과 함께 활성화한다", async () => {
@@ -259,7 +271,7 @@ describe("TacticalAllocationTab", () => {
 
     fireEvent.click(await screen.findByText("제안 비중을 목표 비중으로 적용"));
 
-    expect(screen.getByText(/다우 지수 그룹은 제안 비중이 0%라 목표에서 빠져요/)).toBeDefined();
+    expect(screen.getByText(/제안 비중이 0%라 목표에서 빠져요: 다우 지수\./)).toBeDefined();
   });
 
   it("적용은 확인 모달을 거치고, 성공하면 실행 화면 이동 버튼이 나온다", async () => {

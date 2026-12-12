@@ -45,9 +45,9 @@
 
 **전술 배분 (`tactical/`, QQQ/SPY)**
 - `tactical_allocation_service.py` — 시장 관측·전략 저장·상태·목표 교체(DB). `tactical_regime`·`tactical_apply` 심볼을 재노출 — 서브모듈 내부 호출을 가로채는 patch는 서브모듈 경로로
-- `tactical_regime.py` — 국면 판정(서로 다른 KST 날짜 2회 확정, 백테스트도 같은 함수) + 제안 비중. `tactical_apply.py` — 적용 계획. **QQQ·SPY·DIA는 지수 그룹 비중** — 적용 시 기존 그룹은 보존하고 비중만, QLD·SSO 0%면 짝 그룹의 레버리지 멤버로(전량 매도 방지). `ASSET_LABELS`는 프론트 `tacticalLabels.ASSET_LABEL`과 같게
+- `tactical_regime.py` — 국면 판정(서로 다른 KST 날짜 2회 확정, 백테스트도 같은 함수) + 제안 비중. `tactical_apply.py` — 적용 계획. **QQQ·SPY·DIA·SCHD는 지수 그룹 비중**(DIA·SCHD는 기본 0% 선택 자산, 국면 판정에 안 씀) — 적용 시 기존 그룹은 보존하고 비중만, QLD·SSO 0%면 짝 그룹의 레버리지 멤버로(전량 매도 방지). `ASSET_LABELS`는 프론트 `tacticalLabels.ASSET_LABEL`과 같게
 - `tactical_tilt.py`(QQQ↔SPY 월 1회, 기본 끔) · `tactical_dip.py`(웅덩이 투입, 공격 국면만, 기본 끔) · `tactical_hints.py`(다음 전환 조건)
-- `tactical_backtest.py` — 실시간과 같은 판정 함수 사용. 매크로는 VIX로만 근사(`macro_note` 고지). **계산 방식 변경 시 `tactical_backtest_key` 버전을 올려 캐시 무효화**
+- `tactical_backtest.py` — 실시간과 같은 판정 함수 사용. 매크로는 VIX로만 근사(`macro_note` 고지). SCHD 상장(2011-10) 전은 VYM으로 채운다 — 새 자산을 그냥 넣으면 `dropna`가 기간 전체를 상장일 이후로 자른다. **계산 방식 변경 시 `tactical_backtest_key` 버전을 올려 캐시 무효화**
 
 **세금 (`tax/`)**
 - **세금 집계 함정**: 삭제 계좌도 포함한다(실제 소득·납입). 모의 계좌 판정은 `is_paper_account`(`uses_mock_trading` + 브로커 연동). 취득가는 현재 환율 환산이라 환차익이 빠진 추정이다(`OVERSEAS_FX_BASIS_NOTE`).

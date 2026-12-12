@@ -124,7 +124,7 @@ TTL_TECHNICAL_SIGNAL_DEGRADED = 600  # 일부 종목 종가 조회 실패 결과
 _ALLOC_HISTORY_VERSION = "v4"  # v4: 전체 보기에서 합산 제외 계좌 제외(plans/144), v3: 예수금을 CASH_STOCK으로 보존
 _ETF_PROFILE_VERSION = "v1"  # v1: 첫 버전 태깅 — EtfProfile TypedDict 필드가 바뀌면 올릴 것
 _TECHNICAL_SIGNAL_VERSION = "v5"  # 버전 이력은 technical_signal_key docstring
-_TACTICAL_BACKTEST_VERSION = "v5"  # 버전 이력은 tactical_backtest_key docstring
+_TACTICAL_BACKTEST_VERSION = "v6"  # 버전 이력은 tactical_backtest_key docstring
 _USD_KRW_HISTORY_VERSION = "v1"
 _TACTICAL_TILT_VERSION = "v2"  # 버전 이력은 tactical_tilt_key docstring
 _MARKET_SIGNAL_VERSION = "v7"
@@ -289,7 +289,8 @@ def tactical_tilt_key(session: date) -> str:
 def tactical_backtest_key(settings_hash: str, years: int) -> str:
     """전술 배분 백테스트 결과 캐시 키 — 비중표+틸트·웅덩이 이동폭 해시가 같으면 유저 간 공유.
     v2: 공격 국면 유지·틸트. v3: 웅덩이 투입·레버리지 자산. v4: 현금 이자·거래비용·평균 비중 고정(plans/69),
-    추세 밴드 2%·매크로 반영 옵션(plans/70). v5: 샤프·소르티노를 국채 이자 대비 초과수익으로(plans/212)."""
+    추세 밴드 2%·매크로 반영 옵션(plans/70). v5: 샤프·소르티노를 국채 이자 대비 초과수익으로(plans/212).
+    v6: SCHD 선택 자산(상장 전은 VYM 대체, plans/214)."""
     return f"{_env_prefix()}tactical_backtest:{_TACTICAL_BACKTEST_VERSION}:{settings_hash}:{years}"
 
 

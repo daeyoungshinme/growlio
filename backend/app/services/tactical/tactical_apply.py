@@ -58,8 +58,8 @@ def check_apply_allowed(
 
 
 def tactical_asset_of(item: Any) -> str | None:
-    """포트폴리오 항목이 어느 전술 자산인지 — 나스닥100·S&P500·다우 지수 그룹은 대표 종목과 무관하게 QQQ·SPY·DIA,
-    그룹이 아닌 단독 항목은 ticker가 전술 자산일 때만. 그 외(다른 지수 그룹·개별 종목)는 None."""
+    """포트폴리오 항목이 어느 전술 자산인지 — `ASSET_GROUP_KEYS`의 지수 그룹은 대표 종목과 무관하게 자산 키(QQQ·SPY·
+    DIA·SCHD), 그룹이 아닌 단독 항목은 ticker가 전술 자산일 때만. 그 외(다른 지수 그룹·개별 종목)는 None."""
     group_key = getattr(item, "group_key", None)
     if group_key:
         return _GROUP_KEY_ASSET.get(group_key)
@@ -67,7 +67,7 @@ def tactical_asset_of(item: Any) -> str | None:
 
 
 def _current_weights(portfolio: Portfolio) -> dict[str, float]:
-    """현재 목표 비중 — 전술 자산은 자산 키(그룹은 QQQ·SPY·DIA)로, 나머지는 ticker 키로."""
+    """현재 목표 비중 — 전술 자산은 자산 키(그룹은 QQQ·SPY·DIA·SCHD)로, 나머지는 ticker 키로."""
     out: dict[str, float] = {}
     for item in portfolio.items:
         key = tactical_asset_of(item) or item.ticker
@@ -92,7 +92,7 @@ def current_groups(portfolio: Portfolio) -> dict[str, dict[str, Any]]:
 
 
 def is_tactical_managed(portfolio: Portfolio) -> bool:
-    """포트폴리오가 전술 자산(나스닥100·S&P500·다우 지수 그룹 포함)만으로 구성됐는지 — 아니면 적용 시 다른 종목이
+    """포트폴리오가 전술 자산(전술 지수 그룹 포함)만으로 구성됐는지 — 아니면 적용 시 다른 종목이
     지워진다는 경고 대상."""
     return all(tactical_asset_of(item) is not None for item in portfolio.items)
 
@@ -178,14 +178,15 @@ def needs_group_suggestions(
 
 
 def groups_removed_on_apply(portfolio: Portfolio, weights: dict[str, float] | None) -> list[str]:
-    """적용하면 사라지는 지수 그룹 이름 — 제안 비중이 0%인 자산의 기존 그룹. 비중이 돌아와도 대표·멤버 구성은 복원되지
-    않으므로 적용 전에 알린다(plans/110 A6)."""
+    """적용하면 사라지는 지수 그룹·단독 지수 종목 이름 — 제안 비중이 0%인 자산. 그룹은 비중이 돌아와도 대표·멤버 구성이
+    복원되지 않고(plans/110 A6), 단독 종목(SCHD 등)은 전술 자산이라 "전술 외 종목" 경고에 안 걸리므로(plans/214)
+    적용 전에 알린다."""
     if weights is None:
         return []
     return [
-        item.group_label or item.name
-        for asset, item in _existing_groups(portfolio).items()
-        if weights.get(asset, 0) <= 0
+        getattr(item, "group_label", None) or item.name
+        for item in portfolio.items
+        if (asset := tactical_asset_of(item)) in ASSET_GROUP_KEYS and weights.get(asset, 0) <= 0
     ]
 
 
@@ -224,7 +225,7 @@ def _plan_groups(
     weights: dict[str, float],
     suggestions: dict[str, IndexGroupSuggestion] | None,
 ) -> dict[str, _GroupSpec]:
-    """비중>0인 QQQ·SPY·DIA의 그룹 구성 — 기존 그룹은 그대로, 없으면 제안으로 새로. 레버리지 규칙 반영.
+    """비중>0인 지수 자산의 그룹 구성 — 기존 그룹은 그대로, 없으면 제안으로 새로. 레버리지 규칙 반영.
 
     QLD·SSO 비중>0이면 단독 항목으로 관리하므로 짝 그룹 멤버에서 뺀다(한 종목은 한 항목에만). 0%면 예전 단독
     항목이었던 경우 짝 그룹의 레버리지 멤버로 옮긴다 — 목표에 없는 종목으로 전량 매도되지 않고 그룹이 비중을

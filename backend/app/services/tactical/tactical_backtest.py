@@ -1,4 +1,4 @@
-"""QQQ/SPY 전술 배분 규칙 백테스트(비중표에 DIA가 있으면 DIA도 보유·비교).
+"""QQQ/SPY 전술 배분 규칙 백테스트(DIA·SCHD는 선택 자산 — SCHD는 비중표에 있을 때만 보유·비교).
 
 실시간 판정(`tactical_regime.classify_regime`)과 같은 규칙을 과거 일봉에 적용한다. 단 매크로
 입력은 단순화한다 — 실시간 복합신호 8종 중 ICE 하이일드 스프레드 등은 FRED에 과거 이력이 짧아(약 3년)
@@ -24,6 +24,9 @@ QQQ/SPY 상대강도로 판정하고, 바뀌면 그 시점에 리밸런싱한다
 
 QLD·SSO(2배 레버리지)는 실제 시세가 있는 날은 실제 수익률, 상장 전(2006년 이전)·결측일은 기초지수 일수익률
 ×2 − (보수+차입비용)/252로 합성한다.
+
+SCHD(2011-10 상장)의 상장 전 구간은 VYM 수익률로 채운다(`backfill_schd`, 일수익률 상관 0.96 — plans/214).
+채우지 않으면 공통 거래일만 남기는 `dropna`가 백테스트 전체를 2011년 이후로 잘라낸다.
 """
 
 from __future__ import annotations
@@ -67,6 +70,9 @@ _MAX_SERIES_POINTS = 260  # 차트용 다운샘플 상한
 # 레버리지 ETF → (기초 종목, 연 보수+차입비용 근사). 차입비용은 장기 단기금리 평균 근사 2%(1배분 차입).
 _LEVERAGE_BASE: dict[str, tuple[str, float]] = {"QLD": ("QQQ", 0.0095 + 0.02), "SSO": ("SPY", 0.0089 + 0.02)}
 _LEVERAGE = 2.0
+# 비중표에 넣을 수 있는 1배 선택 자산 — 시세가 있으면 단순보유 비교선도 낸다
+_OPTIONAL_INDEX_ASSETS = ("DIA", "SCHD")
+_SCHD_PROXY = "VYM"
 _COST_RATE = 0.001  # 편도 거래비용(해외 ETF 수수료+스프레드 근사) — 매수·매도 금액 각각에 부과
 
 
@@ -90,6 +96,21 @@ def leveraged_returns(base_rets: pd.DataFrame, actual: pd.DataFrame | None) -> p
             out[lev] = real.where(real.notna(), synthetic)
         else:
             out[lev] = synthetic
+    return out
+
+
+def backfill_schd(closes: pd.DataFrame) -> pd.DataFrame:
+    """SCHD 상장 전 종가를 VYM(없으면 SPY) 수익률로 거꾸로 이어 붙이고 VYM 열은 뺀다. 상장 후 종가는 그대로."""
+    out = closes.drop(columns=[_SCHD_PROXY], errors="ignore")
+    listed = closes["SCHD"].first_valid_index()
+    if listed is None:
+        return out.drop(columns=["SCHD"])
+    proxy = closes["SPY"].pct_change(fill_method=None)
+    if _SCHD_PROXY in closes.columns:
+        proxy = closes[_SCHD_PROXY].pct_change(fill_method=None).fillna(proxy)
+    growth = (1 + proxy.fillna(0.0)).cumprod()
+    synthetic = growth / growth.loc[listed] * closes["SCHD"].loc[listed]
+    out["SCHD"] = closes["SCHD"].where(closes.index >= listed, synthetic)
     return out
 
 
@@ -135,6 +156,18 @@ def simulate_static(rets: pd.DataFrame, cash_daily: pd.Series, weights: dict[str
     return values
 
 
+def _uses_asset(weights_table: dict[str, dict[str, float]], asset: str) -> bool:
+    return any(w.get(asset, 0.0) > 0 for w in weights_table.values())
+
+
+def _optional_bench_assets(closes: pd.DataFrame, weights_table: dict[str, dict[str, float]]) -> list[str]:
+    """시세가 있는 선택 자산. 비중표에 있는데 시세가 없으면 계산할 수 없어 오류."""
+    for asset in _OPTIONAL_INDEX_ASSETS:
+        if asset not in closes.columns and _uses_asset(weights_table, asset):
+            raise ValueError(f"{asset} 과거 시세를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.")
+    return [a for a in _OPTIONAL_INDEX_ASSETS if a in closes.columns]
+
+
 def simulate(
     closes: pd.DataFrame,
     vix: pd.Series,
@@ -147,16 +180,14 @@ def simulate(
     cash_yield: pd.Series | None = None,
     use_macro: bool = True,
 ) -> dict[str, Any]:
-    """closes: QQQ/SPY(+선택 DIA·QLD·SSO) 종가(워밍업 포함), vix·real_yield·cash_yield(연율 %): 일별 시계열.
+    """closes: QQQ/SPY(+선택 DIA·SCHD·QLD·SSO) 종가(워밍업 포함), vix·real_yield·cash_yield(연율 %): 일별 시계열.
 
     start 이후 구간을 평가한다.
     """
-    has_dia = "DIA" in closes.columns
-    if not has_dia and any(w.get("DIA", 0.0) > 0 for w in weights_table.values()):
-        raise ValueError("DIA 과거 시세를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.")
-    bench_tickers = ["SPY", "QQQ"] + (["DIA"] if has_dia else [])
+    optional = _optional_bench_assets(closes, weights_table)
+    bench_tickers = ["SPY", "QQQ", *optional]
     lev_actual = closes[[c for c in closes.columns if c in LEVERAGED_ASSETS]]
-    closes = closes[["QQQ", "SPY"] + (["DIA"] if has_dia else [])].dropna()
+    closes = closes[["QQQ", "SPY", *optional]].dropna()
     trends = {t: trend_series(closes[t]) for t in ("QQQ", "SPY")}
     vix_aligned = vix.reindex(closes.index).ffill()
     ratio = closes["QQQ"] / closes["SPY"]
@@ -280,7 +311,7 @@ def simulate(
                 "static": round(static_values[i], 2),
                 "spy": round(bench["SPY"][i], 2),
                 "qqq": round(bench["QQQ"][i], 2),
-                **({"dia": round(bench["DIA"][i], 2)} if has_dia else {}),
+                **{a.lower(): round(bench[a][i], 2) for a in optional},
             }
             for i in picks
         ],
@@ -353,8 +384,9 @@ async def run_tactical_backtest(
 
     days = years * 366 + _WARMUP_DAYS
     # 레버리지 ETF는 비중표에 쓰일 때만 받는다(결측이면 합성 수익률로 대체)
-    uses_leverage = [a for a in sorted(LEVERAGED_ASSETS) if any(w.get(a, 0.0) > 0 for w in weights_table.values())]
-    tickers = ["QQQ", "SPY", "DIA", *uses_leverage]
+    uses_leverage = [a for a in sorted(LEVERAGED_ASSETS) if _uses_asset(weights_table, a)]
+    uses_schd = _uses_asset(weights_table, "SCHD")
+    tickers = ["QQQ", "SPY", "DIA", *(["SCHD", _SCHD_PROXY] if uses_schd else []), *uses_leverage]
 
     async def _no_real_yield() -> pd.Series | None:
         return None
@@ -374,6 +406,9 @@ async def run_tactical_backtest(
     # DIA는 비교·선택 자산 — 결측이면 빼고 진행(비중표에 DIA가 있으면 simulate가 오류)
     closes = pd.DataFrame({t: closes_map[t] for t in tickers if t in closes_map})
     closes.index = pd.to_datetime(closes.index).tz_localize(None)
+    has_schd_proxy = _SCHD_PROXY in closes.columns
+    if "SCHD" in closes.columns:
+        closes = backfill_schd(closes)
 
     if isinstance(vix_res, BaseException):
         logger.warning("tactical_backtest_vix_failed", error=str(vix_res))
@@ -395,7 +430,7 @@ async def run_tactical_backtest(
     if cash_yield.empty:
         macro_note += " 국채 금리 이력을 받지 못해 현금 수익률은 0으로 계산했습니다."
     # 쓰려던 외부 입력 중 하나라도 비면 축소 결과 — 짧게만 캐시해 곧 다시 계산한다
-    degraded = (use_macro and vix.empty) or cash_yield.empty
+    degraded = (use_macro and vix.empty) or cash_yield.empty or (uses_schd and not has_schd_proxy)
 
     real_yield: pd.Series | None = None
     if tilt_shift_pct > 0:
@@ -432,6 +467,11 @@ async def run_tactical_backtest(
         + ("웅덩이 투입은 공격 국면만·회복 시 회수 · " if dip_shift_pct > 0 else "")
         + "전환 시에만 리밸런싱 · "
         + ("QLD·SSO 상장 전 구간은 2배 합성(보수·차입비용 차감) · " if uses_leverage else "")
+        + (
+            f"SCHD 상장(2011-10) 전 구간은 {_SCHD_PROXY if has_schd_proxy else 'SPY'} 수익률로 대체 · "
+            if uses_schd
+            else ""
+        )
         + ("현금은 미국 3개월 국채 금리 · " if not cash_yield.empty else "현금 수익률 0 · ")
         + f"거래비용 매매금액의 {_COST_RATE * 100:g}% · 세금·환율 미반영"
     )

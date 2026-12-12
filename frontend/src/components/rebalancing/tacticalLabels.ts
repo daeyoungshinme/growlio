@@ -36,22 +36,28 @@ export const TREND_LABEL: Record<TrendState, string> = {
   UNKNOWN: "확인 불가",
 };
 
-export const TACTICAL_ASSETS: TacticalAsset[] = ["QQQ", "SPY", "DIA", "QLD", "SSO", "CASH"];
+export const TACTICAL_ASSETS: TacticalAsset[] = ["QQQ", "SPY", "DIA", "SCHD", "QLD", "SSO", "CASH"];
 
 /** 0%면 비중 문구·표에서 생략하는 선택 자산 — 백엔드 tactical_allocation_service.OPTIONAL_ASSETS */
-export const OPTIONAL_ASSETS: ReadonlySet<TacticalAsset> = new Set(["DIA", "QLD", "SSO"]);
+export const OPTIONAL_ASSETS: ReadonlySet<TacticalAsset> = new Set(["DIA", "SCHD", "QLD", "SSO"]);
 export const LEVERAGED_ASSETS: ReadonlySet<TacticalAsset> = new Set(["QLD", "SSO"]);
 /** 포트폴리오에 지수 그룹으로 적용되는 자산 — 백엔드 tactical_allocation_service.ASSET_GROUP_KEYS */
-export const INDEX_GROUP_ASSETS: ReadonlySet<TacticalAsset> = new Set(["QQQ", "SPY", "DIA"]);
+export const INDEX_GROUP_ASSETS: ReadonlySet<TacticalAsset> = new Set([
+  "QQQ",
+  "SPY",
+  "DIA",
+  "SCHD",
+]);
 
 /**
- * 전술 자산 이름 — 백엔드 tactical_allocation_service.ASSET_LABELS. QQQ·SPY·DIA는 지수 그룹(대표 종목+같은 지수
+ * 전술 자산 이름 — 백엔드 tactical_allocation_service.ASSET_LABELS. QQQ·SPY·DIA·SCHD는 지수 그룹(대표 종목+같은 지수
  * 보유 종목, plans/76) 비중이고, QQQ·SPY 가격은 국면 판정·백테스트에만 쓴다.
  */
 export const ASSET_LABEL: Record<TacticalAsset, string> = {
   QQQ: "나스닥100",
   SPY: "S&P500",
   DIA: "다우존스",
+  SCHD: "미국배당다우존스",
   QLD: "나스닥100 2배",
   SSO: "S&P500 2배",
   CASH: "현금",
@@ -266,6 +272,7 @@ export function toChartSeries(data: TacticalBacktestResult): {
     ["QQQ 보유", (r) => r.qqq],
   ];
   if (rows.some((r) => r.dia != null)) cols.push(["DIA 보유", (r) => r.dia]);
+  if (rows.some((r) => r.schd != null)) cols.push(["SCHD 보유", (r) => r.schd]);
   return {
     dates: rows.map((r) => r.date),
     series: cols.map(([name, pick]) => ({ name, values: rows.map((r) => pick(r) ?? null) })),

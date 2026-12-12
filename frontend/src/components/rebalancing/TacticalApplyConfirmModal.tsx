@@ -37,8 +37,8 @@ export default function TacticalApplyConfirmModal({
         </p>
         {(status.groups_removed_on_apply ?? []).length > 0 && (
           <p className="text-amber-700 dark:text-amber-400">
-            {status.groups_removed_on_apply?.join(", ")} 그룹은 제안 비중이 0%라 목표에서 빠져요.
-            나중에 비중이 돌아오면 대표 종목·멤버를 다시 구성해야 해요.
+            제안 비중이 0%라 목표에서 빠져요: {status.groups_removed_on_apply?.join(", ")}. 지수
+            그룹은 나중에 비중이 돌아오면 대표 종목·멤버를 다시 구성해야 해요.
           </p>
         )}
         {status.portfolio_compatible && !partialActive && (
