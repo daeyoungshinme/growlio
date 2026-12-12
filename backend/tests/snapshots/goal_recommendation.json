@@ -169,6 +169,32 @@
     "risk_tolerance": "CONSERVATIVE",
     "suggested_candidates": []
   },
+  "age_only_short_history_left": {
+    "age_bracket": "40대",
+    "cagr_lookback_years": 10,
+    "dividend_goal_status": "unreachable",
+    "expected_dividend_yield_pct": null,
+    "expected_return_pct": null,
+    "expected_volatility_pct": null,
+    "includes_cash_equivalent": false,
+    "is_configured": true,
+    "market_signal_level": null,
+    "max_weight_pct": 40.0,
+    "note": "시세 기록이 1년이 안 된 후보(TIGER 신규상장)는 기대수익률을 알 수 없어 뺐더니 계산할 후보가 부족합니다 — 후보 ETF를 추가해주세요 등록된 후보로는 배당 목표(연 1.5%)를 달성하기 어렵습니다 — 아래 고배당 후보를 추가하면 도움이 됩니다",
+    "recommended_items": [],
+    "required_dividend_yield_pct": 1.5,
+    "required_return_pct": null,
+    "risk_tolerance": "CONSERVATIVE",
+    "suggested_candidates": [
+      {
+        "asset_class": "EQUITY",
+        "dividend_yield_pct": 9.9,
+        "market": "NASDAQ",
+        "name": "JPMorgan Nasdaq Equity Premium Income ETF",
+        "ticker": "JEPQ"
+      }
+    ]
+  },
   "age_short_history_candidate": {
     "age_bracket": "40대",
     "cagr_lookback_years": 10,
@@ -1354,6 +1380,46 @@
       "recommendations": []
     }
   },
+  "horizon_only_short_history_left": {
+    "persisted_candidates": [
+      {
+        "asset_class": "EQUITY",
+        "index_region": "DOMESTIC",
+        "market": "KOSPI",
+        "name": "KODEX 200",
+        "ticker": "069500"
+      },
+      {
+        "asset_class": "EQUITY",
+        "index_region": "OVERSEAS",
+        "market": "KOSPI",
+        "name": "TIGER 신규상장",
+        "ticker": "999992"
+      }
+    ],
+    "result": {
+      "recommendations": [
+        {
+          "account_count": 1,
+          "base_krw": 6000000.0,
+          "dividend_goal_status": null,
+          "expected_dividend_yield_pct": null,
+          "expected_return_pct": null,
+          "expected_volatility_pct": null,
+          "includes_cash_equivalent": false,
+          "investment_horizon": "LONG_TERM",
+          "market_signal_level": "GREEN",
+          "max_weight_pct": 40.0,
+          "note": "시세 기록이 1년이 안 된 후보(TIGER 신규상장)는 기대수익률을 알 수 없어 뺐더니 계산할 후보가 부족합니다 — 후보 ETF를 추가해주세요",
+          "recommended_items": [],
+          "required_dividend_yield_pct": null,
+          "risk_tolerance": "AGGRESSIVE",
+          "suggested_candidates": [],
+          "tax_type": "IRP"
+        }
+      ]
+    }
+  },
   "horizon_short_history_candidate": {
     "persisted_candidates": [
       {
@@ -2470,6 +2536,42 @@
       "recommended_items": [],
       "required_dividend_yield_pct": null,
       "required_return_pct": null,
+      "risk_tolerance": "CONSERVATIVE",
+      "suggested_candidates": []
+    }
+  },
+  "overall_only_short_history_left": {
+    "persisted_candidates": [
+      {
+        "asset_class": "EQUITY",
+        "index_region": "DOMESTIC",
+        "market": "KOSPI",
+        "name": "KODEX 200",
+        "ticker": "069500"
+      },
+      {
+        "asset_class": "EQUITY",
+        "index_region": "OVERSEAS",
+        "market": "KOSPI",
+        "name": "TIGER 신규상장",
+        "ticker": "999992"
+      }
+    ],
+    "result": {
+      "age_bracket": null,
+      "cagr_lookback_years": 10,
+      "dividend_goal_status": null,
+      "expected_dividend_yield_pct": null,
+      "expected_return_pct": null,
+      "expected_volatility_pct": null,
+      "includes_cash_equivalent": false,
+      "is_configured": true,
+      "market_signal_level": null,
+      "max_weight_pct": 40.0,
+      "note": "시세 기록이 1년이 안 된 후보(TIGER 신규상장)는 기대수익률을 알 수 없어 뺐더니 계산할 후보가 부족합니다 — 후보 ETF를 추가해주세요",
+      "recommended_items": [],
+      "required_dividend_yield_pct": null,
+      "required_return_pct": 4.74,
       "risk_tolerance": "CONSERVATIVE",
       "suggested_candidates": []
     }

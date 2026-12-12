@@ -216,16 +216,15 @@ async def _build_horizon_result(
     filtered, dividend_map, include_cash_equivalent, short_history = await _build_horizon_candidate_universe(
         cache, eligible_candidates, cagr_lookback_years, is_irp, horizon
     )
-    preference_fallback_note = _grc._join_notes(preference_fallback_note, _grc._short_history_note(short_history))
     if not filtered:
         return HorizonGoalRecommendation(
-            **common, note=_combine_note("추천에 필요한 수익률 데이터를 가져오지 못했습니다")
+            **common, note=_combine_note(_grc._no_data_note(len(eligible_candidates), filtered, short_history))
         )
     real_count = sum(1 for c in filtered if c.symbol != _grc._CASH_EQUIVALENT_TICKER)
     if real_count <= 1 and real_count < len(eligible_candidates):
         # 시세 장애로 후보가 하나(또는 합성 현금만) 남았다 — 전액 배분을 정상 추천처럼 내면 안 된다
         return HorizonGoalRecommendation(
-            **common, note=_combine_note("추천에 필요한 수익률 데이터를 가져오지 못했습니다")
+            **common, note=_combine_note(_grc._no_data_note(len(eligible_candidates), filtered, short_history))
         )
     if len(filtered) == 1:
         return _single_candidate_horizon_result(filtered[0], common, _combine_note)
@@ -263,7 +262,11 @@ async def _build_horizon_result(
         expected_dividend_yield_pct=_gds._weighted_dividend_yield(items, dividend_map),
         expected_volatility_pct=expected_volatility_pct,
         includes_cash_equivalent=_grc._includes_cash_equivalent(items),
-        note=_combine_note(_grc._join_notes(_grc._missing_candidates_note(missing_count), opt_note)),
+        note=_combine_note(
+            _grc._join_notes(
+                _grc._short_history_note(short_history), _grc._missing_candidates_note(missing_count), opt_note
+            )
+        ),
     )
 
 

@@ -362,6 +362,17 @@ def _short_history_note(names: list[str]) -> str | None:
     return f"시세 기록이 1년이 안 된 후보({', '.join(names)})는 기대수익률을 알 수 없어 빼고 계산했어요"
 
 
+def _no_data_note(eligible_count: int, candidates: list[_GoalCandidate], short_history: list[str]) -> str:
+    """후보가 모자랄 때의 안내 — 빠진 이유가 상장 1년 미만뿐이면 다시 받아도 그대로라 조회 실패로 말하지 않는다."""
+    usable = sum(1 for c in candidates if c.symbol != _CASH_EQUIVALENT_TICKER)
+    if short_history and usable + len(short_history) >= eligible_count:
+        return (
+            f"시세 기록이 1년이 안 된 후보({', '.join(short_history)})는 기대수익률을 알 수 없어 뺐더니 "
+            "계산할 후보가 부족합니다 — 후보 ETF를 추가해주세요"
+        )
+    return "추천에 필요한 수익률 데이터를 가져오지 못했습니다"
+
+
 def _missing_candidates_note(missing: int) -> str | None:
     if missing <= 0:
         return None

@@ -445,10 +445,9 @@ async def _compute_goal_recommendation(
     timer.mark("cagr_dividend_signal")
     filtered = _grc._candidates_with_cagr(computed_candidates, cagr_map, dividend_map, equity_vs_other=False)
     short_history = _grc._short_history_names(computed_candidates, cagr_map)
-    preference_fallback_note = _grc._join_notes(preference_fallback_note, _grc._short_history_note(short_history))
     if len(filtered) < _MIN_CANDIDATES:
         result = _grc._no_recommendation(
-            "추천에 필요한 수익률 데이터를 가져오지 못했습니다",
+            _grc._no_data_note(len(computed_candidates), filtered, short_history),
             required_return_pct,
             required_dividend_yield_pct,
         )
@@ -483,7 +482,12 @@ async def _compute_goal_recommendation(
         expected_return_pct=expected_return_pct,
         expected_dividend_yield_pct=expected_dividend_yield_pct,
         expected_volatility_pct=expected_volatility_pct,
-        note=_grc._join_notes(preference_fallback_note, _grc._missing_candidates_note(missing_count), opt_note),
+        note=_grc._join_notes(
+            preference_fallback_note,
+            _grc._short_history_note(short_history),
+            _grc._missing_candidates_note(missing_count),
+            opt_note,
+        ),
         cagr_lookback_years=cagr_lookback_years,
         risk_tolerance=risk_tolerance,
         max_weight_pct=round(max_weight * 100, 2),

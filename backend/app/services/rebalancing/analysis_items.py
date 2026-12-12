@@ -106,6 +106,8 @@ def _build_group_item(
     current_value = sum(m.current_value_krw * (m.leverage or 1.0) for m in members)
     current_weight_pct = (current_value / base_krw * 100) if base_krw > 0 else 0.0
     primary = members[0]
+    # 대표 종목이 상장 1년 미만이면 연환산이 없어 그룹 전체가 가중 CAGR에서 빠진다 — 같은 지수의 다른 1배 종목 것을 쓴다
+    history = next((m for m in members if m.cagr_10y_pct is not None and (m.leverage or 1.0) == 1.0), primary)
     annual_div_current = sum(m.annual_dividend_current_krw for m in members)
     if annual_div_current > 0 and current_value > 0:
         annual_div_target = annual_div_current * (target_value / current_value)
@@ -130,9 +132,9 @@ def _build_group_item(
         annual_dividend_current_krw=round(annual_div_current, 0),
         annual_dividend_target_krw=round(annual_div_target, 0),
         annual_dividend_diff_krw=round(annual_div_target - annual_div_current, 0),
-        return_10y_pct=primary.return_10y_pct,
-        cagr_10y_pct=primary.cagr_10y_pct,
-        actual_years_10y=primary.actual_years_10y,
+        return_10y_pct=history.return_10y_pct,
+        cagr_10y_pct=history.cagr_10y_pct,
+        actual_years_10y=history.actual_years_10y,
         group_key=str(_item_get(item, "group_key")),
         group_label=label,
         members=members,
