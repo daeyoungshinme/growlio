@@ -331,7 +331,7 @@ describe("PortfolioListSection - 모바일 바텀시트", () => {
     expect(screen.queryByRole("button", { name: "포트폴리오 B 선택" })).toBeNull();
     expect(screen.queryByRole("button", { name: "포트폴리오 순서 변경" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /다른 포트폴리오 보기 \(2개\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: /다른 포트폴리오 보기 \(1개\)/ }));
     const sheet = screen.getByRole("dialog", { name: "포트폴리오 선택" });
     fireEvent.click(within(sheet).getByRole("button", { name: "포트폴리오 B 선택" }));
 

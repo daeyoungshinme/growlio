@@ -41,14 +41,14 @@ export default function PortfolioItemRow({
   return (
     <div className="relative flex items-center gap-2">
       {item.ticker === CASH_TICKER ? (
-        <div className="flex-1 flex items-center gap-2 border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 rounded-lg px-3 py-2">
+        <div className="flex-1 min-w-0 flex items-center gap-2 border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 rounded-lg px-3 py-2">
           <span className="text-xs font-medium text-gray-500 dark:text-gray-400 bg-gray-200 dark:bg-gray-700 px-2 py-0.5 rounded-sm">
             현금
           </span>
           <span className="text-sm text-gray-700 dark:text-gray-300 flex-1">KRW 현금</span>
         </div>
       ) : item.market === KR_PROPERTY_MARKET ? (
-        <div className="flex-1 flex items-center gap-2 border border-amber-200 dark:border-amber-700/50 bg-amber-50 dark:bg-amber-900/20 rounded-lg px-3 py-2">
+        <div className="flex-1 min-w-0 flex items-center gap-2 border border-amber-200 dark:border-amber-700/50 bg-amber-50 dark:bg-amber-900/20 rounded-lg px-3 py-2">
           <span className="text-xs font-medium text-amber-700 bg-amber-200 px-2 py-0.5 rounded-sm">
             부동산
           </span>
@@ -57,7 +57,7 @@ export default function PortfolioItemRow({
           </span>
         </div>
       ) : item.ticker === CASH_EQUIVALENT_TICKER ? (
-        <div className="flex-1 flex items-center gap-2 border border-teal-200 dark:border-teal-700/50 bg-teal-50 dark:bg-teal-900/20 rounded-lg px-3 py-2">
+        <div className="flex-1 min-w-0 flex items-center gap-2 border border-teal-200 dark:border-teal-700/50 bg-teal-50 dark:bg-teal-900/20 rounded-lg px-3 py-2">
           <span className="text-xs font-medium text-teal-700 bg-teal-200 px-2 py-0.5 rounded-sm">
             현금성자산
           </span>
@@ -67,9 +67,10 @@ export default function PortfolioItemRow({
         </div>
       ) : item.ticker && item.name && !isEditing ? (
         /* 표시 모드: 종목 선택 완료 */
-        <div className="flex-1 flex items-center justify-between gap-2 border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 rounded-lg px-3 py-2">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className="text-sm font-semibold text-gray-800 dark:text-gray-50 truncate">
+        <div className="flex-1 min-w-0 flex items-center justify-between gap-2 border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 rounded-lg px-3 py-2">
+          {/* 좁은 화면에선 종목코드를 아래 줄로 — 한 줄이면 비중 칸과 삭제 버튼이 화면 밖으로 밀린다 */}
+          <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-2 min-w-0">
+            <span className="text-sm font-semibold text-gray-800 dark:text-gray-50 line-clamp-2 wrap-anywhere sm:line-clamp-1">
               {item.name}
             </span>
             <span className="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">
@@ -86,7 +87,7 @@ export default function PortfolioItemRow({
         </div>
       ) : (
         /* 검색 모드: 종목 입력/검색 */
-        <div className="flex-1 relative">
+        <div className="flex-1 min-w-0 relative">
           <input
             ref={(el) => onRegisterInputRef(idx, el)}
             className="w-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-50 placeholder:text-gray-400 dark:placeholder:text-gray-500 rounded-lg px-3 py-2.5 sm:py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
@@ -125,7 +126,7 @@ export default function PortfolioItemRow({
         min={0}
         max={100}
         step={0.1}
-        className="w-20 sm:w-24 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-50 rounded-lg px-3 py-2.5 sm:py-2 text-sm text-right focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+        className="shrink-0 w-20 sm:w-24 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-50 rounded-lg px-3 py-2.5 sm:py-2 text-sm text-right focus:outline-hidden focus:ring-2 focus:ring-blue-500"
         placeholder="%"
         value={item.weight || ""}
         onChange={(e) => onUpdateWeight(idx, parseFloat(e.target.value) || 0)}
@@ -133,7 +134,7 @@ export default function PortfolioItemRow({
       <button
         onClick={() => onRemove(idx)}
         aria-label="항목 삭제"
-        className={`${TOUCH_TARGET_MIN_MOBILE_ONLY} p-1.5 text-gray-400 dark:text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors`}
+        className={`${TOUCH_TARGET_MIN_MOBILE_ONLY} shrink-0 p-1.5 text-gray-400 dark:text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors`}
       >
         <Trash2 size={15} />
       </button>

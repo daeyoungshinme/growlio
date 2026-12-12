@@ -67,3 +67,33 @@ describe("AlertAutoModeSection 계좌별 전환 2단계 확인 (plans/156 D)", (
     expect(button?.disabled).toBe(true);
   });
 });
+
+describe("AlertAutoModeSection 거래 방식 (plans/222)", () => {
+  const raw = form as unknown as Record<string, unknown>;
+  afterEach(() => {
+    raw.triggerCondition = "";
+    raw.isDcaPreset = "";
+    raw.dcaAmountKrw = "";
+  });
+
+  it("정액 적립식이면 해당하는 설정이 없어 제목도 숨긴다", () => {
+    Object.assign(raw, {
+      triggerCondition: "SCHEDULE_ONLY",
+      isDcaPreset: true,
+      dcaAmountKrw: 3_000_000,
+    });
+    renderSection();
+    expect(screen.queryByText("거래 방식")).toBeNull();
+  });
+
+  it("적립 금액이 없으면 최소 거래 금액과 함께 보인다", () => {
+    Object.assign(raw, {
+      triggerCondition: "SCHEDULE_ONLY",
+      isDcaPreset: true,
+      dcaAmountKrw: null,
+    });
+    renderSection();
+    expect(screen.getByText("거래 방식")).toBeDefined();
+    expect(screen.getByLabelText(/최소 거래 금액/)).toBeDefined();
+  });
+});

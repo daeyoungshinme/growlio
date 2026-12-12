@@ -276,7 +276,7 @@ export default function UnifiedPortfolioEditor({
                 ))}
               </div>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
-                백테스팅에는 영향 없음. 현금·부동산·현금성 자산 항목은 백테스팅에서 자동 제외됩니다.
+                백테스트에는 영향이 없어요. 백테스트는 부동산을 빼고, 현금은 수익 0으로 계산해요.
               </p>
             </div>
 
@@ -321,7 +321,7 @@ export default function UnifiedPortfolioEditor({
 
             {/* 종목 목록 */}
             <div>
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 mb-2">
                 <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">
                   종목 및 비중
                 </h3>

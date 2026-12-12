@@ -137,8 +137,9 @@ export default function PortfolioManageTab({
   const [searchParams, setSearchParams] = useSearchParams();
   const openAlertParam = searchParams.get("openAlert");
   const openAlertRequested = openAlertParam === "1" || openAlertParam === "dca";
+  // URL 값을 먼저 쓴다 — 새로 연 앱(푸시·새로고침)은 목록이 오기 전이라 selectedPortfolioId가 아직 비어 있다
   const [alertModalPortfolioId, setAlertModalPortfolioId] = useState<string | null>(() =>
-    openAlertRequested && selectedPortfolioId ? selectedPortfolioId : null,
+    openAlertRequested ? (searchParams.get("portfolioId") ?? selectedPortfolioId ?? null) : null,
   );
   const [alertInitialPreset, setAlertInitialPreset] = useState<"dca" | undefined>(() =>
     openAlertParam === "dca" ? "dca" : undefined,
@@ -346,14 +347,16 @@ export default function PortfolioManageTab({
       {alertModalPortfolioId &&
         (() => {
           const alertPortfolio = sortedPortfolios.find((p) => p.id === alertModalPortfolioId);
+          // 목록이 와야 계좌별 설정 여부를 안다 — 모르는 채 열면 전체 알림 화면이 잘못 뜬다
+          if (!alertPortfolio) return null;
           return (
             <Suspense fallback={null}>
               <RebalancingAlertModalRouter
                 key={alertModalPortfolioId}
                 portfolioId={alertModalPortfolioId}
-                portfolioName={alertPortfolio?.name ?? ""}
-                alertScope={alertPortfolio?.alert_scope}
-                accountIds={alertPortfolio?.account_ids ?? null}
+                portfolioName={alertPortfolio.name}
+                alertScope={alertPortfolio.alert_scope}
+                accountIds={alertPortfolio.account_ids ?? null}
                 accounts={accounts}
                 initialPreset={alertInitialPreset}
                 onClose={() => {

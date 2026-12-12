@@ -102,7 +102,7 @@ export function RebalancingFinalConfirmDialog({
                   {o.name}
                 </span>
                 <span className="shrink-0 text-right text-gray-700 dark:text-gray-300">
-                  {o.quantity}주
+                  {o.quantity.toLocaleString("ko-KR")}주
                   {o.order_type === "LIMIT" && o.limit_price != null && (
                     <>
                       {" · "}

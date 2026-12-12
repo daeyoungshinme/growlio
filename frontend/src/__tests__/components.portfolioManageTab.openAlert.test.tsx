@@ -82,6 +82,28 @@ describe("PortfolioManageTab — 자동화 설정 모달 단일 호스트(openAl
     expect(await screen.findByTestId("alert-modal")).toHaveAttribute("data-portfolio-id", "p1");
   });
 
+  it("포트폴리오 목록이 오기 전(새로 연 앱)이라 선택값이 비어 있어도 URL의 포트폴리오로 연다", async () => {
+    renderWithProviders(
+      <MemoryRouter initialEntries={["/rebalancing?portfolioId=p1&openAlert=1"]}>
+        <PortfolioManageTab selectedPortfolioId={undefined} onAnalyze={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId("alert-modal")).toHaveAttribute("data-portfolio-id", "p1");
+  });
+
+  it("목록에 없는 포트폴리오(삭제됨)면 빈 설정 창을 띄우지 않는다", async () => {
+    renderWithProviders(
+      <MemoryRouter initialEntries={["/rebalancing?portfolioId=gone&openAlert=1"]}>
+        <PortfolioManageTab selectedPortfolioId="p1" onAnalyze={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId("portfolio-list");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.queryByTestId("alert-modal")).not.toBeInTheDocument();
+  });
+
   it("마운트 이후 들어온 요청(분석 패널)도 열고, 닫은 뒤 같은 포트폴리오로 재요청해도 다시 연다", async () => {
     renderWithProviders(
       <MemoryRouter initialEntries={["/rebalancing"]}>

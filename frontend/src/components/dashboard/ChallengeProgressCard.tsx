@@ -31,10 +31,11 @@ export default function ChallengeProgressCard({ challenges }: Props) {
         <Flame size={16} className="text-orange-500 dark:text-orange-400" aria-hidden="true" />
       </div>
       <div className="flex-1 min-w-0">
-        <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-200 truncate">
-          {primary.title}
+        <h2 className="flex text-sm font-semibold text-gray-800 dark:text-gray-200">
+          {/* 제목만 줄인다 — 같이 자르면 다른 챌린지가 더 있다는 표시가 사라진다 */}
+          <span className="truncate">{primary.title}</span>
           {active.length > 1 && (
-            <span className="font-normal text-gray-500 dark:text-gray-400">
+            <span className="shrink-0 whitespace-pre font-normal text-gray-500 dark:text-gray-400">
               {` 외 ${active.length - 1}개`}
             </span>
           )}

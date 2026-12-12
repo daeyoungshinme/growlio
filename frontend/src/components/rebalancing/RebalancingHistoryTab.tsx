@@ -67,7 +67,9 @@ const DIRECT_ACTION_LABEL: Record<string, string> = {
 function directOrderText(line: DirectOrderLine): string {
   const who = line.name || line.ticker || "종목";
   const what = DIRECT_ACTION_LABEL[line.action] ?? line.action;
-  return line.quantity ? `${who} ${what} ${line.quantity}주` : `${who} ${what}`;
+  return line.quantity
+    ? `${who} ${what} ${line.quantity.toLocaleString("ko-KR")}주`
+    : `${who} ${what}`;
 }
 
 function ExecutionRow({ item }: { item: RebalancingExecutionSummary }) {
@@ -99,7 +101,7 @@ function ExecutionRow({ item }: { item: RebalancingExecutionSummary }) {
           </span>
           {/* 직접 주문은 한 건이라 실행 전략(매도+매수 등) 대신 무슨 주문인지 보인다 */}
           {item.triggered_by === "DIRECT" && item.direct_order && (
-            <span className="text-xs text-gray-600 dark:text-gray-300">
+            <span className="text-xs break-keep text-gray-600 dark:text-gray-300">
               {directOrderText(item.direct_order)}
             </span>
           )}

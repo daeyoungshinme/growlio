@@ -73,7 +73,8 @@ export function RebalancingPriceInput({
       {nativeVal > 0 && (
         <div className="text-xs text-gray-500 dark:text-gray-600 mt-0.5 text-right leading-tight">
           <div>
-            ≈ {fmtKrwOrDash(limitPriceKrw(nativeVal, market, globalUsdRate))} × {qty}주
+            ≈ {fmtKrwOrDash(limitPriceKrw(nativeVal, market, globalUsdRate))} ×{" "}
+            {qty.toLocaleString("ko-KR")}주
           </div>
           <div>= {fmtKrwOrDash(estKrw)}</div>
         </div>
