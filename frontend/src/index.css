@@ -28,6 +28,15 @@
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+
+  /* 한국어 문장은 단어 중간("차/이", "않습니/다")에서 끊지 않는다 — 기본값은 글자 단위로 줄을 바꾼다 */
+  h1,
+  h2,
+  h3,
+  p {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
 }
 
 @utility card {

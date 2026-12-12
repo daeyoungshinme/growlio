@@ -53,7 +53,7 @@ function PortfolioDriftRow({
     >
       <div className="flex items-center gap-2 w-full">
         <span className={`w-2 h-2 rounded-full shrink-0 ${TIMING_DOT[timing]}`} />
-        <span className="text-sm font-medium text-gray-700 dark:text-gray-300 flex-1 truncate min-w-0">
+        <span className="text-sm font-medium text-gray-700 dark:text-gray-300 flex-1 min-w-0 break-keep wrap-anywhere">
           {summary.portfolio_name}
         </span>
         <span

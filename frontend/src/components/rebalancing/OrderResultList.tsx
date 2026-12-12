@@ -36,7 +36,7 @@ export function OrderResultList({ results }: { results: ExecutionResult[] }) {
           key={result.account_id}
           className="border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden"
         >
-          <div className="bg-gray-100 dark:bg-gray-800/70 px-4 py-2.5 flex items-center justify-between">
+          <div className="bg-gray-100 dark:bg-gray-800/70 px-4 py-2.5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-gray-900 dark:text-white">
                 {result.account_name}
@@ -47,7 +47,7 @@ export function OrderResultList({ results }: { results: ExecutionResult[] }) {
                 </span>
               )}
             </div>
-            <span className="text-xs text-gray-700 dark:text-gray-300">
+            <span className="shrink-0 text-xs text-gray-700 dark:text-gray-300">
               <span className="text-green-600 dark:text-green-400 font-medium">
                 {result.success_count}건 성공
               </span>
@@ -78,7 +78,7 @@ export function OrderResultList({ results }: { results: ExecutionResult[] }) {
                   <div className="text-right shrink-0">
                     <StatusBadge status={o.status} />
                     <p className="text-gray-700 dark:text-gray-300 text-xs mt-0.5">
-                      {o.quantity}주
+                      {o.quantity.toLocaleString("ko-KR")}주
                     </p>
                   </div>
                 </div>
@@ -123,7 +123,7 @@ export function OrderResultList({ results }: { results: ExecutionResult[] }) {
               {result.orders.map((o, idx) => (
                 <tr key={idx} className="text-gray-900 dark:text-white">
                   <td className="px-3 py-2">
-                    <div className="font-medium truncate max-w-[120px]">{o.name}</div>
+                    <div className="font-medium max-w-[240px] break-keep">{o.name}</div>
                     <div className="text-gray-500 dark:text-gray-400 text-xs">{o.ticker}</div>
                   </td>
                   <td className="px-3 py-2 text-center">
@@ -148,7 +148,7 @@ export function OrderResultList({ results }: { results: ExecutionResult[] }) {
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right">{o.quantity}주</td>
+                  <td className="px-3 py-2 text-right">{o.quantity.toLocaleString("ko-KR")}주</td>
                   <td className="px-3 py-2 text-center">
                     <StatusBadge status={o.status} />
                   </td>

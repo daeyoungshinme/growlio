@@ -300,7 +300,7 @@ export default function PortfolioListSection({
             onClick={() => setSheetOpen(true)}
             className={`${TOUCH_HEIGHT_MIN} w-full flex items-center justify-center gap-1 text-sm font-medium text-blue-600 dark:text-blue-400 rounded-xl border border-dashed border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors`}
           >
-            <ArrowLeftRight size={14} /> 다른 포트폴리오 보기 ({portfolios.length}개)
+            <ArrowLeftRight size={14} /> 다른 포트폴리오 보기 ({portfolios.length - 1}개)
           </button>
         </>
       ) : (

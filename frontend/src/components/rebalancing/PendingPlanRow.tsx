@@ -191,7 +191,7 @@ export default function PendingPlanRow({
         {open && <PendingPlanItemsDetail items={leg.items} />}
 
         {waitingFx && (
-          <div className="flex items-center gap-4 mt-2">
+          <div className="flex flex-wrap items-center gap-x-4 mt-2 whitespace-nowrap">
             <button
               onClick={() => setConfirmingRetry(true)}
               disabled={isPending}

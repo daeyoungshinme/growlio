@@ -3,7 +3,7 @@ import type { OrderResult } from "@/api/rebalancing";
 export function SideBadge({ isBuy }: { isBuy: boolean }) {
   return (
     <span
-      className={`font-medium text-xs ${isBuy ? "text-red-600 dark:text-red-400" : "text-blue-600 dark:text-blue-400"}`}
+      className={`shrink-0 whitespace-nowrap font-medium text-xs ${isBuy ? "text-red-600 dark:text-red-400" : "text-blue-600 dark:text-blue-400"}`}
     >
       {isBuy ? "매수" : "매도"}
     </span>
