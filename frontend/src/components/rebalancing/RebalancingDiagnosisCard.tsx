@@ -95,7 +95,7 @@ export default function RebalancingDiagnosisCard({
       iconColorClassName={cfg.iconColor}
       title={
         // 선택 포트폴리오 기준(analysis.diagnosis_context) — 진단 탭의 "전체 자산 진단"과 구분(plans/64 S4)
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-2 whitespace-nowrap">
           <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">
             이 포트폴리오 진단
           </span>
@@ -106,7 +106,8 @@ export default function RebalancingDiagnosisCard({
       }
       headerRight={
         portfolioName && (
-          <span className="text-xs text-gray-400 dark:text-gray-500 truncate max-w-[40%]">
+          // 모바일은 자리가 없어 배지와 겹친다 — 바로 위 목록에 같은 이름이 있다
+          <span className="text-xs text-gray-400 dark:text-gray-500 hidden sm:block truncate max-w-60">
             {portfolioName}
           </span>
         )
