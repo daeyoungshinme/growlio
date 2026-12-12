@@ -84,6 +84,23 @@ class TestGroupAnalysis:
         assert {m.ticker for m in group.members} == {"VOO", "SPY", "360750"}
         assert all(m.shares_to_trade == 0 for m in group.members)
 
+    def test_group_return_falls_back_to_member_with_history(self):
+        """대표 종목이 상장 1년 미만이면 같은 지수의 1배 멤버 수익률을 쓴다(레버리지 제외, plans/219)."""
+        group = _sp500_group(100)
+        group["members"].insert(
+            0, {"ticker": "SSO", "market": "NYSE", "name": "SSO", "role": "LEVERAGED", "leverage": 2.0}
+        )
+        returns_map = {
+            ("VOO", "NYSE"): {"cumulative_return_pct": 10.0, "cagr_pct": None, "actual_years": 0.3},
+            ("SSO", "NYSE"): {"cumulative_return_pct": 900.0, "cagr_pct": 26.0, "actual_years": 10.0},
+            ("SPY", "NYSE"): {"cumulative_return_pct": 315.0, "cagr_pct": 15.3, "actual_years": 10.0},
+        }
+        overview = _overview([_pos("SPY", "NYSE", 300_000, 100_000)])
+        result = analyze_rebalancing(_portfolio([group]), overview, returns_map=returns_map)
+        item = result.items[0]
+        assert (item.return_10y_pct, item.cagr_10y_pct, item.actual_years_10y) == (315.0, 15.3, 10.0)
+        assert result.target_weighted_cagr_10y_pct == 15.3
+
     def test_group_underweight_buys_primary(self):
         portfolio = _portfolio([_sp500_group(100)])
         overview = _overview([_pos("SPY", "NYSE", 300_000, 100_000)], cash=700_000)

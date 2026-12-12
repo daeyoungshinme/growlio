@@ -4434,6 +4434,22 @@ class TestComputeWeightedExpectedMetrics:
         )
         assert expected_return == 10.0  # MISSING 제외 후 SPY 100%로 재정규화
 
+    def test_short_history_symbol_still_counts_toward_risk_and_dividend(self):
+        """상장 1년 미만이라 CAGR만 없는 종목 — 기대수익률에서만 빠지고 변동성·배당엔 남는다(plans/219)."""
+        random.seed(5)
+        bond = weekly_from_daily([random.gauss(0.0001, 0.001) for _ in range(252)])
+        new = dict(list(weekly_from_daily([random.gauss(0.001, 0.02) for _ in range(252)]).items())[-30:])
+        args = (["BOND", "NEW"], [60.0, 40.0])
+        rest = ({"BOND": 3.0, "NEW": 1.0}, {"BOND": bond, "NEW": new})
+
+        expected_return, dividend, volatility = compute_weighted_expected_metrics(*args, {"BOND": 3.0}, *rest)
+        _, dividend_full, volatility_full = compute_weighted_expected_metrics(*args, {"BOND": 3.0, "NEW": 46.0}, *rest)
+
+        assert expected_return == 3.0
+        assert (dividend, volatility) == (dividend_full, volatility_full)
+        # 전부 신규 상장이면 기대수익률만 비운다
+        assert compute_weighted_expected_metrics(*args, {}, *rest) == (None, dividend_full, volatility_full)
+
 
 class TestComputePortfolioExpectedMetrics:
     """`compute_portfolio_expected_metrics()` — 포트폴리오의 현재 목표 비중에 대한 지표 계산(적용 전 비교 미리보기)."""

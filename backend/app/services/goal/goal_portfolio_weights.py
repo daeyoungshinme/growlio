@@ -141,15 +141,16 @@ def compute_weighted_expected_metrics(
     과정 없이 바로 적용한 버전. "적용 전 비교 미리보기"에서 포트폴리오의 현재 목표 비중에 대해
     추천 비중과 같은 지표를 나란히 보여주기 위해 쓰인다.
 
-    시세·CAGR 데이터가 없는 종목은 수익률 0으로 치지 않고 계산에서 제외한 뒤 나머지
-    비중으로 재정규화한다. 유효 종목이 하나도 없으면 (None, None, None)을 반환한다.
+    시세가 없는 종목은 수익률 0으로 치지 않고 계산에서 제외한 뒤 나머지 비중으로 재정규화한다.
+    유효 종목이 하나도 없으면 (None, None, None)을 반환한다. CAGR만 없는 종목(상장 1년 미만)은
+    기대수익률 평균에서만 뺀다 — 변동성·배당에서도 빼면 신규 주식 ETF 비중만큼 위험이 사라져 보인다.
     """
     import numpy as np
 
     valid = [
         (sym, w)
         for sym, w in zip(symbols, weights_pct, strict=False)
-        if sym in returns_map and len(returns_map[sym]) >= MIN_RETURN_WEEKS and sym in cagr_by_symbol and w > 0
+        if sym in returns_map and len(returns_map[sym]) >= MIN_RETURN_WEEKS and w > 0
     ]
     if not valid:
         return None, None, None
@@ -164,10 +165,10 @@ def compute_weighted_expected_metrics(
     # 기대수익률은 "이미 정해진" 비중에 대한 실제 가중평균이므로(최적화 대상이 아님) 축소추정을
     # 적용하지 않는다 — 축소추정(CAGR)은 `_optimize_goal_portfolio`가 최적화 입력을 만들 때만
     # 쓰인다. 변동성(공분산)은 최적화 쪽 결과와 같은 척도로 비교되도록 동일하게 축소추정을 적용.
-    cagrs = np.array([cagr_by_symbol[s] for s in syms], dtype=float)
+    known = [(w, cagr_by_symbol[s]) for s, w in zip(syms, ws, strict=True) if s in cagr_by_symbol]
     dividends = np.array([dividend_by_symbol.get(s, 0.0) for s in syms], dtype=float)
 
-    expected_return = round(float(weights @ cagrs), 2)
+    expected_return = round(sum(w * c for w, c in known) / sum(w for w, _ in known), 2) if known else None
     expected_dividend = round(float(weights @ dividends), 2)
 
     cov_annual = _annualized_covariance(tuple(syms), returns_map)

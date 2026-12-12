@@ -221,7 +221,6 @@ async def _compute_age_based_recommendation(
     )
     filtered = _grc._candidates_with_cagr(candidate_dicts, cagr_map, dividend_map, equity_vs_other=True)
     short_history = _grc._short_history_names(candidate_dicts, cagr_map)
-    duplicate_index_note = _grc._join_notes(duplicate_index_note, _grc._short_history_note(short_history))
     # 주식 상한 구간(50대·60대+)도 안전자산이 없으면 상한을 지킬 수 없다 — 하한 구간과 똑같이 현금성을 넣는다
     has_equity_bound = equity_floor is not None or equity_ceiling is not None
     include_cash_equivalent = has_equity_bound and not _grc._has_real_safe_asset(filtered)
@@ -232,7 +231,7 @@ async def _compute_age_based_recommendation(
     real_count = sum(1 for c in filtered if c.symbol != _grc._CASH_EQUIVALENT_TICKER)
     if len(filtered) < _MIN_CANDIDATES or (real_count <= 1 and real_count < len(candidate_dicts)):
         no_data_result = _grc._no_recommendation(
-            "추천에 필요한 수익률 데이터를 가져오지 못했습니다",
+            _grc._no_data_note(len(candidate_dicts), filtered, short_history),
             required_dividend_yield_pct=required_dividend_yield_pct,
         )
         no_data_result.note = _grc._join_notes(duplicate_index_note, no_data_result.note)
@@ -270,7 +269,11 @@ async def _compute_age_based_recommendation(
             # age_default_dividend_note(명시적 목표가 아닌 연령대 기본값을 적용한 경우에만 존재)는
             # opt_note(옵티마이저의 배당 목표 달성 불가 fail-soft 안내)보다 앞에 붙인다.
             note=_grc._join_notes(
-                duplicate_index_note, _grc._missing_candidates_note(missing_count), age_default_dividend_note, opt_note
+                duplicate_index_note,
+                _grc._short_history_note(short_history),
+                _grc._missing_candidates_note(missing_count),
+                age_default_dividend_note,
+                opt_note,
             ),
             cagr_lookback_years=cagr_lookback_years,
             risk_tolerance=risk_tolerance,

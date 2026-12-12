@@ -344,6 +344,7 @@ _OVERALL_SCENARIOS: dict[str, dict[str, Any]] = {
     "overall_short_history_candidate": {
         "settings": {"goal_candidate_tickers": [KODEX200, TIGER_SP500, KODEX_BOND, NEW_ETF]},
     },
+    "overall_only_short_history_left": {"settings": {"goal_candidate_tickers": [KODEX200, NEW_ETF]}},
     "overall_not_configured": {"settings": {"goal_amount": None, "retirement_target_year": None}},
     "overall_target_year_passed": {"settings": {"retirement_target_year": 2020}},
     "overall_already_achieved": {"settings": {"goal_amount": 10_000_000.0, "annual_dividend_goal": 300_000.0}},
@@ -390,6 +391,13 @@ async def test_fetch_failure_is_still_reported_next_to_short_history():
     assert "가져오지 못한 후보 1개" in result.note
 
 
+async def test_too_few_candidates_with_a_fetch_failure_says_so():
+    """조회 실패가 섞여 있으면 다시 시도할 이유가 있으므로 '후보를 추가하라'고 하지 않는다."""
+    settings_row = _overall_settings(goal_candidate_tickers=[NEW_ETF, UNKNOWN_A])
+    result = await get_goal_recommendation(None, 30_000_000.0, [], settings_row, _db())
+    assert "데이터를 가져오지 못했습니다" in result.note
+
+
 # ── 연령대별 ──────────────────────────────────────────────────────────────────
 
 
@@ -422,6 +430,7 @@ _AGE_SCENARIOS: dict[str, dict[str, Any]] = {
         "age_group": "FORTIES",
         "candidates": [KODEX200, TIGER_SP500, KODEX_BOND, NEW_ETF],
     },
+    "age_only_short_history_left": {"age_group": "FORTIES", "candidates": [KODEX200, NEW_ETF]},
     "age_no_candidates": {"age_group": "FORTIES", "candidates": []},
     "age_not_configured": {"age_group": None, "candidates": [KODEX200]},
 }
@@ -518,6 +527,10 @@ _HORIZON_SCENARIOS: dict[str, dict[str, Any]] = {
     "horizon_short_history_candidate": {
         "rows": [("LONG_TERM", "GENERAL", uuid.UUID(int=109)), ("SHORT_TERM", "IRP", uuid.UUID(int=106))],
         "candidates": [KODEX200, TIGER_SP500, KODEX_BOND, NEW_ETF],
+    },
+    "horizon_only_short_history_left": {
+        "rows": [("LONG_TERM", "IRP", uuid.UUID(int=103))],
+        "candidates": [KODEX200, NEW_ETF],
     },
     "horizon_no_tagged_accounts": {"rows": [], "candidates": [KODEX200, SPY]},
 }
