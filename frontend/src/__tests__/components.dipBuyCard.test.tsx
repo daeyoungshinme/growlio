@@ -134,8 +134,10 @@ describe("DipBuyCard", () => {
     expect(screen.getByText("지금 추매")).toBeInTheDocument();
     expect(screen.getAllByText("대기")).toHaveLength(2);
     expect(screen.getByText("계좌에 맞는 ETF 하나로 사세요")).toBeInTheDocument();
-    expect(screen.getByText("Invesco QQQ 1주")).toBeInTheDocument();
-    expect(screen.getByText("TIGER 미국나스닥100 9주")).toBeInTheDocument();
+    // 이름만 줄임표 대상 — 주수가 이름과 함께 잘리면 몇 주를 살지 알 수 없다(plans/221)
+    expect(screen.getByText("Invesco QQQ")).toHaveClass("truncate");
+    expect(screen.getByText("1주")).not.toHaveClass("truncate");
+    expect(screen.getByText("9주")).toBeInTheDocument();
     expect(screen.getByText(/약 \$500/)).toBeInTheDocument();
   });
 

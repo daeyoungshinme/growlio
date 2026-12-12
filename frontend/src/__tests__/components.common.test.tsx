@@ -294,4 +294,11 @@ describe("ToggleRow", () => {
     // 접근성 이름은 제목만
     expect(screen.getByRole("checkbox", { name: "월간 리포트" })).not.toBeChecked();
   });
+
+  it("켜짐 색을 다크 모드에도 따로 준다 — 없으면 켜도 꺼진 색으로 보인다 (plans/221)", () => {
+    render(<ToggleRow title="월간 리포트" checked onChange={vi.fn()} />);
+    expect(screen.getByRole("checkbox").nextElementSibling).toHaveClass(
+      "dark:peer-checked:bg-blue-600",
+    );
+  });
 });

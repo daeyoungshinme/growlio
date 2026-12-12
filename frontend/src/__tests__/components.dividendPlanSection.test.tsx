@@ -104,8 +104,8 @@ describe("DividendPlanSection — 배당 목표 추천 ETF 섹션", () => {
 
     // 기본 접힘(docs/plans/67 P1-14) — 펼쳐서 확인
     fireEvent.click(await screen.findByText("배당 목표를 더 빨리 달성하려면?"));
-    expect(screen.getByText("+3.00%")).toBeDefined(); // 목표 배당수익률
-    expect(screen.getByText("+1.80%")).toBeDefined(); // 기대 배당수익률
+    expect(screen.getByText("3.00%")).toBeDefined(); // 목표 배당수익률
+    expect(screen.getByText("1.80%")).toBeDefined(); // 기대 배당수익률
     expect(screen.getByText(/Nasdaq Equity Premium/)).toBeDefined();
     // 후보 추가는 목표 조정 › 추천에서만(계획 106 C1) — 여기는 요약 + 링크
     expect(screen.queryByText("후보에 추가")).toBeNull();

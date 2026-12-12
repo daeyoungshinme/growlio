@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { TOUCH_HEIGHT_MIN } from "@/constants/uiSizes";
 
+// 켜짐 색은 dark:에도 따로 준다 — 없으면 dark:bg-gray-700이 이겨 켜도 꺼진 것처럼 보인다
 const SWITCH_TRACK_CLASS =
-  "w-11 h-6 bg-gray-200 dark:bg-gray-700 peer-focus:ring-2 peer-focus:ring-blue-500 rounded-full peer peer-checked:bg-blue-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full";
+  "w-11 h-6 bg-gray-200 dark:bg-gray-700 peer-focus:ring-2 peer-focus:ring-blue-500 rounded-full peer peer-checked:bg-blue-600 dark:peer-checked:bg-blue-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full";
 
 interface ToggleRowProps {
   checked: boolean;

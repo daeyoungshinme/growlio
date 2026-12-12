@@ -120,14 +120,14 @@ export default function AchievementTable({
 
       {/* 데스크탑 테이블 */}
       <div className="hidden sm:block overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-sm whitespace-nowrap">
           <thead>
-            <tr className="text-xs text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-700">
-              <th className="text-left py-2 pr-3 font-medium">기간</th>
-              <th className="text-right py-2 px-3 font-medium">{projectedLabel}</th>
-              <th className="text-right py-2 px-3 font-medium">{actualLabel}</th>
-              <th className="text-right py-2 px-3 font-medium">계획 대비 달성률</th>
-              <th className="text-right py-2 pl-3 font-medium">차이</th>
+            <tr className="text-xs whitespace-normal break-keep text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-700">
+              <th className="text-left py-2 pr-2 font-medium">기간</th>
+              <th className="text-right py-2 px-2 font-medium">{projectedLabel}</th>
+              <th className="text-right py-2 px-2 font-medium">{actualLabel}</th>
+              <th className="text-right py-2 px-2 font-medium">계획 대비 달성률</th>
+              <th className="text-right py-2 pl-2 font-medium">차이</th>
             </tr>
           </thead>
           <tbody>
@@ -138,17 +138,17 @@ export default function AchievementTable({
                   key={row.key}
                   className="border-b border-gray-50 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800"
                 >
-                  <td className="py-2.5 pr-3 font-medium text-gray-800 dark:text-gray-200">
+                  <td className="py-2.5 pr-2 font-medium text-gray-800 dark:text-gray-200">
                     {row.label}
                   </td>
-                  <td className="py-2.5 px-3 text-right text-gray-600 dark:text-gray-400">
+                  <td className="py-2.5 px-2 text-right text-gray-600 dark:text-gray-400">
                     {fmtKrw(row.projected)}
                   </td>
-                  <td className="py-2.5 px-3 text-right text-gray-900 dark:text-gray-50 font-semibold">
+                  <td className="py-2.5 px-2 text-right text-gray-900 dark:text-gray-50 font-semibold">
                     {row.actual !== null ? fmtKrw(row.actual) : "—"}
                   </td>
                   <td
-                    className={`py-2.5 px-3 text-right font-bold ${
+                    className={`py-2.5 px-2 text-right font-bold ${
                       row.achievementPct !== null
                         ? pctColor(row.achievementPct)
                         : "text-gray-400 dark:text-gray-500"
@@ -157,7 +157,7 @@ export default function AchievementTable({
                     {row.achievementPct !== null ? `${row.achievementPct.toFixed(1)}%` : "—"}
                   </td>
                   <td
-                    className={`py-2.5 pl-3 text-right text-xs ${
+                    className={`py-2.5 pl-2 text-right text-xs ${
                       diff === null
                         ? "text-gray-400 dark:text-gray-500"
                         : diff >= 0

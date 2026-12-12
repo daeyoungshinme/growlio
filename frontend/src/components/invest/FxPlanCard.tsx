@@ -106,6 +106,12 @@ interface Props {
   onEditGoal?: () => void;
 }
 
+/** 1년 중 위치 — 높은 쪽을 "하위 83%"로 쓰면 낮다는 뜻으로 읽혀 절반을 넘으면 "상위"로 센다 */
+function percentileLabel(pct: number): string {
+  const rounded = Math.round(pct);
+  return rounded > 50 ? `상위 ${Math.max(1, 100 - rounded)}%` : `하위 ${rounded}%`;
+}
+
 function PositionBlock({ position }: { position: NonNullable<FxPlanData["position"]> }) {
   const span = position.high_1y - position.low_1y;
   const markerPct = span > 0 ? clampPct(((position.rate - position.low_1y) / span) * 100) : 50;
@@ -117,7 +123,7 @@ function PositionBlock({ position }: { position: NonNullable<FxPlanData["positio
           {fmtFxRate(position.rate)}
         </p>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${zone.className}`}>
-          {zone.text} · 하위 {position.percentile_1y.toFixed(0)}%
+          {zone.text} · {percentileLabel(position.percentile_1y)}
         </span>
       </div>
       <div>

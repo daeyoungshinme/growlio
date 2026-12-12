@@ -457,8 +457,10 @@ function DipBuyRuleView({
                   return (
                     <li key={`${etf.ticker}:${etf.market}`}>
                       <div className="flex justify-between gap-2">
-                        <span className="min-w-0 truncate">
-                          {etf.name} {etf.shares.toLocaleString("ko-KR")}주
+                        {/* 이름만 줄인다 — 같이 자르면 좁은 화면에서 몇 주인지가 사라진다 */}
+                        <span className="flex min-w-0 gap-1">
+                          <span className="truncate">{etf.name}</span>
+                          <span className="shrink-0">{etf.shares.toLocaleString("ko-KR")}주</span>
                         </span>
                         <span className="shrink-0">
                           {fmtKrw(etf.amount_krw)}

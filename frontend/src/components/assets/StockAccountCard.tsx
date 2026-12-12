@@ -102,7 +102,7 @@ export default function StockAccountCard({
             name={account.name}
             onSave={(name) => onEditName(account.id, name)}
             className="min-w-0"
-            textClassName="text-base font-semibold text-gray-900 dark:text-gray-50 truncate"
+            textClassName="text-base font-semibold text-gray-900 dark:text-gray-50 line-clamp-2 break-keep wrap-anywhere"
           />
           {/* 줄2: 기관명·계좌번호 (truncate, 항상 1줄) */}
           {(account.institution || accountNo) && (

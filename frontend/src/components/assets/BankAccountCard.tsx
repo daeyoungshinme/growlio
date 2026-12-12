@@ -40,7 +40,7 @@ export default function BankAccountCard({
           name={account.name}
           onSave={(name) => onEditName(account.id, name)}
           className="min-w-0"
-          textClassName="text-base font-semibold text-gray-900 dark:text-gray-50 truncate"
+          textClassName="text-base font-semibold text-gray-900 dark:text-gray-50 line-clamp-2 break-keep wrap-anywhere"
           pencilSize={16}
         />
         <div className="flex flex-wrap items-center gap-1.5 gap-y-1 mt-1 mb-1 min-w-0">
@@ -79,7 +79,9 @@ export default function BankAccountCard({
           </div>
         )}
         {account.notes && (
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1 truncate">{account.notes}</p>
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1 line-clamp-2 break-keep wrap-anywhere">
+            {account.notes}
+          </p>
         )}
       </div>
       <div className="flex items-center gap-1 shrink-0">

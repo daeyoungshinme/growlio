@@ -39,7 +39,9 @@ export function RealEstateAccountCard({ account, onDelete, onEdit, isDeleting }:
             )}
           </div>
           {re?.address && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{re.address}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2 break-keep wrap-anywhere">
+              {re.address}
+            </p>
           )}
           {re?.purchase_date && (
             <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">

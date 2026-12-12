@@ -28,7 +28,7 @@ export default function SegmentedControl<T extends string>({
           type="button"
           aria-pressed={value === opt.value}
           onClick={() => onChange(opt.value)}
-          className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} ${stretch ? "flex-1 justify-center px-1.5 sm:px-3" : "px-3"} whitespace-nowrap text-xs rounded-md transition-colors ${
+          className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} ${stretch ? "flex-1 justify-center px-1.5 sm:px-3" : "px-3"} py-1.5 whitespace-nowrap text-xs rounded-md transition-colors ${
             value === opt.value
               ? "bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 font-medium shadow-xs"
               : "text-gray-500 dark:text-gray-400"

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ArrowRight, CalendarRange, Settings2, TrendingUp } from "lucide-react";
-import { fmtKrw, fmtMonth, fmtPct, localMonth } from "@/utils/format";
+import { fmtKrw, fmtMonth, fmtPctPlain, localMonth } from "@/utils/format";
 import { projectDividendGoal } from "@/utils/dividendGoalTimeline";
 import { monthAfter } from "@/utils/dcaScenarioProjection";
 import SkeletonCard from "@/components/common/SkeletonCard";
@@ -162,7 +162,9 @@ export default function DividendPlanSection({ onOpenSettings }: Props) {
                   <p className="text-xs text-gray-500 dark:text-gray-400 mb-0.5 leading-tight">
                     예상 연배당
                   </p>
-                  <p className="text-sm font-bold text-red-500">{fmtKrw(estimated_annual_krw)}</p>
+                  <p className="text-sm font-bold text-green-600 dark:text-green-400">
+                    {fmtKrw(estimated_annual_krw)}
+                  </p>
                 </div>
                 <div>
                   <p className="text-xs text-gray-500 dark:text-gray-400 mb-0.5 leading-tight">
@@ -188,7 +190,9 @@ export default function DividendPlanSection({ onOpenSettings }: Props) {
               </div>
               <div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">현재 예상 연배당</p>
-                <p className="text-xl font-bold text-red-500">{fmtKrw(estimated_annual_krw)}</p>
+                <p className="text-xl font-bold text-green-600 dark:text-green-400">
+                  {fmtKrw(estimated_annual_krw)}
+                </p>
                 <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
                   월 평균 {fmtKrw(estimated_monthly_krw)}
                 </p>
@@ -206,13 +210,13 @@ export default function DividendPlanSection({ onOpenSettings }: Props) {
                     목표 달성에 필요한 배당수익률
                   </p>
                   <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">
-                    {fmtPct(required_dividend_yield_pct)}
+                    {fmtPctPlain(required_dividend_yield_pct)}
                   </p>
                 </div>
                 <div>
                   <p className="text-xs text-gray-400 dark:text-gray-500">현재 예상 배당수익률</p>
                   <p className="text-sm font-semibold text-indigo-600 dark:text-indigo-400">
-                    {fmtPct(current_dividend_yield_pct)}
+                    {fmtPctPlain(current_dividend_yield_pct)}
                   </p>
                 </div>
               </div>
@@ -303,11 +307,11 @@ export default function DividendPlanSection({ onOpenSettings }: Props) {
           <p className="text-xs text-gray-600 dark:text-gray-300 mb-2">
             추천 비중의 기대 배당수익률{" "}
             <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-              {fmtPct(recommendation.expected_dividend_yield_pct)}
+              {fmtPctPlain(recommendation.expected_dividend_yield_pct)}
             </span>{" "}
             · 목표{" "}
             <span className="font-semibold text-gray-900 dark:text-gray-50">
-              {fmtPct(recommendation.required_dividend_yield_pct)}
+              {fmtPctPlain(recommendation.required_dividend_yield_pct)}
             </span>
           </p>
 

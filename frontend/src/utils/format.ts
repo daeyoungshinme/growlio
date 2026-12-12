@@ -181,6 +181,11 @@ export function fmtPct(n: number | null, digits = 2): string {
   return `${n >= 0 ? "+" : ""}${n.toFixed(digits)}%`;
 }
 
+/** 부호 없는 퍼센트 — 배당수익률처럼 증감이 아닌 비율. 예: 6.4 → "6.40%" */
+export function fmtPctPlain(n: number | null, digits = 2): string {
+  return n == null ? "—" : `${n.toFixed(digits)}%`;
+}
+
 /**
  * 홈 "전일 대비"의 기준 문구 — 기준일(YYYY-MM-DD, KST)이 어제면 "어제보다", 아니면 "M/D 대비"(주말·휴일 뒤)
  */

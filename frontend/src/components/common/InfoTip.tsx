@@ -92,7 +92,7 @@ export default function InfoTip({ content, label, children, className = "" }: Pr
         className={
           children
             ? `underline decoration-dotted decoration-gray-400 underline-offset-2 rounded-sm ${className}`
-            : `${TOUCH_TARGET_COMPACT_MOBILE_ONLY} -my-2 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 rounded-sm ${className}`
+            : `${TOUCH_TARGET_COMPACT_MOBILE_ONLY} inline-flex! -my-2 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 rounded-sm ${className}`
         }
       >
         {children ?? <Info size={14} aria-hidden="true" />}
