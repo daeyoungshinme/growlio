@@ -8,7 +8,7 @@
 세제유형별 투자 가능 시장/규제(IRP 안전자산 30% 하한 등)만으로 결과를 결정한다.
 
 공유 헬퍼(`_fetch_dividend_yields`/`_attach_dividend_yield`/`_suggest_for_dividend_goal`/
-`_fetch_market_signal_level`/`_equity_class_bounds`/`_cash_equivalent_daily_returns` +
+`_fetch_market_signal_level`/`_equity_class_bounds`/`_cash_equivalent_returns` +
 `_CASH_EQUIVALENT_*`/`_NON_BINDING_RETURN_FLOOR`/`_DEFAULT_CAGR_LOOKBACK_YEARS` 상수)는
 `_goal_recommendation_common.py`(`_grc`)에 있고 이 모듈이 `_grc.fn()` 모듈 참조로 호출한다.
 `get_horizon_recommendations` 소비자는 `api/v1/rebalancing.py`,
@@ -54,7 +54,7 @@ from app.services.goal.goal_horizon_policy import (
 )
 from app.services.goal.goal_portfolio_optimizer import _MIN_CANDIDATES
 from app.services.goal.goal_recommendation_service import refresh_recommendation_in_background
-from app.services.market_data.market_data_fetcher import fetch_yf_daily_returns
+from app.services.market_data.krw_series import fetch_weekly_krw_returns
 from app.services.market_data.price_service import get_historical_returns
 from app.services.portfolio.portfolio_service import (
     build_portfolio_overview,
@@ -176,7 +176,7 @@ async def _build_horizon_result(
     BOND/CASH 후보가 하나도 없을 때만** 포함시킨다 — 실보유 안전자산 후보가 있는데도 합성 후보를
     함께 넣으면, 분산·공분산이 정확히 0인 합성 후보가 MVO 목적함수(순수 분산 최소화) 상 항상
     우위를 점해 실제로는 절대 비중을 받지 못하고 합성 자산이 30% 전량을 가져가 버리기 때문이다
-    (`_cash_equivalent_daily_returns` 참고). 실보유 후보가 있으면 그 후보만으로, 없으면 합성
+    (`_cash_equivalent_returns` 참고). 실보유 후보가 있으면 그 후보만으로, 없으면 합성
     자산 100%로 안전자산 몫을 채운다.
 
     `preference_fallback_note`는 세제유형별 추종지수 선호 필터(`get_horizon_recommendations`)가
@@ -228,8 +228,10 @@ async def _build_horizon_result(
     if len(filtered) == 1:
         return _single_candidate_horizon_result(filtered[0], common, _combine_note)
 
-    returns_map = await _grc._fetch_candidate_returns(fetch_yf_daily_returns, filtered, include_cash_equivalent, cache)
-    # CAGR은 있어도 일별수익률이 모자란 채권은 옵티마이저에서 빠진다 — 그러면 IRP 안전자산 제약이 조용히 사라진다
+    returns_map = await _grc._fetch_candidate_returns(
+        fetch_weekly_krw_returns, filtered, include_cash_equivalent, cache
+    )
+    # CAGR은 있어도 주간 수익률이 모자란 채권은 옵티마이저에서 빠진다 — 그러면 IRP 안전자산 제약이 조용히 사라진다
     if is_irp and not include_cash_equivalent and _grc._ensure_safe_asset(filtered, returns_map):
         include_cash_equivalent = True
     missing_count = _grc._missing_candidate_count(len(eligible_candidates), filtered, returns_map)

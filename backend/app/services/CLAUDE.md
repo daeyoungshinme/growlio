@@ -31,8 +31,8 @@
 - `yahoo_price.py` — **브로커 잔고는 국내 market을 전부 "KOSPI"로 채운다** → `to_yf_symbol()`이 `_kosdaq_tickers`(FDR)로 `.KQ` 교정. 저장된 market은 매칭 키라 바꾸지 않음. pykrx 상장목록은 KRX 로그인 요구로 사용 불가
 - `price_sync_sources.py` — 국내 Naver/pykrx 폴백 (Yahoo 클라우드 IP 차단 대비). Naver `basic` 한 번으로 (현재가, 등락률)을 받는 `sync_naver_quote` — 현재가·등락률 경로가 받은 쪽 값을 서로의 캐시(같은 15분)에도 채운다
 - `stock_search_service.py` — 네이버(한글)/Yahoo(영문·티커) 검색
-- `krw_series.py` — 원화 주간 수익률·원화 종가 프레임(위험 지표·백테스트·효율 분석 공용, 심볼별 1일 캐시). **종가는 날짜로 맞추고 원화로 바꾼다 — 순번 정렬 금지**(같은 지수 SPY–TIGER 상관이 0.83 → 0.25로 사라진다). 환율이 없는 달러 종목은 결과에서 빠진다
-- `market_data_fetcher.py` — 팩터·리스크용 배치 수익률 (개별 현재가와 별개)
+- `krw_series.py` — 원화 주간 수익률·원화 종가 프레임(위험 지표·백테스트·효율 분석·목표 추천 공용, 심볼별 1일 캐시). **종가는 날짜로 맞추고 원화로 바꾼다 — 순번 정렬 금지**(같은 지수 SPY–TIGER 상관이 0.83 → 0.25로 사라진다). 환율이 없는 달러 종목은 결과에서 빠진다
+- `market_data_fetcher.py` — 팩터·리스크용 배치 종가·`.info` (개별 현재가와 별개)
 - `daily_change.py` — 종목 현황 전일 대비 등락률(국내 Naver `fluctuationsRatio` → Yahoo 5일 마지막 두 종가). **0%도 값**이라 캐시 쓰기를 `if pct:`로 거르지 말 것, 해외는 현지 통화 기준. 못 받는 종목은 미스 표식(`resolve_misses`)으로 건너뛴다 — 없으면 캐시된 종목을 뺀 나머지만 Yahoo로 가 빈 결과가 공용 서킷 실패로 쌓인다
 - `fx_history.py` — 지난 날짜 USD/KRW 종가(그날 이하 최근 거래일, 7일 캐시 — 최근 3일은 일봉이 장중·지연일 수 있어 1시간). 장중값이 아닌 종가라 대략의 환산이다
 
@@ -72,8 +72,8 @@
 
 **기타**
 - `factor_service.py` · `insight_service.py` · `portfolio_optimizer.py`(효율 분석의 현재·목표 위험-수익 위치 — 두 위치를 **같은 종목 집합의 추정치 한 벌**로 계산, `shrink_expected_returns`엔 % 단위로 넘긴다)
-- `risk_service.py` — 진단 위험 지표. 종가를 **날짜로** 맞추고(국내·미국 휴장일 차이) 미국 상장은 `USDKRW=X`로 원화 환산, 증권 계좌 예수금은 수익률 0 자산, 베타는 주간 수익률. `fetch_yf_daily_returns`(날짜 없는 list)를 다시 쓰면 순번 정렬 버그가 돌아온다
-- `estimation.py` — Ledoit-Wolf 공분산·James-Stein 기대수익률 축소(고정 노이즈분산 사용 — 표본분산 재사용 시 축소 상쇄 버그). `goal/goal_portfolio_optimizer`·`portfolio_optimizer` 공용이라 평면
+- `risk_service.py` — 진단 위험 지표. 종가를 **날짜로** 맞추고(국내·미국 휴장일 차이) 미국 상장은 `USDKRW=X`로 원화 환산, 증권 계좌 예수금은 수익률 0 자산, 베타는 주간 수익률. 날짜 없는 수익률 list로 되돌리면 순번 정렬 버그가 돌아온다
+- `estimation.py` — Ledoit-Wolf 공분산·James-Stein 기대수익률 축소(고정 노이즈분산 사용 — 표본분산 재사용 시 축소 상쇄 버그, 변동 0인 합성 현금은 축소에서 뺀다 — 넣으면 행렬이 NaN). `goal/goal_portfolio_optimizer`·`portfolio_optimizer` 공용이라 평면
 - `action_items_service.py` — 홈 "지금 할 일" 최대 5건, 소스별 실패 격리. `REBALANCE_GROUP_ID`·`TIMING_LABEL`은 프론트(`api/dashboard.ts`·`rebalancingTiming`)와 같은 값. `RECOMMENDATION_DRIFT`는 **캐시에 있는 추천만**(`peek_drifted_portfolios` — 홈에서 계산 안 함), 적용한 추천 종류를 저장하지 않으므로 캐시된 추천 **모두와** 3%p 넘게 다를 때만. 세금 소스만 15분 캐시 — 세금 입력이 바뀌는 새 경로는 `invalidate_tax_action_items_cache`도 부를 것
 - `usage_service.py` — 화면 사용 횟수 upsert(복합 PK `user_id·day·screen`, `count` 가산)·기간 요약. 키 형식은 `schemas/usage.SCREEN_KEY_PATTERN`(정해진 접두사만, 프론트 `utils/usageTracking`과 같게), 사용자·하루 키 `MAX_SCREENS_PER_DAY`(넘는 새 키는 버림)
 - `scheduler_health_service.py` — 스케줄러 하트비트·중단 구간(`app_state` 전역 키 2개, 20분 이상 간격만 중단). **하트비트를 쓰는 비운영 서버만 키에 `:<app_env>` 접미사**(`state_keys`) — 공유 DB를 가리키는 로컬이 하트비트를 쓰면 운영 슬립을 가린다. `SCHEDULER_SCOPE` broker·off는 하트비트를 안 써서 운영 기록을 읽는다(`reads_production_record` — 제 키를 읽으면 "중단"이 상시 뜬다). 조회는 마지막 하트비트가 오래됐으면 진행 중 구간을 더한다(깨어난 직후 첫 기록 전 요청). 홈 `AUTOMATION_PAUSED`는 중단 구간이 AUTO 실행 기회를 통째로 삼킨 날이 있을 때만(`missed_auto_run_days` — 잡과 같은 tick 조건을 다시 세운다. 무료 플랜은 슬립이 상시라 "중단 있음"만으로 띄우면 늘 뜬다). 시작점은 알림 `auto_enabled_at`(AUTO 전환·재활성·실행 날짜/시각 변경 때 `rebalancing_alerts._apply_alert_fields`가 찍음, 없으면 `created_at`)

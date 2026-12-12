@@ -38,6 +38,7 @@ from app.services.goal.goal_age_recommendation_service import get_age_based_reco
 from app.services.goal.goal_horizon_recommendation_service import get_horizon_recommendations
 from app.services.goal.goal_portfolio_optimizer import _optimize_goal_portfolio
 from app.services.goal.goal_recommendation_service import get_goal_recommendation
+from tests.return_series_helpers import weekly_from_daily
 
 _SNAPSHOT_PATH = Path(__file__).parent / "snapshots" / "goal_recommendation.json"
 _UPDATE = os.environ.get("UPDATE_GOAL_SNAPSHOTS") == "1"
@@ -118,22 +119,22 @@ _DIVIDEND: dict[tuple[str, str], float] = {
 _LOW_VOL_SYMBOLS = {"153130.KS", "114260.KS", "357870.KS", "BND"}
 
 
-def _daily_returns(symbol: str) -> list[float]:
+def _weekly_returns(symbol: str) -> dict[str, float]:
     seed = zlib.crc32(symbol.encode())
     rng = random.Random(seed)
     if symbol in _LOW_VOL_SYMBOLS:
         mean, vol = 0.00012, 0.0008 + (seed % 5) * 0.0001
     else:
         mean, vol = 0.0002 + (seed % 7) * 0.0001, 0.006 + (seed % 11) * 0.001
-    return [rng.gauss(mean, vol) for _ in range(252)]
+    return weekly_from_daily([rng.gauss(mean, vol) for _ in range(252)])
 
 
 async def _fake_historical_returns(tickers, cache=None, years=10):
     return {tm: {"cagr_pct": round(_CAGR[tm] + (years - 10) * 0.2, 2)} for tm in tickers if tm in _CAGR}
 
 
-def _fake_daily_returns(symbols):
-    return {s: _daily_returns(s) for s in symbols}
+def _fake_weekly_returns(symbols):
+    return {s: _weekly_returns(s) for s in symbols}
 
 
 async def _fake_dividend_yields(cache, tickers):
@@ -240,11 +241,11 @@ def _fixed_environment(market_signal_level):
         patch(f"{_GRC}._fetch_dividend_yields", AsyncMock(side_effect=_fake_dividend_yields)),
         patch(f"{_GRS}.months_until_year_end", side_effect=_months_until_year_end),
         patch(f"{_GRS}.get_historical_returns", AsyncMock(side_effect=_fake_historical_returns)),
-        patch(f"{_GRS}.fetch_yf_daily_returns", side_effect=_fake_daily_returns),
+        patch(f"{_GRS}.fetch_weekly_krw_returns", side_effect=_fake_weekly_returns),
         patch(f"{_AGE}.get_historical_returns", AsyncMock(side_effect=_fake_historical_returns)),
-        patch(f"{_AGE}.fetch_yf_daily_returns", side_effect=_fake_daily_returns),
+        patch(f"{_AGE}.fetch_weekly_krw_returns", side_effect=_fake_weekly_returns),
         patch(f"{_HOR}.get_historical_returns", AsyncMock(side_effect=_fake_historical_returns)),
-        patch(f"{_HOR}.fetch_yf_daily_returns", side_effect=_fake_daily_returns),
+        patch(f"{_HOR}.fetch_weekly_krw_returns", side_effect=_fake_weekly_returns),
     ):
         yield
 
@@ -588,7 +589,7 @@ def test_optimizer_snapshot(name):
     symbols, tickers, cagrs, dividends = _optimizer_inputs(s["cands"])
     if "cagr_override" in s:
         cagrs = [s["cagr_override"]] * len(cagrs)
-    returns_map = {} if s.get("drop_returns") else {sym: _daily_returns(sym) for sym in symbols}
+    returns_map = {} if s.get("drop_returns") else {sym: _weekly_returns(sym) for sym in symbols}
     result = _optimize_goal_portfolio(
         symbols,
         tickers,

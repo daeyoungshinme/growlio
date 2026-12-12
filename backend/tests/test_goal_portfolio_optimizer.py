@@ -13,6 +13,7 @@ from app.services.goal.goal_portfolio_optimizer import (
     _dividend_floor_constraint,
     _optimize_goal_portfolio,
 )
+from tests.return_series_helpers import weekly_from_daily
 
 
 class TestDividendFloorConstraintGroupBudget:
@@ -89,7 +90,7 @@ class TestOptimizeGoalPortfolioDividendEquityFloorInteraction:
         반영한 사전검증이 배당 제약만 조용히 드롭하고 정상 추천을 반환해야 한다."""
         random.seed(42)
         symbols, tickers, cagrs, is_equity, dividend_yields = self._candidates()
-        returns_map = {s: [random.gauss(0.0003, 0.008) for _ in range(252)] for s in symbols}
+        returns_map = {s: weekly_from_daily([random.gauss(0.0003, 0.008) for _ in range(252)]) for s in symbols}
 
         items, expected_return, expected_vol, note = _optimize_goal_portfolio(
             symbols,
@@ -116,7 +117,7 @@ class TestOptimizeGoalPortfolioDividendEquityFloorInteraction:
         """equity_floor와 함께라도 실제 달성 가능한 범위의 배당 목표는 그대로 제약으로 반영된다."""
         random.seed(42)
         symbols, tickers, cagrs, is_equity, dividend_yields = self._candidates()
-        returns_map = {s: [random.gauss(0.0003, 0.008) for _ in range(252)] for s in symbols}
+        returns_map = {s: weekly_from_daily([random.gauss(0.0003, 0.008) for _ in range(252)]) for s in symbols}
 
         items, expected_return, expected_vol, note = _optimize_goal_portfolio(
             symbols,
@@ -143,7 +144,7 @@ class TestOptimizeGoalPortfolioDividendEquityFloorInteraction:
         """equity_floor/ceiling이 전혀 없는 경우(전체 자산 기준 경로) 동작은 기존과 동일하다."""
         random.seed(42)
         symbols, tickers, cagrs, is_equity, dividend_yields = self._candidates()
-        returns_map = {s: [random.gauss(0.0003, 0.008) for _ in range(252)] for s in symbols}
+        returns_map = {s: weekly_from_daily([random.gauss(0.0003, 0.008) for _ in range(252)]) for s in symbols}
 
         items, expected_return, expected_vol, note = _optimize_goal_portfolio(
             symbols,
@@ -187,11 +188,11 @@ class TestDividendFallbackRetryOnTargetReturnConflict:
     def _returns_map(self):
         random.seed(5)
         return {
-            "QQQ": [random.gauss(0.0009, 0.013) for _ in range(252)],
-            "QQQM": [random.gauss(0.0009, 0.013) for _ in range(252)],
-            "VOO": [random.gauss(0.0006, 0.010) for _ in range(252)],
-            "SCHD": [random.gauss(0.0005, 0.009) for _ in range(252)],
-            "QLD": [random.gauss(0.0018, 0.026) for _ in range(252)],
+            "QQQ": weekly_from_daily([random.gauss(0.0009, 0.013) for _ in range(252)]),
+            "QQQM": weekly_from_daily([random.gauss(0.0009, 0.013) for _ in range(252)]),
+            "VOO": weekly_from_daily([random.gauss(0.0006, 0.010) for _ in range(252)]),
+            "SCHD": weekly_from_daily([random.gauss(0.0005, 0.009) for _ in range(252)]),
+            "QLD": weekly_from_daily([random.gauss(0.0018, 0.026) for _ in range(252)]),
         }
 
     def test_aggressive_with_dividend_goal_falls_back_instead_of_crashing(self):
@@ -266,7 +267,7 @@ class TestOptimizeGoalPortfolioMultiClassBounds:
 
     def _returns_map(self, symbols):
         random.seed(11)
-        return {s: [random.gauss(0.0004, 0.01) for _ in range(252)] for s in symbols}
+        return {s: weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]) for s in symbols}
 
     def test_bond_and_cash_ceilings_together_cap_each_class(self):
         """BOND<=30%, CASH<=20% 동시 설정 시 각 자산군이 자기 상한을 넘지 않아야 한다."""
@@ -300,9 +301,9 @@ class TestOptimizeGoalPortfolioMultiClassBounds:
         asset_classes = ["EQUITY", "BOND", "CASH"]
         random.seed(13)
         returns_map = {
-            "EQ1": [random.gauss(0.0004, 0.01) for _ in range(252)],
-            "BOND1": [random.gauss(0.0001, 0.0005) for _ in range(252)],  # 매우 저변동 — 무제한이면 쏠림
-            "CASH1": [random.gauss(0.00005, 0.0002) for _ in range(252)],  # 매우 저변동 — 무제한이면 쏠림
+            "EQ1": weekly_from_daily([random.gauss(0.0004, 0.01) for _ in range(252)]),
+            "BOND1": weekly_from_daily([random.gauss(0.0001, 0.0005) for _ in range(252)]),  # 저변동 — 쏠림 유발
+            "CASH1": weekly_from_daily([random.gauss(0.00005, 0.0002) for _ in range(252)]),  # 저변동 — 쏠림 유발
         }
 
         items, expected_return, expected_vol, note = _optimize_goal_portfolio(

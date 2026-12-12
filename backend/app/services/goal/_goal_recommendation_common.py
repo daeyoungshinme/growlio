@@ -9,10 +9,10 @@
 
 역방향 의존 없음 — 이 모듈은 goal_recommendation_service/age/horizon 어느 것도 import하지 않는다.
 
-세 진입점의 공통 계산 골격(설정 파싱 → CAGR 확보 후보 필터링 → 일별수익률 조회 → MVO)도
+세 진입점의 공통 계산 골격(설정 파싱 → CAGR 확보 후보 필터링 → 주간 수익률 조회 → MVO)도
 여기 있다(`_GoalCandidate`/`_candidates_with_cagr`/`_fetch_candidate_returns`/`_run_goal_optimizer` 등).
 배당 목표 처리(`_suggest_for_dividend_goal`·`_apply_dividend_suggestions` 등)는 `_goal_dividend_suggestions.py`.
-단, `get_historical_returns`·`fetch_yf_daily_returns`·`build_portfolio_overview` 같은 외부 조회는 각 진입점
+단, `get_historical_returns`·`fetch_weekly_krw_returns`·`build_portfolio_overview` 같은 외부 조회는 각 진입점
 모듈에서 호출한다 — 테스트가 그 이름을 진입점 모듈 경로로 patch하기 때문이다
 (`_fetch_candidate_returns`가 조회 함수를 인자로 받는 이유).
 """
@@ -44,21 +44,20 @@ from app.services.dividend.sync_sources import (
     sync_naver_stock_dividend_info,
     sync_yahoo_dividend_info,
 )
+from app.services.estimation import MIN_RETURN_WEEKS
 from app.services.goal.goal_portfolio_optimizer import (
     _MAX_WEIGHT,
-    _MIN_RETURN_DAYS,
     _optimize_goal_portfolio,
 )
+from app.services.market_data.krw_series import WeeklyReturns, get_weekly_krw_returns
 from app.services.market_data.yahoo_price import run_yf_bounded, to_yf_symbol
 from app.services.market_signal.market_signal_service import get_market_signal
 from app.utils.cache_keys import (
-    TTL_DAILY_RETURNS,
     TTL_GOAL_CANDIDATE_DIVIDEND_YIELD,
     TTL_GOAL_RECOMMENDATION,
     TTL_GOAL_RECOMMENDATION_INCOMPLETE,
     TTL_GOAL_RECOMMENDATION_STALE,
     CacheStoreType,
-    daily_returns_key,
     get_cached_json,
     goal_candidate_dividend_yield_key,
     set_cached_json,
@@ -85,12 +84,11 @@ _CASH_EQUIVALENT_CAGR_PCT = 3.0
 """CMA/파킹통장 평균 금리 가정치(%) — 실제 상품별로 상이하고 시세 데이터가 없어 고정값을 사용한다.
 CONSERVATIVE 리스크 성향은 required_return_pct 부등식 제약이 비구속적(_NON_BINDING_RETURN_FLOOR)이므로
 이 값은 비중 계산에 거의 영향을 주지 않고 주로 expected_return_pct 표시용으로 쓰인다."""
-_CASH_EQUIVALENT_RETURN_DAYS = 252
 
 
-def _cash_equivalent_daily_returns() -> list[float]:
-    """변동성 0으로 가정한 합성 일별수익률 시계열 — MVO 공분산 계산에 참여시키기 위함."""
-    return [_CASH_EQUIVALENT_CAGR_PCT / 100 / _CASH_EQUIVALENT_RETURN_DAYS] * _CASH_EQUIVALENT_RETURN_DAYS
+def _cash_equivalent_returns(returns_map: dict[str, WeeklyReturns]) -> WeeklyReturns:
+    """변동성 0으로 가정한 합성 현금성 자산의 수익률 — 다른 후보들과 같은 주 축에 0으로 채워 공통 주를 줄이지 않는다."""
+    return dict.fromkeys(sorted({week for series in returns_map.values() for week in series}), 0.0)
 
 
 async def _fetch_market_signal_level(cache: CacheStoreType) -> str | None:
@@ -320,31 +318,31 @@ def _has_real_safe_asset(candidates: list[_GoalCandidate]) -> bool:
     return any(c.asset_class != "EQUITY" for c in candidates)
 
 
-def _has_usable_safe_asset(candidates: list[_GoalCandidate], returns_map: dict[str, list[float]]) -> bool:
-    """옵티마이저까지 살아남는 실제 안전자산 후보가 있는지 — CAGR이 있어도 일별수익률이 모자라면 옵티마이저가 뺀다."""
+def _has_usable_safe_asset(candidates: list[_GoalCandidate], returns_map: dict[str, WeeklyReturns]) -> bool:
+    """옵티마이저까지 살아남는 실제 안전자산 후보가 있는지 — CAGR이 있어도 주간 수익률이 모자라면 옵티마이저가 뺀다."""
     return any(
-        c.asset_class != "EQUITY" and len(returns_map.get(c.symbol) or []) >= _MIN_RETURN_DAYS for c in candidates
+        c.asset_class != "EQUITY" and len(returns_map.get(c.symbol) or {}) >= MIN_RETURN_WEEKS for c in candidates
     )
 
 
-def _ensure_safe_asset(candidates: list[_GoalCandidate], returns_map: dict[str, list[float]]) -> bool:
+def _ensure_safe_asset(candidates: list[_GoalCandidate], returns_map: dict[str, WeeklyReturns]) -> bool:
     """안전자산 제약이 걸린 추천에서 쓸 수 있는 안전자산이 없으면 합성 현금성 후보를 넣는다. 넣었으면 True."""
     if _has_usable_safe_asset(candidates, returns_map):
         return False
     if not any(c.symbol == _CASH_EQUIVALENT_TICKER for c in candidates):
         candidates.append(_cash_equivalent_candidate())
-    returns_map[_CASH_EQUIVALENT_TICKER] = _cash_equivalent_daily_returns()
+    returns_map[_CASH_EQUIVALENT_TICKER] = _cash_equivalent_returns(returns_map)
     return True
 
 
 def _missing_candidate_count(
-    eligible_count: int, candidates: list[_GoalCandidate], returns_map: dict[str, list[float]]
+    eligible_count: int, candidates: list[_GoalCandidate], returns_map: dict[str, WeeklyReturns]
 ) -> int:
     """등록 후보 중 시세·수익률 데이터가 없어 계산에서 빠진 수(합성 현금성 후보는 세지 않는다)."""
     usable = sum(
         1
         for c in candidates
-        if c.symbol != _CASH_EQUIVALENT_TICKER and len(returns_map.get(c.symbol) or []) >= _MIN_RETURN_DAYS
+        if c.symbol != _CASH_EQUIVALENT_TICKER and len(returns_map.get(c.symbol) or {}) >= MIN_RETURN_WEEKS
     )
     return max(0, eligible_count - usable)
 
@@ -356,7 +354,7 @@ def _missing_candidates_note(missing: int) -> str | None:
 
 
 def _cash_equivalent_candidate() -> _GoalCandidate:
-    """시세 없는 합성 현금성 자산(CMA·파킹통장) 후보 — `_cash_equivalent_daily_returns()`와 짝."""
+    """시세 없는 합성 현금성 자산(CMA·파킹통장) 후보 — `_cash_equivalent_returns()`와 짝."""
     return _GoalCandidate(
         _CASH_EQUIVALENT_TICKER,
         (_CASH_EQUIVALENT_TICKER, _CASH_EQUIVALENT_NAME, _CASH_EQUIVALENT_MARKET),
@@ -367,46 +365,26 @@ def _cash_equivalent_candidate() -> _GoalCandidate:
 
 
 async def _fetch_candidate_returns(
-    fetch_daily_returns: Callable[[list[str]], dict[str, list[float]]],
+    fetch_weekly_returns: Callable[[list[str]], dict[str, WeeklyReturns]],
     candidates: list[_GoalCandidate],
     include_cash_equivalent: bool,
     cache: CacheStoreType = None,
-) -> dict[str, list[float]]:
-    """후보의 일별수익률을 조회하고, 합성 현금성 자산이 포함되면 그 합성 시계열을 더한다.
+) -> dict[str, WeeklyReturns]:
+    """후보의 원화 주간 수익률(주 마감일 키)을 조회하고, 합성 현금성 자산이 포함되면 그 합성 시계열을 더한다.
 
-    `fetch_daily_returns`는 호출 모듈의 `fetch_yf_daily_returns`를 넘긴다(모듈 docstring 참고).
-    심볼별 결과는 `TTL_DAILY_RETURNS`(1일) 전역 캐시를 공유한다 — 순차 `yf.download`(threads=False)가
-    추천 콜드 계산의 가장 느린 구간이었고, 기간별 추천은 조합마다 같은 심볼을 반복 조회했다.
-    조회에 실패해 결과에 없는 심볼은 캐싱하지 않는다(다음 요청에서 재시도).
+    `fetch_weekly_returns`는 호출 모듈의 `fetch_weekly_krw_returns`를 넘긴다(모듈 docstring 참고).
+    심볼별 1일 캐시는 `get_weekly_krw_returns`가 맡는다 — 기간별 추천은 조합마다 같은 심볼을 반복 조회한다.
     """
     real_symbols = [c.symbol for c in candidates if c.symbol != _CASH_EQUIVALENT_TICKER]
-    returns_map: dict[str, list[float]] = {}
-    if real_symbols:
-        cached = await asyncio.gather(*(get_cached_json(cache, daily_returns_key(s)) for s in real_symbols))
-        returns_map = {s: v for s, v in zip(real_symbols, cached, strict=True) if isinstance(v, list)}
-        missing = [s for s in real_symbols if s not in returns_map]
-        logger.info("goal_daily_returns_cache", hit=len(returns_map), miss=len(missing))
-        if missing:
-            fetched = await run_yf_bounded(fetch_daily_returns, missing)
-            returns_map.update(fetched)
-            for sym in missing:
-                if sym in fetched:
-                    await _cache_daily_returns(cache, sym, fetched[sym])
+    returns_map = await get_weekly_krw_returns(cache, real_symbols, fetch_weekly_returns)
     if include_cash_equivalent:
-        returns_map[_CASH_EQUIVALENT_TICKER] = _cash_equivalent_daily_returns()
+        returns_map[_CASH_EQUIVALENT_TICKER] = _cash_equivalent_returns(returns_map)
     return returns_map
-
-
-async def _cache_daily_returns(cache: CacheStoreType, symbol: str, returns: list[float]) -> None:
-    try:
-        await set_cached_json(cache, daily_returns_key(symbol), returns, TTL_DAILY_RETURNS)
-    except ValueError:  # NaN/Infinity 포함 — 캐싱만 건너뛰고 계산은 그대로
-        logger.warning("goal_daily_returns_cache_skipped", symbol=symbol)
 
 
 async def _run_goal_optimizer(
     candidates: list[_GoalCandidate],
-    returns_map: dict[str, list[float]],
+    returns_map: dict[str, WeeklyReturns],
     required_return_pct: float,
     *,
     max_weight: float,
