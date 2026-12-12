@@ -26,8 +26,8 @@ from app.core.database import release_read_connection
 from app.core.job_runner import report_handled_failure
 from app.services.accounts._snapshot_queries import latest_snapshot_rows
 from app.services.etf.index_exposure_service import get_index_exposure
-from app.services.market_data.fx_official import ensure_official_fx
-from app.services.market_data.krw_series import USDKRW_SYMBOL, build_krw_close_frame, weekly_returns
+from app.services.market_data.fx_official import USDKRW_SYMBOL, ensure_official_fx
+from app.services.market_data.krw_series import build_krw_close_frame, weekly_returns
 from app.services.market_data.market_data_fetcher import fetch_yf_close_series
 from app.services.market_data.yahoo_price import run_yf_bounded
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yf_symbol

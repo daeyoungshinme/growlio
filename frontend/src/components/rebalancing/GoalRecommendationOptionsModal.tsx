@@ -179,7 +179,7 @@ export default function GoalRecommendationOptionsModal({ onClose }: Props) {
 
         <div>
           <label htmlFor={`${uid}-cagr`} className={FORM_LABEL_XS}>
-            기대수익률(CAGR) 산출 기간
+            기대수익률(CAGR, 원화 기준) 산출 기간
           </label>
           <select
             id={`${uid}-cagr`}

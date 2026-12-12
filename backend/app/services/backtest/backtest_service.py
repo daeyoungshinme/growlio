@@ -38,10 +38,9 @@ from app.services.backtest.backtest_metrics import (
     late_listed_symbols,
     reference_dates,
 )
-from app.services.market_data.fx_official import ensure_official_fx
-from app.services.market_data.krw_series import USDKRW_SYMBOL, is_usd_symbol
+from app.services.market_data.fx_official import USDKRW_SYMBOL, ensure_official_fx
 from app.services.market_data.price_sync_sources import sync_pykrx_close_series, yf_symbol_to_krx_ticker
-from app.services.market_data.yahoo_price import run_yf_bounded, yf_download
+from app.services.market_data.yahoo_price import is_usd_symbol, run_yf_bounded, yf_download
 from app.services.market_data.yahoo_price import to_yf_symbol as _to_yf_symbol
 from app.utils.circuit_breaker import yahoo_circuit
 

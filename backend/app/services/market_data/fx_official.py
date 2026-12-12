@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from bisect import bisect_right
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,9 @@ if TYPE_CHECKING:
     import pandas as pd
 
 logger = structlog.get_logger()
+
+USDKRW_SYMBOL = "USDKRW=X"
+"""Yahoo 원/달러 심볼 — 공표 환율이 비는 최근 며칠과 폴백에만 쓴다."""
 
 _SERIES = "DEXKOUS"
 _START = date(1990, 1, 1)
@@ -65,6 +69,12 @@ def merge_official_rows(yahoo: list[tuple[str, float]]) -> list[tuple[str, float
         return sorted(yahoo)
     last = max(official)
     return sorted(official.items()) + sorted((d, r) for d, r in yahoo if d > last)
+
+
+def rates_on(fx_rows: list[tuple[str, float]], dates: list[str]) -> list[float]:
+    """각 날짜의 환율(없으면 직전 값, 첫 기록보다 앞이면 첫 값). `fx_rows`는 날짜순이고 비어 있지 않아야 한다."""
+    fx_dates = [d for d, _ in fx_rows]
+    return [fx_rows[max(bisect_right(fx_dates, d) - 1, 0)][1] for d in dates]
 
 
 def merge_official_series(yahoo: pd.Series | None) -> pd.Series | None:
