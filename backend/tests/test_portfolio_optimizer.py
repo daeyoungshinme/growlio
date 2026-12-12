@@ -74,3 +74,14 @@ def test_short_history_symbol_is_dropped_and_rest_renormalized():
 
 def test_no_prices_at_all():
     assert compute_risk_return_positions({"A": 1.0}, {"B": 1.0}, {}) == (None, None)
+
+
+def test_new_listing_does_not_shorten_other_holdings_return():
+    """석 달 된 종목이 섞여도 기존 종목의 기대수익률은 자기 1년 이력으로 낸다(plans/216 D3)."""
+    old = {f"2026-{i:03d}": (0.0 if i < 40 else 0.02) for i in range(52)}  # 앞 40주 0%, 최근 12주 주 2%
+    young = {f"2026-{i:03d}": 0.001 * (-1) ** i for i in range(40, 52)}
+    alone, _ = compute_risk_return_positions({"OLD": 1.0}, {"OLD": 1.0}, {"OLD": old})
+    mixed, _ = compute_risk_return_positions({"OLD": 1.0}, {"NEW": 1.0}, {"OLD": old, "NEW": young})
+    assert alone is not None
+    assert mixed is not None
+    assert mixed["return"] == alone["return"]

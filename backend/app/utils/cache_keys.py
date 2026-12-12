@@ -240,13 +240,14 @@ def dividend_info_key(ticker: str, market: str) -> str:
     return f"{_env_prefix()}dividend:info:{ticker}:{market}"
 
 
-_BACKTEST_VERSION = "v3"
+_BACKTEST_VERSION = "v4"
 
 
 def backtest_key(user_id: uuid.UUID, param_hash: str) -> str:
     """포트폴리오 백테스트 결과 캐시 키(사용자별). 버전은 무효화 패턴 `backtest:{user_id}:*` 안쪽에 둔다.
     v2: 중간 상장 종목은 상장 전 현금·응답에 계산 품질 안내 필드(plans/212).
-    v3: 원화 환산·현금 몫 유지(plans/215)."""
+    v3: 원화 환산·현금 몫 유지(plans/215).
+    v4: 환율을 연준 공표값으로, 목표에 현금이 있으면 현재 보유에도 예수금(plans/216)."""
     return f"{_env_prefix()}backtest:{user_id}:{_BACKTEST_VERSION}:{param_hash}"
 
 

@@ -432,3 +432,49 @@ class TestKrwBasisAndCash:
         assert result.dates[0] == d[30]
         assert result.fx_start_date == d[30]
         assert result.late_listed == []
+
+
+class TestRealPortfolioCash:
+    """목표에 현금이 있으면 현재 보유에도 예수금을 넣어 같은 기준으로 비교한다(plans/216 D2)."""
+
+    @staticmethod
+    def _db(mock_db, total_amount):
+        snap_exec = MagicMock()
+        snap_exec.all.return_value = [(uuid.uuid4(),)]
+        pos = SimpleNamespace(ticker="AAPL", market="NASDAQ", value_krw=600_000, current_price=None, qty=5)
+        pos_exec = MagicMock()
+        pos_exec.scalars.return_value.all.return_value = [pos]
+        mock_db.execute = AsyncMock(side_effect=[snap_exec, pos_exec])
+        mock_db.scalar = AsyncMock(return_value=total_amount)
+        return mock_db
+
+    @pytest.mark.asyncio
+    async def test_cash_is_added_only_when_requested(self, mock_db):
+        from app.services.backtest.backtest_service import _get_real_portfolio_holdings
+
+        stock_only = await _get_real_portfolio_holdings(uuid.uuid4(), self._db(mock_db, 1_000_000))
+        assert stock_only == [{"ticker": "AAPL", "market": "NASDAQ", "weight": 100.0}]
+
+        with_cash = await _get_real_portfolio_holdings(uuid.uuid4(), self._db(mock_db, 1_000_000), include_cash=True)
+        assert with_cash == [
+            {"ticker": "AAPL", "market": "NASDAQ", "weight": 60.0},
+            {"ticker": "CASH", "market": "KRW", "weight": 40.0},
+        ]
+
+    @pytest.mark.asyncio
+    async def test_negative_deposit_is_not_added(self, mock_db):
+        from app.services.backtest.backtest_service import _get_real_portfolio_holdings
+
+        holdings = await _get_real_portfolio_holdings(uuid.uuid4(), self._db(mock_db, 500_000), include_cash=True)
+        assert holdings == [{"ticker": "AAPL", "market": "NASDAQ", "weight": 100.0}]
+
+    def test_cash_row_is_simulated_as_cash_not_a_symbol(self):
+        from app.services.backtest.backtest_service import _all_investable_holdings, _simulate
+
+        items = [
+            {"ticker": "AAPL", "market": "NASDAQ", "weight": 60.0},
+            {"ticker": "CASH", "market": "KRW", "weight": 40.0},
+        ]
+        series, _ = _simulate("x", items, {"AAPL": [("d1", 100.0), ("d2", 50.0)]}, ["d1", "d2"])
+        assert series.values == [100.0, 70.0]
+        assert [h["ticker"] for h in _all_investable_holdings([], items)] == ["AAPL"]

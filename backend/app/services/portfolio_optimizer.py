@@ -43,7 +43,10 @@ def compute_risk_return_positions(
         rets = common_week_returns(valid, returns_map)
         if rets.shape[1] >= MIN_RETURN_WEEKS:
             # 축소추정의 노이즈 가정(5%p)은 % 단위다 — 소수로 넘기면 전 종목이 평균 하나로 뭉개진다
-            mean_pct = shrink_expected_returns(rets.mean(axis=1) * 52 * 100)
+            # 기대수익률은 종목마다 자기 이력 전체로 낸다 — 공통 주만 쓰면 상장 석 달 된 종목 하나가 나머지 종목의
+            # 1년 수익률까지 석 달치 연환산으로 바꾼다(plans/216 D3)
+            own_mean = np.array([np.mean(list(returns_map[s].values())) for s in valid])
+            mean_pct = shrink_expected_returns(own_mean * 52 * 100)
             cov = annualized_weekly_covariance(rets)
 
     def _position(weights: dict[str, float]) -> dict | None:

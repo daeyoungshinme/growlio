@@ -3,7 +3,8 @@
 함정:
 - 종가는 **날짜로** 맞춘다 — 한국·미국 휴장일이 달라 순번으로 짝지으면 다른 날 수익률이 섞여 상관이 사라진다
   (같은 S&P500인 SPY–TIGER 미국S&P500이 순번 0.25, 날짜·원화·주간 0.83).
-- 미국 상장 종목은 `USDKRW=X`를 곱해 원화로 본다(원화 투자자가 실제로 겪는 변동). 환율이 없으면 결과에서 뺀다.
+- 미국 상장 종목은 환율을 곱해 원화로 본다(원화 투자자가 실제로 겪는 변동). 환율은 `fx_official`(연준 공표) + 최근 며칠
+  Yahoo이고, 비동기 호출부가 `ensure_official_fx()`를 먼저 부른다. 환율이 없으면 결과에서 뺀다.
 - 시장 간 비교는 **주간** 수익률 — 장 시간차 때문에 같은 날 일간 상관은 과소 추정된다.
 """
 
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from app.services.market_data.fx_official import ensure_official_fx, merge_official_series
 from app.services.market_data.market_data_fetcher import fetch_yf_close_series
 from app.services.market_data.yahoo_price import run_yf_bounded
 from app.utils.cache_keys import (
@@ -77,7 +79,7 @@ def build_krw_close_frame(
     import pandas as pd
 
     fx_raw = closes.get(USDKRW_SYMBOL)
-    fx = normalize_index(fx_raw) if fx_raw is not None else None
+    fx = merge_official_series(normalize_index(fx_raw) if fx_raw is not None else None)
     columns: dict[str, pd.Series] = {}
     no_fx: list[str] = []
     for sym in symbols:
@@ -143,6 +145,7 @@ async def get_weekly_krw_returns(
     missing = [s for s in unique if s not in result]
     logger.info("weekly_returns_cache", hit=len(result), miss=len(missing))
     if missing:
+        await ensure_official_fx()
         fetched = await run_yf_bounded(fetch, missing)
         result.update(fetched)
         for sym in missing:
