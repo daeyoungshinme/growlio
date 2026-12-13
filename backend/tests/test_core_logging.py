@@ -1,6 +1,8 @@
 """app/core/logging.py의 시크릿 redaction 프로세서 테스트."""
 
+import io
 import logging
+import sys
 from unittest.mock import patch
 
 import structlog
@@ -108,6 +110,18 @@ class TestConfigureLogging:
             assert len(attached) == 1
         finally:
             yf_logger.filters = [f for f in yf_logger.filters if not isinstance(f, _DropBenignYFinance404)]
+
+    def test_piped_cp949_output_switches_to_utf8(self, monkeypatch):
+        """dev.sh의 `| tee`에서 cp949 스트림을 이미 잡고 있던 핸들러도 `—`가 든 로그를 쓸 수 있어야 한다."""
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp949")
+        handler = logging.StreamHandler(stream)
+        monkeypatch.setattr(sys, "stdout", stream)
+        with patch("app.core.logging.structlog.is_configured", return_value=True):
+            configure_logging()
+        handler.emit(logging.LogRecord("sql", logging.INFO, __file__, 0, "-- 배당 — 연도별", None, None))
+        stream.flush()
+        assert "배당 — 연도별" in raw.getvalue().decode("utf-8")
 
 
 class TestDropBenignYFinance404:
