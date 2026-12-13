@@ -8,6 +8,7 @@ ConsoleRenderer)을 그대로 사용한다. `configure_logging()`은 그 체인�
 
 import logging
 import re
+import sys
 
 import structlog
 
@@ -160,6 +161,17 @@ def _with_redaction(processors: list) -> list:
     return processors
 
 
+def _force_utf8_output() -> None:
+    """Windows에서 출력이 파이프·파일이면(dev.sh의 `| tee`) 기본 인코딩이 cp949라 `—`가 든 로그가 유실된다.
+
+    이미 만들어진 로깅 핸들러(uvicorn·SQLAlchemy echo)도 같은 스트림 객체를 쓰므로 제자리에서 바꾼다.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        if encoding != "utf8" and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
 def configure_logging() -> None:
     """앱 로거를 최초로 사용하기 전에 호출.
 
@@ -167,6 +179,7 @@ def configure_logging() -> None:
     `structlog.configure()`를 호출해두므로, 그 경우 여기서는 아무 것도 하지 않는다
     — 무조건 재설정하면 conftest의 설정을 덮어써 hang이 재발한다.
     """
+    _force_utf8_output()
     _quiet_yfinance_noise()
     if structlog.is_configured():
         return
