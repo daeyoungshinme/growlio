@@ -61,7 +61,7 @@ function toInputs(s: SettingsData, today: string): RetirementInputs | null {
   };
 }
 
-/** 입력한 뒤 물가를 반영해 금액이 달라졌으면 그 설명, 아니면 null */
+/** 입력한 뒤 물가를 반영해 **화면에 보이는 금액**이 달라졌으면 그 설명, 아니면 null(만원 미만 차이는 같은 숫자로 보인다) */
 function raisedNote(s: SettingsData, inputs: RetirementInputs): string | null {
   const parts = [
     {
@@ -77,7 +77,7 @@ function raisedNote(s: SettingsData, inputs: RetirementInputs): string | null {
       now: inputs.pensionMonthlyKrw,
     },
   ].flatMap(({ label, entered, setOn, now }) =>
-    entered && setOn && now !== entered
+    entered && setOn && fmtKrw(now) !== fmtKrw(entered)
       ? [`${label} ${fmtKrw(entered)}(${fmtMonth(setOn)} 입력) → ${fmtKrw(now)}`]
       : [],
   );

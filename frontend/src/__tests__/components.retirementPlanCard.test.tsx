@@ -206,6 +206,20 @@ describe("RetirementPlanCard", () => {
       expect(screen.queryByText(/입력한 뒤 오른 물가/)).not.toBeInTheDocument();
     });
 
+    it("만원 미만만 올라 같은 숫자로 보이면 올랐다고 안내하지 않는다", async () => {
+      // 1,236,000 → 1,240,000: 둘 다 "124만원"
+      fetchSettings.mockResolvedValue(
+        makeSettings({
+          retirement_expense_set_on: "2026-12-14",
+          retirement_pension_monthly_krw: 1_236_000,
+          retirement_pension_set_on: "2026-10-14",
+        }),
+      );
+      render();
+      expect(await screen.findByText(/연금은 65세부터 월 124만원/)).toBeInTheDocument();
+      expect(screen.queryByText(/입력한 뒤 오른 물가/)).not.toBeInTheDocument();
+    });
+
     it("다른 칸만 고치면 금액을 보내지 않는다(기준일 유지)", async () => {
       fetchSettings.mockResolvedValue(makeSettings(OLD));
       render();
