@@ -1,6 +1,7 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { numberFieldPayload } from "@/hooks/useEditableSettingsForm";
 
@@ -8,6 +9,8 @@ vi.mock("@/api/settings", () => ({
   fetchSettings: vi.fn(),
   updateGoalSettings: vi.fn().mockResolvedValue(undefined),
 }));
+
+vi.mock("@/api/invest", () => ({ fetchDCAAnalysis: vi.fn() }));
 
 vi.mock("@/utils/toast", () => ({ toast: vi.fn() }));
 
@@ -80,5 +83,69 @@ describe("useDividendPlanSettings 저장", () => {
     });
 
     expect(updateGoalSettings).toHaveBeenCalledWith({ annual_dividend_goal: undefined });
+  });
+});
+
+describe("useGoalSettings 저장 — 은퇴 연도", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function openWithPastYear() {
+    const { fetchSettings } = await import("@/api/settings");
+    const { fetchDCAAnalysis } = await import("@/api/invest");
+    vi.mocked(fetchSettings).mockResolvedValue({ retirement_target_year: 2020 } as never);
+    vi.mocked(fetchDCAAnalysis).mockResolvedValue({
+      settings: { monthly_deposit_amount: 500000 },
+      is_configured: true,
+    } as never);
+    const { useGoalSettings } = await import("@/hooks/useGoalSettings");
+    const Providers = createWrapper();
+    const { result } = renderHook(() => useGoalSettings(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <MemoryRouter>
+          <Providers>{children}</Providers>
+        </MemoryRouter>
+      ),
+    });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    await act(async () => {
+      await result.current.openEdit();
+    });
+    expect(result.current.form.retirement_target_year).toBe("2020");
+    return result;
+  }
+
+  async function savedPayload() {
+    const { updateGoalSettings } = await import("@/api/settings");
+    return vi.mocked(updateGoalSettings).mock.calls[0]?.[0];
+  }
+
+  it("지난 은퇴 연도를 안 고쳤으면 보내지 않는다(서버 422로 다른 목표까지 저장 실패)", async () => {
+    const result = await openWithPastYear();
+    act(() => result.current.setForm((f) => ({ ...f, monthly_deposit_amount: "700000" })));
+    await act(async () => {
+      await result.current.saveSettings();
+    });
+    const payload = await savedPayload();
+    expect(payload?.monthly_deposit_amount).toBe(700000);
+    expect(payload?.retirement_target_year).toBeUndefined();
+  });
+
+  it("고치거나 지운 은퇴 연도는 보낸다", async () => {
+    const changed = await openWithPastYear();
+    act(() => changed.current.setForm((f) => ({ ...f, retirement_target_year: "2050" })));
+    await act(async () => {
+      await changed.current.saveSettings();
+    });
+    expect((await savedPayload())?.retirement_target_year).toBe(2050);
+
+    vi.clearAllMocks();
+    const cleared = await openWithPastYear();
+    act(() => cleared.current.setForm((f) => ({ ...f, retirement_target_year: "" })));
+    await act(async () => {
+      await cleared.current.saveSettings();
+    });
+    expect((await savedPayload())?.retirement_target_year).toBeNull();
   });
 });

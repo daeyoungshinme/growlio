@@ -49,8 +49,8 @@ function toForm(s: SettingsData): RetirementPlanForm {
 }
 
 /**
- * 은퇴 생활비 계획 편집·저장. **바뀐 칸만 보낸다** — 출생연도를 그대로 다시 보내면 서버가 직접 고른 연령대를 덮고,
- * 지난 은퇴 연도를 다시 보내면 422가 난다. 손대지 않은 기본값도 저장하지 않는다(NULL = 기본값).
+ * 은퇴 생활비 계획 편집·저장. **바뀐 칸만 보낸다** — 은퇴 연도·출생연도가 섞이면 서버가 추천 캐시를 지워 수십 초짜리
+ * 재계산이 돌고, 손대지 않은 기본값이 저장된다(NULL = 기본값).
  */
 export function useRetirementPlanSettings() {
   const queryClient = useQueryClient();
