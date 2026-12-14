@@ -202,6 +202,9 @@ class SettingsResponse(BaseModel):
     retirement_end_age: int | None = None
     retirement_pension_monthly_krw: float | None = None
     retirement_pension_start_age: int | None = None
+    # 금액을 입력한 날 — 프론트가 그 뒤 오른 물가를 반영한다(NULL이면 반영 안 함)
+    retirement_expense_set_on: date | None = None
+    retirement_pension_set_on: date | None = None
     # 서버 전역 설정(env) — 유저별 조정 불가. 리밸런싱 알림 설정 화면에서 AUTO 모드의
     # 1건당 거래대금 안전장치 상한을 안내하기 위해 노출한다 (app/services/rebalancing/order_builder.py 참고).
     auto_rebalancing_max_order_value_krw: float = 50_000_000.0

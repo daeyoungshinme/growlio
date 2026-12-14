@@ -67,6 +67,9 @@ export interface SettingsData {
   retirement_end_age?: number | null;
   retirement_pension_monthly_krw?: number | null;
   retirement_pension_start_age?: number | null;
+  /** 위 금액들을 입력한 날(서버가 기록) — 그 뒤 오른 물가는 `toTodayPrice`로 반영해 쓴다 */
+  retirement_expense_set_on?: string | null;
+  retirement_pension_set_on?: string | null;
 }
 
 export const fetchSettings = (): Promise<SettingsData> => apiGet<SettingsData>("/settings");

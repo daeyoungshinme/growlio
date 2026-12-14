@@ -48,6 +48,33 @@ export function monthsUntilYearEnd(targetYear: number, today: string): number | 
   return Math.max(1, (targetYear - y) * 12 + (12 - m));
 }
 
+/** 물가를 반영한 금액의 반올림 단위 */
+const PRICE_ROUND_UNIT = 10_000;
+
+/** 입력일 뒤로 꽉 채워 지난 개월 수 */
+function fullMonthsSince(setOn: string, today: string): number {
+  const [y0, m0, d0] = setOn.split("-").map(Number) as [number, number, number];
+  const [y, m, d] = today.split("-").map(Number) as [number, number, number];
+  return Math.max(0, (y - y0) * 12 + (m - m0) - (d < d0 ? 1 : 0));
+}
+
+/**
+ * 예전에 입력한 금액을 지금 물가로 바꾼다 — 실제 물가 통계가 아니라 사용자가 정한 물가상승률을 쓴다.
+ * 한 달이 안 지났거나 입력일을 모르면(NULL) 입력한 값 그대로.
+ */
+export function toTodayPrice(
+  amountKrw: number,
+  setOn: string | null | undefined,
+  inflationPct: number,
+  today: string,
+): number {
+  const months = setOn ? fullMonthsSince(setOn, today) : 0;
+  if (months === 0 || inflationPct === 0) return amountKrw;
+  const raised = amountKrw * Math.pow(1 + monthlyRate(inflationPct), months);
+  // 반올림 때문에 입력한 값보다 작아지지 않게
+  return Math.max(amountKrw, Math.round(raised / PRICE_ROUND_UNIT) * PRICE_ROUND_UNIT);
+}
+
 export function computeRetirementPlan(
   input: RetirementInputs,
   today: string,

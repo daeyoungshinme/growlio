@@ -12,11 +12,12 @@ import { RETIREMENT_DEFAULTS, RETIREMENT_LIMITS } from "@/constants/retirementPl
 import { TOUCH_HEIGHT_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
 import { useRetirementPlanSettings } from "@/hooks/useRetirementPlanSettings";
 import { extractErrorMessage } from "@/utils/error";
-import { fmtKrw, localToday } from "@/utils/format";
+import { fmtKrw, fmtMonth, localToday } from "@/utils/format";
 import { invalidateDcaData } from "@/utils/queryInvalidation";
 import {
   computeRetirementGap,
   computeRetirementPlan,
+  toTodayPrice,
   type RetirementInputs,
   type RetirementPlan,
 } from "@/utils/retirementPlan";
@@ -35,18 +36,53 @@ const SECTION = "border-t border-gray-100 dark:border-gray-700 pt-3";
 const SECTION_TITLE = "text-sm font-semibold text-gray-900 dark:text-gray-50 mb-1";
 
 /** 계산에 꼭 필요한 값이 없으면 null */
-function toInputs(s: SettingsData): RetirementInputs | null {
+function toInputs(s: SettingsData, today: string): RetirementInputs | null {
   if (!s.retirement_monthly_expense_krw || !s.retirement_target_year || !s.birth_year) return null;
+  const inflationPct = s.retirement_inflation_pct ?? RETIREMENT_DEFAULTS.inflationPct;
   return {
-    monthlyExpenseKrw: s.retirement_monthly_expense_krw,
-    inflationPct: s.retirement_inflation_pct ?? RETIREMENT_DEFAULTS.inflationPct,
+    monthlyExpenseKrw: toTodayPrice(
+      s.retirement_monthly_expense_krw,
+      s.retirement_expense_set_on,
+      inflationPct,
+      today,
+    ),
+    inflationPct,
     postReturnPct: s.retirement_post_return_pct ?? RETIREMENT_DEFAULTS.postReturnPct,
     endAge: s.retirement_end_age ?? RETIREMENT_DEFAULTS.endAge,
-    pensionMonthlyKrw: s.retirement_pension_monthly_krw ?? 0,
+    pensionMonthlyKrw: toTodayPrice(
+      s.retirement_pension_monthly_krw ?? 0,
+      s.retirement_pension_set_on,
+      inflationPct,
+      today,
+    ),
     pensionStartAge: s.retirement_pension_start_age ?? RETIREMENT_DEFAULTS.pensionStartAge,
     retireYear: s.retirement_target_year,
     birthYear: s.birth_year,
   };
+}
+
+/** 입력한 뒤 물가를 반영해 금액이 달라졌으면 그 설명, 아니면 null */
+function raisedNote(s: SettingsData, inputs: RetirementInputs): string | null {
+  const parts = [
+    {
+      label: "생활비",
+      entered: s.retirement_monthly_expense_krw,
+      setOn: s.retirement_expense_set_on,
+      now: inputs.monthlyExpenseKrw,
+    },
+    {
+      label: "연금",
+      entered: s.retirement_pension_monthly_krw,
+      setOn: s.retirement_pension_set_on,
+      now: inputs.pensionMonthlyKrw,
+    },
+  ].flatMap(({ label, entered, setOn, now }) =>
+    entered && setOn && now !== entered
+      ? [`${label} ${fmtKrw(entered)}(${fmtMonth(setOn)} 입력) → ${fmtKrw(now)}`]
+      : [],
+  );
+  if (parts.length === 0) return null;
+  return `입력한 뒤 오른 물가를 연 ${inputs.inflationPct}%로 반영했어요: ${parts.join(", ")}. 실제와 다르면 설정 편집에서 고쳐 주세요.`;
 }
 
 function missingMessage(s: SettingsData): string {
@@ -203,16 +239,19 @@ function InflationSensitivity({ inputs, today }: { inputs: RetirementInputs; tod
 
 function PlanResult({
   inputs,
+  today,
+  note,
   analysis,
   goalAmount,
   onApply,
 }: {
   inputs: RetirementInputs;
+  today: string;
+  note: string | null;
   analysis: DCAAnalysisData | undefined;
   goalAmount: number | null;
   onApply: (amount: number) => void;
 }) {
-  const today = localToday();
   const result = computeRetirementPlan(inputs, today);
   if (!result.ok) {
     return (
@@ -252,6 +291,7 @@ function PlanResult({
           </p>
         </div>
       </div>
+      {note && <p className="text-xs text-gray-500 dark:text-gray-400">{note}</p>}
 
       <PlanComparison plan={plan} analysis={analysis} goalAmount={goalAmount} onApply={onApply} />
       <ExpenseTable plan={plan} hasPension={hasPension} />
@@ -291,7 +331,8 @@ export default function RetirementPlanCard({
       />
     );
 
-  const inputs = toInputs(settings);
+  const today = localToday();
+  const inputs = toInputs(settings, today);
 
   const applyGoal = async () => {
     if (applyAmount === null) return;
@@ -324,6 +365,8 @@ export default function RetirementPlanCard({
           </div>
           <PlanResult
             inputs={inputs}
+            today={today}
+            note={raisedNote(settings, inputs)}
             analysis={analysis}
             goalAmount={settings.goal_amount}
             onApply={setApplyAmount}
