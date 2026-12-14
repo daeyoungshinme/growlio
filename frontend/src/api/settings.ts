@@ -60,6 +60,13 @@ export interface SettingsData {
   income_bracket: IncomeBracket | null;
   auto_rebalancing_max_order_value_krw: number;
   auto_rebalancing_daily_value_cap_krw: number | null;
+  // 은퇴 생활비 계획(plans/224) — 금액은 현재 가치 월액, null이면 `constants/retirementPlan.ts` 기본값
+  retirement_monthly_expense_krw?: number | null;
+  retirement_inflation_pct?: number | null;
+  retirement_post_return_pct?: number | null;
+  retirement_end_age?: number | null;
+  retirement_pension_monthly_krw?: number | null;
+  retirement_pension_start_age?: number | null;
 }
 
 export const fetchSettings = (): Promise<SettingsData> => apiGet<SettingsData>("/settings");
@@ -99,6 +106,12 @@ export interface GoalSettingsPayload {
   retirement_target_year?: number | null;
   annual_dividend_goal?: number | null;
   birth_year?: number | null;
+  retirement_monthly_expense_krw?: number | null;
+  retirement_inflation_pct?: number | null;
+  retirement_post_return_pct?: number | null;
+  retirement_end_age?: number | null;
+  retirement_pension_monthly_krw?: number | null;
+  retirement_pension_start_age?: number | null;
 }
 
 export const updateGoalSettings = (payload: GoalSettingsPayload) =>

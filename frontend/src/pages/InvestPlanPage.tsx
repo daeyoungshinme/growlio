@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, DollarSign, PiggyBank, TrendingDown } from "lucide-react";
+import { ArrowRight, DollarSign, PiggyBank, TrendingDown, Wallet } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useGoalSettings } from "@/hooks/useGoalSettings";
@@ -14,6 +14,7 @@ const TaxTabContainer = lazy(() => import("../components/tax/TaxTabContainer"));
 const SavingsSimulatorCard = lazy(() => import("../components/invest/SavingsSimulatorCard"));
 const FxPlanCard = lazy(() => import("../components/invest/FxPlanCard"));
 const DipBuyCard = lazy(() => import("../components/invest/DipBuyCard"));
+const RetirementPlanCard = lazy(() => import("../components/invest/RetirementPlanCard"));
 /** 낙폭 추매 카드 앵커 — 백엔드 `action_items_service._LINK_DIP_BUY`·`email_service.dip_buy_link`·푸시 `DCA_DIP_BUY`와 같은 해시 */
 const DIP_BUY_ANCHOR = "dip-buy";
 /** 해시 진입 스크롤을 한 번 더 맞추는 시점 — 지연 로드 차트·배너가 카드 위에서 높이를 바꾸는 시간 */
@@ -143,6 +144,10 @@ export default function InvestPlanPage() {
     if (!isSimulatorOpen) trackUsage("tool:절약 복리 시뮬레이터");
     toggleSimulatorOpen();
   };
+  const [isRetirementOpen, toggleRetirementOpen] = useCollapsible(
+    true,
+    "growlio:invest:retirementPlanOpen",
+  );
   // 낙폭 추매 안내 — 여윳돈을 쓰는 보조 도구라 기본 접힘(plans/147)
   const dipBuy = useAnchoredCollapsible(
     DIP_BUY_ANCHOR,
@@ -340,6 +345,23 @@ export default function InvestPlanPage() {
                 </ErrorBoundary>
               )}
             </div>
+
+            {/* 적립 계획을 아직 설정하지 않아도 은퇴 필요 자금은 계산된다(plans/224) */}
+            <CollapsibleCard
+              icon={Wallet}
+              iconWrapClassName="bg-indigo-50 dark:bg-indigo-950"
+              iconColorClassName="text-indigo-600 dark:text-indigo-400"
+              title="은퇴 생활비 계획"
+              isOpen={isRetirementOpen}
+              onToggle={toggleRetirementOpen}
+              collapsedHint="물가 상승을 반영해 은퇴할 때 필요한 생활비와 총자금을 계산"
+            >
+              <ErrorBoundary variant="section">
+                <Suspense fallback={<SkeletonCard rows={4} height="h-5" />}>
+                  <RetirementPlanCard analysis={data} />
+                </Suspense>
+              </ErrorBoundary>
+            </CollapsibleCard>
 
             {dipBuySection}
 

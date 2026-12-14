@@ -144,7 +144,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 | 수기 매매 기록 CUD | `invalidateTradeData` (해외 SELL이 양도세 실현손익이 되므로 세금·지금 할 일 포함) |
 | 포트폴리오/리밸런싱 CUD | `invalidatePortfolioData` (삭제는 `{ deleted: true }` — 환율 알림·대기 플랜 포함) |
 | 전술 설정 / 제안 비중 적용 / 전술 끄기(서버가 TACTICAL 알림 해제) | `invalidateTacticalData` / `{ portfolioChanged: true }` / `{ alertsReset: true }`(끌 때 항상) |
-| DCA·배당 목표 변경 | `invalidateDcaData` (목표 금액·연도 변경은 `{ goalRecommendation: true }`, 배당 목표는 + `invalidateGoalRecommendationData`) |
+| DCA·배당 목표 변경 | `invalidateDcaData` (은퇴 생활비 가정만 바꿨으면 `invalidateSettingsData`, 목표 금액·연도 변경은 `{ goalRecommendation: true }`, 배당 목표는 + `invalidateGoalRecommendationData`) |
 | 소득 구간 변경 | `invalidateIncomeBracketData` |
 | 챌린지 CUD | `invalidateChallengeData` |
 | 환율 / 주가 / 리밸런싱 알림 CUD | `invalidateAlertData` / `invalidateStockPriceAlertData` / `invalidateRebalancingAlertData(qc, portfolioId)` |
@@ -188,6 +188,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 | `portfolio.isDriftingItem`/`driftProgress`/`getItemsDriftStatus` — 인라인 `Math.abs(diff) > threshold` 금지 | `drift_rule` |
 | `recommendationDrift`(3%p·`foldIntoPortfolioGroups`) | `recommendation_drift` |
 | `dcaScenarioProjection` | `dca_service._build_projection_curve` |
+| `retirementPlan.monthsUntilYearEnd` | `goal_return_solver.months_until_year_end` |
 | `dcaAutoBuy` 정액 분할 미리보기(GAP_FIRST는 서버만) | `dca_allocation` TARGET |
 | `fxPlanAlerts` 범위 규칙 | `fx_plan_service._in_scope` |
 | `rebalancingTiming.TIMING_LABEL` | `action_items_service.TIMING_LABEL` |

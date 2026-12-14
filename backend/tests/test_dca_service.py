@@ -568,6 +568,8 @@ class TestGetDcaAnalysisConfigured:
 
         assert result["is_configured"] is True
         assert result["goal_timeline"]["current_progress_pct"] == 50.0
+        # 은퇴 생활비 카드의 시작값 — 진행률과 같은 분자(plans/224)
+        assert result["goal_timeline"]["current_assets_krw"] == 25_000_000.0
 
     @pytest.mark.asyncio
     async def test_current_progress_pct_excludes_real_estate(self, mock_db, override_settings):

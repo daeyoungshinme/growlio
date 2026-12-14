@@ -31,6 +31,8 @@ export interface GoalTimeline {
   expected_goal_date: string | null;
   actual_expected_goal_date: string | null;
   current_progress_pct: number | null;
+  /** 부동산을 뺀 현재 투자자산(진행률의 분자). 적립 계획 미설정이면 null, 배포 전 서버 응답에는 없다 */
+  current_assets_krw?: number | null;
   on_track: boolean | null;
   lead_lag_months: number | null;
   acceleration_scenarios: GoalAccelerationScenario[];

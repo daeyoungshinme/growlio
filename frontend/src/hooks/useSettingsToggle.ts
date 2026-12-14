@@ -6,7 +6,7 @@ import { invalidateSettingsData } from "@/utils/queryInvalidation";
 import { settingsQuery } from "@/api/queryOptions";
 
 type BooleanSettingsField = {
-  [K in keyof SettingsData]: SettingsData[K] extends boolean ? K : never;
+  [K in keyof SettingsData]-?: SettingsData[K] extends boolean ? K : never;
 }[keyof SettingsData];
 
 interface UseSettingsToggleOptions {

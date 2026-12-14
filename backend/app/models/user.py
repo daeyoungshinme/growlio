@@ -62,6 +62,13 @@ class UserSettings(Base):
     # 형태로 변환되어 전달된다(goal_recommendation_service._compute_overall_class_bounds).
     goal_bond_ceiling_pct: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
     goal_cash_ceiling_pct: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    # 은퇴 생활비 계획(plans/224) — 금액은 현재 가치 월액. NULL이면 프론트 기본값(`constants/retirementPlan.ts`)
+    retirement_monthly_expense_krw: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    retirement_inflation_pct: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    retirement_post_return_pct: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    retirement_end_age: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    retirement_pension_monthly_krw: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    retirement_pension_start_age: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # DART OpenAPI 자격증명 (AES-256 암호화)
     dart_api_key: Mapped[str | None] = mapped_column(String(512))
     # 알림 설정

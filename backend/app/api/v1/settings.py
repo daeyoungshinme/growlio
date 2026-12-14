@@ -66,6 +66,15 @@ _GOAL_PLAIN_FIELDS = (
     "annual_dividend_goal",
     "goal_start_date",
 )
+# 은퇴 생활비 계획(plans/224) — 계획 탭 카드만 쓴다. 추천·대시보드 계산에는 들어가지 않는다
+_RETIREMENT_PLAN_FIELDS = (
+    "retirement_monthly_expense_krw",
+    "retirement_inflation_pct",
+    "retirement_post_return_pct",
+    "retirement_end_age",
+    "retirement_pension_monthly_krw",
+    "retirement_pension_start_age",
+)
 
 
 @router.get("", response_model=SettingsResponse)
@@ -123,6 +132,12 @@ async def get_settings(
         age_group=AgeGroup(row.age_group) if row.age_group else None,
         birth_year=row.birth_year,
         income_bracket=IncomeBracket(row.income_bracket) if row.income_bracket else None,
+        retirement_monthly_expense_krw=opt_float(row.retirement_monthly_expense_krw),
+        retirement_inflation_pct=opt_float(row.retirement_inflation_pct),
+        retirement_post_return_pct=opt_float(row.retirement_post_return_pct),
+        retirement_end_age=row.retirement_end_age,
+        retirement_pension_monthly_krw=opt_float(row.retirement_pension_monthly_krw),
+        retirement_pension_start_age=row.retirement_pension_start_age,
         auto_rebalancing_max_order_value_krw=settings.auto_rebalancing_max_order_value_krw,
         auto_rebalancing_daily_value_cap_krw=opt_float(row.auto_rebalancing_daily_value_cap_krw),
     )
@@ -200,7 +215,7 @@ async def update_goal(
     # 보낸 필드만 바꾼다 — 생략한 필드는 유지하고, 명시적으로 null을 보낸 필드는 비운다
     # (`is not None`으로만 거르면 사용자가 입력을 지워도 이전 목표가 남는다).
     sent = req.model_fields_set
-    for field in _GOAL_PLAIN_FIELDS:
+    for field in _GOAL_PLAIN_FIELDS + _RETIREMENT_PLAN_FIELDS:
         if field in sent:
             setattr(row, field, getattr(req, field))
     if "birth_year" in sent:
@@ -209,6 +224,9 @@ async def update_goal(
         if req.birth_year is not None:
             row.age_group = age_group_from_birth_year(req.birth_year).value
     await db.commit()
+    if sent <= set(_RETIREMENT_PLAN_FIELDS):
+        # 다른 계산이 쓰지 않는 값 — 추천 캐시까지 지우면 수십 초짜리 재계산이 다시 돈다
+        return {"detail": "목표가 저장되었습니다"}
     cache = await get_cache_store()
     await invalidate_user_caches(
         cache,

@@ -34,6 +34,7 @@ _리밸런싱/추천_
 - `useAnalysisState` — 분석(기본은 동기화 기준 예수금, 결과 5분 재사용). 실시간 예수금은 "실시간 잔고로 다시 분석"(`live: true`)에서만 — 합계가 아니라 **원화 예수금 변화분**(`deposit_krw_delta`)만 보낸다(합계로 바꾸면 달러·수기 계좌 예수금이 빠진다)
 - `useDirectOrder` — 계좌별 직접 주문(`POST /orders/direct`) 상태. 멱등 키 규칙은 리밸런싱 실행과 같다(409 중 응답 `code=ORDER_ALREADY_ACCEPTED`만 접수 불명으로 키 유지 — 운영 서버 키움 차단 409는 주문이 안 나간 거라 새 키). 키·접수 불명은 **계좌별 모듈 상태**라 모달을 닫았다 열어도 유지되고 `acknowledgeUncertain`으로만 풀린다
 - `useRebalancingBalances` · `useRebalancingPrices` · `useAllocationHistory` · `useOptimizationSuggestions` · `useBacktestDateRange` · `useGoalSettings`
+- `useRetirementPlanSettings` — 은퇴 생활비 편집. **바뀐 칸만 보낸다**(출생연도를 다시 보내면 서버가 직접 고른 연령대를 덮고, 지난 은퇴 연도는 422)
 - `useAlertCrud` · `useRebalancingAlertForm`(`useRebalancingAlertQueries`·`useRebalancingAlertFormState`)
 - `useSyncAccounts` — 여러 계좌 동기화(동시 3개) + 무효화(`run`이 전부 성공 여부, `runWithResult`가 실패 수 반환). `sync_paused` 계좌는 빼고(계좌 목록은 없으면 받아 옴), **전부 빠지면 동기화 없이 성공**으로 본다 — 재분석이 막히지 않게
 - `useDcaTacticalLink` — 적립식 자동매수의 전술 연동 여부 `{dcaAuto, linked}`. 계좌별 알림이 여럿일 수 있어 `mergeAlertsByPortfolio` 대신 행 단위 판정. `linked`는 적립식 알림이 **모두** TACTICAL일 때만 참 — 안내 문구용이지 캐시 무효화 판정에 쓰면 안 됨
