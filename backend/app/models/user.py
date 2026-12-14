@@ -69,6 +69,9 @@ class UserSettings(Base):
     retirement_end_age: Mapped[int | None] = mapped_column(Integer, nullable=True)
     retirement_pension_monthly_krw: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     retirement_pension_start_age: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 위 두 금액을 입력한 날(KST) — 그 뒤 오른 물가를 화면이 반영하는 기준. 서버만 쓴다(plans/226)
+    retirement_expense_set_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    retirement_pension_set_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     # DART OpenAPI 자격증명 (AES-256 암호화)
     dart_api_key: Mapped[str | None] = mapped_column(String(512))
     # 알림 설정

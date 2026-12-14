@@ -95,6 +95,8 @@ class TestGetSettings:
             retirement_end_age=90,
             retirement_pension_monthly_krw=None,
             retirement_pension_start_age=None,
+            retirement_expense_set_on=date(2026, 12, 14),
+            retirement_pension_set_on=None,
             auto_rebalancing_daily_value_cap_krw=None,
         )
         db.scalar = AsyncMock(return_value=settings)
@@ -109,6 +111,8 @@ class TestGetSettings:
             assert data["goal_amount"] == 100_000_000
             assert data["retirement_monthly_expense_krw"] == 3_000_000
             assert data["retirement_end_age"] == 90
+            assert data["retirement_expense_set_on"] == "2026-12-14"
+            assert data["retirement_pension_set_on"] is None
             assert data["retirement_inflation_pct"] is None
             # 저장된 0은 0으로 돌려준다(검증기가 0을 허용) — 미설정(NULL)만 None
             assert data["monthly_deposit_amount"] == 0
@@ -365,6 +369,26 @@ class TestUpdateRetirementPlan:
         assert settings.goal_amount == 1.0
         recommendation.assert_not_awaited()
         user_caches.assert_not_awaited()
+
+    def test_amount_date_follows_only_sent_amounts(self, override_settings):
+        """금액을 보낼 때만 입력일이 오늘로 바뀌고, 지우면 함께 비운다. 같은 금액도 다시 보내면 오늘 기준."""
+        old = date(2024, 1, 5)
+        settings = SimpleNamespace(
+            retirement_monthly_expense_krw=3_000_000,
+            retirement_expense_set_on=old,
+            retirement_pension_monthly_krw=1_000_000,
+            retirement_pension_set_on=old,
+        )
+        with patch("app.api.v1.settings.today_kst", return_value=date(2026, 12, 14)):
+            self._put(settings, {"retirement_end_age": 95})
+            assert (settings.retirement_expense_set_on, settings.retirement_pension_set_on) == (old, old)
+
+            self._put(settings, {"retirement_monthly_expense_krw": 3_000_000})
+            assert settings.retirement_expense_set_on == date(2026, 12, 14)
+            assert settings.retirement_pension_set_on == old
+
+            self._put(settings, {"retirement_pension_monthly_krw": None})
+            assert settings.retirement_pension_set_on is None
 
     def test_with_retirement_year_invalidates_caches(self, override_settings):
         settings = SimpleNamespace(retirement_monthly_expense_krw=None, retirement_target_year=None)

@@ -24,7 +24,7 @@ const FIELDS: FieldSpec[] = [
     key: "retirement_monthly_expense_krw",
     label: "은퇴 후 월 생활비 (원)",
     placeholder: "3000000",
-    hint: "지금 물가 기준으로 입력하세요. 은퇴 때 금액은 물가를 반영해 계산해요",
+    hint: "지금 물가 기준으로 입력하세요. 시간이 지나면 물가상승률만큼 자동으로 올려 계산해요",
     isAmount: true,
     required: true,
   },

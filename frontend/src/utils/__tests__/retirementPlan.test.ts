@@ -3,6 +3,7 @@ import {
   computeRetirementGap,
   computeRetirementPlan,
   monthsUntilYearEnd,
+  toTodayPrice,
   type RetirementInputs,
 } from "@/utils/retirementPlan";
 
@@ -121,5 +122,37 @@ describe("computeRetirementGap", () => {
     expect(
       computeRetirementGap({ monthsToRetirement: 10, requiredKrw: 1_000 }, 0, 0, 0).extraMonthlyKrw,
     ).toBe(100);
+  });
+});
+
+describe("toTodayPrice", () => {
+  it("입력한 뒤 지난 기간만큼 물가를 반영해 만원 단위로 맞춘다", () => {
+    // 300만 × 1.025^2 = 315.2만, ×1.025^10 = 384.0만
+    expect(toTodayPrice(3_000_000, "2026-12-14", 2.5, "2028-12-14")).toBe(3_150_000);
+    expect(toTodayPrice(3_000_000, "2026-12-14", 2.5, "2036-12-14")).toBe(3_840_000);
+  });
+
+  it("꽉 찬 한 달이 안 지났거나 입력일이 없거나 물가가 0%면 입력한 값 그대로", () => {
+    expect(toTodayPrice(3_001_234, "2026-12-14", 2.5, "2027-01-13")).toBe(3_001_234);
+    expect(toTodayPrice(3_001_234, null, 2.5, "2036-12-14")).toBe(3_001_234);
+    expect(toTodayPrice(3_001_234, "2026-12-14", 0, "2036-12-14")).toBe(3_001_234);
+    // 기기 시계가 입력일보다 앞서도 줄어들지 않는다
+    expect(toTodayPrice(3_001_234, "2026-12-14", 2.5, "2026-01-01")).toBe(3_001_234);
+  });
+
+  it("반올림 때문에 입력한 값보다 작아지지 않는다", () => {
+    expect(toTodayPrice(1_004_000, "2026-12-14", 0.1, "2027-01-14")).toBe(1_004_000);
+  });
+
+  it("시간이 흘러도 은퇴 시점 생활비는 거의 같다", () => {
+    const later = "2031-12-14";
+    const before = computeRetirementPlan(BASE, TODAY);
+    const after = computeRetirementPlan(
+      { ...BASE, monthlyExpenseKrw: toTodayPrice(BASE.monthlyExpenseKrw, TODAY, 2.5, later) },
+      later,
+    );
+    if (!before.ok || !after.ok) throw new Error("계산 실패");
+    const ratio = after.plan.expenseAtRetirementKrw / before.plan.expenseAtRetirementKrw;
+    expect(Math.abs(ratio - 1)).toBeLessThan(0.005);
   });
 });

@@ -5,6 +5,8 @@ import { RETIREMENT_DEFAULTS } from "@/constants/retirementPlan";
 import { numberFieldPayload, useEditableSettingsForm } from "@/hooks/useEditableSettingsForm";
 import { extractErrorMessage } from "@/utils/error";
 import { invalidateDcaData, invalidateSettingsData } from "@/utils/queryInvalidation";
+import { localToday } from "@/utils/format";
+import { toTodayPrice } from "@/utils/retirementPlan";
 import { toast } from "@/utils/toast";
 
 export interface RetirementPlanForm {
@@ -29,19 +31,32 @@ const EMPTY_FORM: RetirementPlanForm = {
   retirement_pension_start_age: "",
 };
 
+/** 입력일 뒤 오른 물가를 반영하는 금액 칸 */
+const AMOUNT_KEYS = ["retirement_monthly_expense_krw", "retirement_pension_monthly_krw"] as const;
+
 const text = (v: number | null | undefined) => (v == null ? "" : String(v));
 
+/** 금액은 카드와 같은 지금 물가로 채운다 — 안 고치면 보내지 않으므로 저장된 값과 입력일은 그대로다 */
 function toForm(s: SettingsData): RetirementPlanForm {
+  const inflationPct = s.retirement_inflation_pct ?? RETIREMENT_DEFAULTS.inflationPct;
+  const todayPrice = (amount: number | null | undefined, setOn: string | null | undefined) =>
+    amount == null ? "" : text(toTodayPrice(amount, setOn, inflationPct, localToday()));
   return {
-    retirement_monthly_expense_krw: text(s.retirement_monthly_expense_krw),
+    retirement_monthly_expense_krw: todayPrice(
+      s.retirement_monthly_expense_krw,
+      s.retirement_expense_set_on,
+    ),
     retirement_target_year: text(s.retirement_target_year),
     birth_year: text(s.birth_year),
-    retirement_inflation_pct: text(s.retirement_inflation_pct ?? RETIREMENT_DEFAULTS.inflationPct),
+    retirement_inflation_pct: text(inflationPct),
     retirement_post_return_pct: text(
       s.retirement_post_return_pct ?? RETIREMENT_DEFAULTS.postReturnPct,
     ),
     retirement_end_age: text(s.retirement_end_age ?? RETIREMENT_DEFAULTS.endAge),
-    retirement_pension_monthly_krw: text(s.retirement_pension_monthly_krw),
+    retirement_pension_monthly_krw: todayPrice(
+      s.retirement_pension_monthly_krw,
+      s.retirement_pension_set_on,
+    ),
     retirement_pension_start_age: text(
       s.retirement_pension_start_age ?? RETIREMENT_DEFAULTS.pensionStartAge,
     ),
@@ -71,6 +86,10 @@ export function useRetirementPlanSettings() {
       const initial = initialForm?.[key];
       if (form[key] !== initial) payload[key] = numberFieldPayload(form[key], initial);
     }
+    // 물가상승률만 바꾸면 이미 지난 기간까지 새 비율로 다시 계산돼, 방금 창에서 본 금액과 달라진다
+    // → 보이는 금액을 함께 보내 기준일을 오늘로 옮긴다
+    if ("retirement_inflation_pct" in payload)
+      for (const key of AMOUNT_KEYS) if (form[key]) payload[key] = Number(form[key]);
     if (Object.keys(payload).length === 0) {
       setEditing(false);
       return;

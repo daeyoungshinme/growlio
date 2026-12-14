@@ -173,4 +173,75 @@ describe("RetirementPlanCard", () => {
     expect(await screen.findByText("은퇴 나이(60세)보다 많아야 해요")).toBeInTheDocument();
     expect(updateGoalSettings).not.toHaveBeenCalled();
   });
+
+  describe("입력한 뒤 물가 반영", () => {
+    // 2년 전 입력: 300만 → 315만, 100만 → 105만
+    const OLD = {
+      retirement_expense_set_on: "2024-12-14",
+      retirement_pension_monthly_krw: 1_000_000,
+      retirement_pension_set_on: "2024-12-14",
+    };
+
+    async function openEdit() {
+      fireEvent.click(await screen.findByText("설정 편집"));
+      return screen.findByLabelText(/은퇴 후 월 생활비/);
+    }
+    const save = () => fireEvent.click(screen.getByRole("button", { name: "저장" }));
+
+    it("카드와 편집 창이 같은 금액을 보여주고 무엇을 올렸는지 알린다", async () => {
+      fetchSettings.mockResolvedValue(makeSettings(OLD));
+      render();
+      expect(await screen.findByText(/지금 물가로 315만원/)).toBeInTheDocument();
+      expect(
+        screen.getByText(/생활비 300만원\(2024년 12월 입력\) → 315만원, 연금 100만원/),
+      ).toBeInTheDocument();
+      expect(await openEdit()).toHaveValue(3_150_000);
+      expect(screen.getByLabelText(/월 예상 연금/)).toHaveValue(1_050_000);
+    });
+
+    it("방금 입력했으면 안내를 띄우지 않는다", async () => {
+      fetchSettings.mockResolvedValue(makeSettings({ retirement_expense_set_on: "2026-12-14" }));
+      render();
+      expect(await screen.findByText(/지금 물가로 300만원/)).toBeInTheDocument();
+      expect(screen.queryByText(/입력한 뒤 오른 물가/)).not.toBeInTheDocument();
+    });
+
+    it("다른 칸만 고치면 금액을 보내지 않는다(기준일 유지)", async () => {
+      fetchSettings.mockResolvedValue(makeSettings(OLD));
+      render();
+      await openEdit();
+      fireEvent.change(screen.getByLabelText(/몇 세까지/), { target: { value: "95" } });
+      save();
+      await waitFor(() =>
+        expect(updateGoalSettings).toHaveBeenCalledWith({ retirement_end_age: 95 }),
+      );
+    });
+
+    it("처음 입력한 금액으로 되돌려도 오늘 기준으로 저장한다", async () => {
+      fetchSettings.mockResolvedValue(makeSettings(OLD));
+      render();
+      fireEvent.change(await openEdit(), { target: { value: "3000000" } });
+      save();
+      await waitFor(() =>
+        expect(updateGoalSettings).toHaveBeenCalledWith({
+          retirement_monthly_expense_krw: 3_000_000,
+        }),
+      );
+    });
+
+    it("물가상승률을 바꾸면 창에 보이던 금액을 함께 보낸다", async () => {
+      fetchSettings.mockResolvedValue(makeSettings(OLD));
+      render();
+      await openEdit();
+      fireEvent.change(screen.getByLabelText(/물가상승률/), { target: { value: "5" } });
+      save();
+      await waitFor(() =>
+        expect(updateGoalSettings).toHaveBeenCalledWith({
+          retirement_inflation_pct: 5,
+          retirement_monthly_expense_krw: 3_150_000,
+          retirement_pension_monthly_krw: 1_050_000,
+        }),
+      );
+    });
+  });
 });

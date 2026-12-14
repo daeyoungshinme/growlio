@@ -75,6 +75,11 @@ _RETIREMENT_PLAN_FIELDS = (
     "retirement_pension_monthly_krw",
     "retirement_pension_start_age",
 )
+# (금액, 그 금액을 입력한 날) — 날짜는 요청으로 받지 않는다
+_RETIREMENT_AMOUNT_DATES = (
+    ("retirement_monthly_expense_krw", "retirement_expense_set_on"),
+    ("retirement_pension_monthly_krw", "retirement_pension_set_on"),
+)
 
 
 @router.get("", response_model=SettingsResponse)
@@ -138,6 +143,8 @@ async def get_settings(
         retirement_end_age=row.retirement_end_age,
         retirement_pension_monthly_krw=opt_float(row.retirement_pension_monthly_krw),
         retirement_pension_start_age=row.retirement_pension_start_age,
+        retirement_expense_set_on=row.retirement_expense_set_on,
+        retirement_pension_set_on=row.retirement_pension_set_on,
         auto_rebalancing_max_order_value_krw=settings.auto_rebalancing_max_order_value_krw,
         auto_rebalancing_daily_value_cap_krw=opt_float(row.auto_rebalancing_daily_value_cap_krw),
     )
@@ -218,6 +225,10 @@ async def update_goal(
     for field in _GOAL_PLAIN_FIELDS + _RETIREMENT_PLAN_FIELDS:
         if field in sent:
             setattr(row, field, getattr(req, field))
+    # 같은 금액을 다시 보내도 기준일은 오늘 — 사용자가 지금 물가로 맞다고 확인한 값이다
+    for amount_field, date_field in _RETIREMENT_AMOUNT_DATES:
+        if amount_field in sent:
+            setattr(row, date_field, None if getattr(req, amount_field) is None else today_kst())
     if "birth_year" in sent:
         row.birth_year = req.birth_year
         # age_group은 추천 옵션에서 직접 고를 수도 있으므로, 출생연도를 지울 때는 건드리지 않는다
