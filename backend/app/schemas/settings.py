@@ -39,9 +39,22 @@ class GoalUpdate(BaseModel):
     goal_initial_amount: float | None = None
     annual_dividend_goal: float | None = None
     birth_year: int | None = None
+    # 은퇴 생활비 계획(plans/224)
+    retirement_monthly_expense_krw: float | None = None
+    retirement_inflation_pct: float | None = Field(default=None, ge=0, le=20)
+    retirement_post_return_pct: float | None = Field(default=None, ge=0, le=30)
+    retirement_end_age: int | None = Field(default=None, ge=50, le=120)
+    retirement_pension_monthly_krw: float | None = None
+    retirement_pension_start_age: int | None = Field(default=None, ge=40, le=100)
 
     @field_validator(
-        "goal_amount", "annual_deposit_goal", "goal_initial_amount", "monthly_deposit_amount", "annual_dividend_goal"
+        "goal_amount",
+        "annual_deposit_goal",
+        "goal_initial_amount",
+        "monthly_deposit_amount",
+        "annual_dividend_goal",
+        "retirement_monthly_expense_krw",
+        "retirement_pension_monthly_krw",
     )
     @classmethod
     def validate_positive(cls, v: float | None) -> float | None:
@@ -182,6 +195,13 @@ class SettingsResponse(BaseModel):
     age_group: AgeGroup | None = None
     birth_year: int | None = None
     income_bracket: IncomeBracket | None = None
+    # 은퇴 생활비 계획(plans/224) — NULL이면 화면 기본값
+    retirement_monthly_expense_krw: float | None = None
+    retirement_inflation_pct: float | None = None
+    retirement_post_return_pct: float | None = None
+    retirement_end_age: int | None = None
+    retirement_pension_monthly_krw: float | None = None
+    retirement_pension_start_age: int | None = None
     # 서버 전역 설정(env) — 유저별 조정 불가. 리밸런싱 알림 설정 화면에서 AUTO 모드의
     # 1건당 거래대금 안전장치 상한을 안내하기 위해 노출한다 (app/services/rebalancing/order_builder.py 참고).
     auto_rebalancing_max_order_value_krw: float = 50_000_000.0

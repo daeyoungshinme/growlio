@@ -1,8 +1,9 @@
 """설정 API 테스트 (GET/PUT /api/v1/settings)."""
 
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -88,6 +89,12 @@ class TestGetSettings:
             age_group="TWENTIES",
             birth_year=1995,
             income_bracket="UNDER_55M",
+            retirement_monthly_expense_krw=Decimal("3000000.00"),
+            retirement_inflation_pct=None,
+            retirement_post_return_pct=None,
+            retirement_end_age=90,
+            retirement_pension_monthly_krw=None,
+            retirement_pension_start_age=None,
             auto_rebalancing_daily_value_cap_krw=None,
         )
         db.scalar = AsyncMock(return_value=settings)
@@ -100,6 +107,9 @@ class TestGetSettings:
             data = resp.json()
             assert data["has_dart"] is True
             assert data["goal_amount"] == 100_000_000
+            assert data["retirement_monthly_expense_krw"] == 3_000_000
+            assert data["retirement_end_age"] == 90
+            assert data["retirement_inflation_pct"] is None
             # 저장된 0은 0으로 돌려준다(검증기가 0을 허용) — 미설정(NULL)만 None
             assert data["monthly_deposit_amount"] == 0
             assert data["annual_dividend_goal"] is None
@@ -320,6 +330,51 @@ class TestUpdateGoal:
 
             app.dependency_overrides.pop(get_current_user, None)
             app.dependency_overrides.pop(get_db, None)
+
+
+class TestUpdateRetirementPlan:
+    """은퇴 생활비 계획 저장(plans/224)."""
+
+    def _put(self, settings, payload):
+        from app.api.deps import get_current_user
+        from app.core.database import get_db
+
+        db = _make_mock_db()
+        db.scalar = AsyncMock(return_value=settings)
+        app = setup_app(make_user(), db)
+        try:
+            with (
+                patch("app.api.v1.settings.invalidate_goal_recommendation_caches", AsyncMock()) as recommendation,
+                patch("app.api.v1.settings.invalidate_user_caches", AsyncMock()) as user_caches,
+                TestClient(app, raise_server_exceptions=False) as client,
+            ):
+                resp = client.put("/api/v1/settings/goal", json=payload, headers={"Authorization": "Bearer fake"})
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+            app.dependency_overrides.pop(get_db, None)
+        return resp, recommendation, user_caches
+
+    def test_living_expense_only_keeps_recommendation_cache(self, override_settings):
+        settings = SimpleNamespace(retirement_monthly_expense_krw=None, retirement_end_age=95, goal_amount=1.0)
+        resp, recommendation, user_caches = self._put(
+            settings, {"retirement_monthly_expense_krw": 3_000_000, "retirement_end_age": None}
+        )
+        assert resp.status_code == 200, resp.text
+        assert settings.retirement_monthly_expense_krw == 3_000_000
+        assert settings.retirement_end_age is None
+        assert settings.goal_amount == 1.0
+        recommendation.assert_not_awaited()
+        user_caches.assert_not_awaited()
+
+    def test_with_retirement_year_invalidates_caches(self, override_settings):
+        settings = SimpleNamespace(retirement_monthly_expense_krw=None, retirement_target_year=None)
+        resp, recommendation, user_caches = self._put(
+            settings, {"retirement_monthly_expense_krw": 3_000_000, "retirement_target_year": 2050}
+        )
+        assert resp.status_code == 200, resp.text
+        assert settings.retirement_target_year == 2050
+        recommendation.assert_awaited_once()
+        user_caches.assert_awaited_once()
 
 
 class TestUpdateCompositeSignalAlerts:

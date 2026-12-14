@@ -32,6 +32,41 @@ class TestValidatePortfolioWeightsOptional:
             validate_portfolio_weights_optional(items)
 
 
+class TestGoalUpdateRetirementPlan:
+    """은퇴 생활비 계획 필드(plans/224) — 범위는 프론트 `constants/retirementPlan.RETIREMENT_LIMITS`와 같다."""
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("retirement_monthly_expense_krw", -1),
+            ("retirement_pension_monthly_krw", -1),
+            ("retirement_inflation_pct", -0.1),
+            ("retirement_inflation_pct", 20.1),
+            ("retirement_post_return_pct", 30.1),
+            ("retirement_end_age", 49),
+            ("retirement_end_age", 121),
+            ("retirement_pension_start_age", 39),
+            ("retirement_pension_start_age", 101),
+        ],
+    )
+    def test_out_of_range_raises(self, field, value):
+        from app.schemas.settings import GoalUpdate
+
+        with pytest.raises(ValidationError):
+            GoalUpdate(**{field: value})
+
+    def test_bounds_and_null_are_accepted(self):
+        from app.schemas.settings import GoalUpdate
+
+        obj = GoalUpdate(retirement_inflation_pct=0, retirement_end_age=120, retirement_pension_start_age=None)
+        assert obj.retirement_inflation_pct == 0
+        assert obj.model_fields_set == {
+            "retirement_inflation_pct",
+            "retirement_end_age",
+            "retirement_pension_start_age",
+        }
+
+
 class TestGoalUpdate:
     def test_negative_goal_amount_raises(self):
         from app.api.v1.settings import GoalUpdate
