@@ -261,7 +261,7 @@ function PlanResult({
         은퇴 후 남은 돈은 연 {inputs.postReturnPct}%로 굴린다고 가정했어요.
         {hasPension &&
           ` 연금은 ${inputs.pensionStartAge}세부터 월 ${fmtKrw(inputs.pensionMonthlyKrw)}(지금 물가)을 받고 물가만큼 오른다고 봤어요.`}{" "}
-        세금과 갑작스러운 의료비는 넣지 않았고, 부동산은 투자자산에서 빠져 있어요.
+        세금·건강보험료와 갑작스러운 의료비는 넣지 않았고, 부동산은 투자자산에서 빠져 있어요.
       </p>
     </div>
   );

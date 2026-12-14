@@ -191,10 +191,11 @@ export function useGoalSettings({ autoOpenWizard = true }: Options = {}) {
           form.annual_deposit_goal,
           init?.annual_deposit_goal,
         ),
-        retirement_target_year: numberFieldPayload(
-          form.retirement_target_year,
-          init?.retirement_target_year,
-        ),
+        // 안 고친 연도는 보내지 않는다 — 은퇴 연도가 지난 뒤엔 서버가 422로 거부해 다른 목표까지 저장되지 않았다
+        retirement_target_year:
+          form.retirement_target_year === init?.retirement_target_year
+            ? undefined
+            : numberFieldPayload(form.retirement_target_year, init?.retirement_target_year),
         annual_dividend_goal: numberFieldPayload(
           form.annual_dividend_goal,
           init?.annual_dividend_goal,
