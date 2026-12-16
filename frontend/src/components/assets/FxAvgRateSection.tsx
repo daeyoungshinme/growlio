@@ -19,7 +19,7 @@ interface Props {
   accountId: string;
   rate: number | null;
   source: FxRateSource | null;
-  /** 동기화가 환전 내역으로 자동 계산하는 증권사(메리츠) */
+  /** 동기화가 환전 내역으로 자동 계산하는 증권사(메리츠·키움) */
   autoSupported: boolean;
 }
 
@@ -60,8 +60,9 @@ export default function FxAvgRateSection({ accountId, rate, source, autoSupporte
         {saved.source === "BROKER" && saved.rate != null
           ? `환전 내역으로 계산한 값은 ${fmtFxRate(saved.rate)}입니다. 직접 입력하면 그 값을 씁니다.`
           : autoSupported
-            ? "비워 두면 동기화할 때 환전 내역으로 계산합니다."
-            : "달러를 바꿀 때 적용된 평균 환율을 넣으면 환차손익을 계산합니다."}
+            ? "비워 두면 동기화할 때 환전 내역으로 자동 계산합니다."
+            : "달러를 바꿀 때 적용된 평균 환율을 넣으면 환차손익을 계산합니다."}{" "}
+        증권사 앱에 보이는 지금 환율이 아니라, 달러를 산 환율의 평균입니다.
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <input
@@ -71,7 +72,7 @@ export default function FxAvgRateSection({ accountId, rate, source, autoSupporte
           step="0.01"
           min={MIN_RATE}
           max={MAX_RATE}
-          placeholder="예: 1380.5"
+          placeholder={autoSupported ? "자동 계산" : "예: 1380.5"}
           value={value}
           disabled={mutation.isPending}
           onChange={(e) => setValue(e.target.value)}

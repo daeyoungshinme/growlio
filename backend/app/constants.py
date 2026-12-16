@@ -46,8 +46,9 @@ TX_IMPORT_DATA_SOURCES: frozenset[str] = frozenset({"KIWOOM_API", "MERITZ_API", 
 토스는 이번 범위에서 제외. KIS는 국내 배당·분배금만(입출금·해외 배당 계좌 조회 없음).
 프론트는 계좌 응답 `tx_import_supported`로 판정한다."""
 
-FX_HISTORY_DATA_SOURCES: frozenset[str] = frozenset({"MERITZ_API"})
-"""환전 내역으로 평균 환전 환율을 자동 계산하는 연동(plans/228). 해당 provider가 `fetch_fx_conversions`를 구현한다.
+FX_HISTORY_DATA_SOURCES: frozenset[str] = frozenset({"MERITZ_API", "KIWOOM_API"})
+"""환전 내역으로 평균 환전 환율을 자동 계산하는 연동(plans/228·229). KIS·토스는 환전 내역 API가 없다.
+해당 provider가 `fetch_fx_conversions`를 구현한다.
 그 밖의 계좌는 사용자가 직접 입력한다. 프론트는 계좌 응답 `fx_history_supported`로 판정한다."""
 
 KRW_OVERSEAS_ORDER_ASSET_TYPES: frozenset[str] = frozenset({"STOCK_KIWOOM"})
