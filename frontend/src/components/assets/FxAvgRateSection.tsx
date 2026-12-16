@@ -40,7 +40,7 @@ export default function FxAvgRateSection({ accountId, rate, source, autoSupporte
         next !== null
           ? "평균 환전 환율을 저장했습니다"
           : autoSupported
-            ? "다음 동기화부터 환전 내역으로 계산합니다"
+            ? "다음 동기화 때 환전 내역을 처음부터 다시 읽어 계산합니다"
             : "평균 환전 환율을 지웠습니다",
         "success",
       );

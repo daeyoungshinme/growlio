@@ -171,7 +171,12 @@ async def test_api_set_and_clear_manual_rate(make_account):
     assert res.status_code == 200
     assert (res.json()["fx_avg_rate"], res.json()["fx_avg_rate_source"]) == (1380.5, "MANUAL")
     assert res.json()["fx_history_supported"] is False
+    db.execute.assert_not_awaited()
     res = await _request("PATCH", path, db, json={"rate": None})
+    # 되돌리면 저장한 환전 내역도 지워 처음부터 다시 읽는다
+    stmt = db.execute.await_args.args[0].compile()
+    assert "DELETE FROM app_state" in str(stmt)
+    assert any(str(account.id) in str(v) for v in stmt.params.values())
     assert (res.json()["fx_avg_rate"], res.json()["fx_avg_rate_source"]) == (None, None)
 
     account.asset_type = "BANK_ACCOUNT"

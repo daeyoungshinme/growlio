@@ -13,6 +13,9 @@ from app.services.fx_gain_service import supports_fx_history
 _BUY = FxConversion("BUY", 236.5, 304_595)
 
 
+_STORED = '{"through": "2025-12-31", "full_read_on": "2026-01-10", "rows": []}'
+
+
 def _row(day="20200416", label="외화매수", usd="236.50", krw="000000000304595", **over):
     row = {"trde_dt": day, "proc_tm": "07:55:16", "trde_no": "000000001", "crnc_cd": "USD"}
     return row | {"io_tp_nm": label, "rmrk_nm": f"원화주문 {label}", "fc_trde_amt": usd, "trde_amt": krw} | over
@@ -50,7 +53,7 @@ async def test_provider_reads_after_settled_day(make_account, mock_cache):
     with (
         patch("app.providers.kiwoom_provider.decrypt", side_effect=lambda v: v),
         patch("app.providers._fx_history.release_read_connection", AsyncMock()),
-        patch("app.providers._fx_history.get_durable", AsyncMock(return_value='{"through": 2025, "rows": []}')),
+        patch("app.providers._fx_history.get_durable", AsyncMock(return_value=_STORED)),
         patch("app.providers._fx_history.set_durable", AsyncMock()),
         patch("app.kiwoom.auth.get_access_token", AsyncMock(return_value="t")),
         patch("app.kiwoom.forex.get_conversions", AsyncMock(return_value=[(date(2026, 4, 12), _BUY)])) as get,
