@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FxGainAccount } from "@/api/invest";
 import { fxGainQuery } from "@/api/queryOptions";
 import FxAvgRateSection from "@/components/assets/FxAvgRateSection";
@@ -9,6 +9,7 @@ import SkeletonCard from "@/components/common/SkeletonCard";
 import { TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
 import { pnlColor } from "@/utils/colors";
 import { fmtFxRate, fmtKrw, fmtPct, fmtSigned, fmtUsdWhole } from "@/utils/format";
+import { syncSharedUsdRate } from "@/utils/sharedUsdRate";
 
 function GainValue({ value }: { value: number | null }) {
   if (value === null) return <span className="text-gray-400 dark:text-gray-500">—</span>;
@@ -67,7 +68,14 @@ function AccountRow({ account }: { account: FxGainAccount }) {
 
 /** 계획 › 환전 탭의 환차손익(plans/228) — 환전 계획과 별개 조회라 해외 포트폴리오가 없어도 보인다. */
 export default function FxGainCard() {
-  const { data, isLoading, refetch } = useQuery(fxGainQuery(null));
+  const qc = useQueryClient();
+  const { data, isLoading, refetch, dataUpdatedAt } = useQuery(fxGainQuery(null));
+
+  // 여기서 받은 실환율이 더 새로우면 앱 전역 환율도 맞춘다(plans/134와 같은 규칙, 실환율이 없으면 null)
+  const liveRate = data?.current_rate;
+  useEffect(() => {
+    syncSharedUsdRate(qc, liveRate, true, dataUpdatedAt);
+  }, [qc, liveRate, dataUpdatedAt]);
 
   if (isLoading) return <SkeletonCard rows={3} height="h-5" />;
   if (!data) {
@@ -80,6 +88,9 @@ export default function FxGainCard() {
     );
   }
   if (data.accounts.length === 0) return null;
+  const missing = data.accounts.filter((a) => a.in_total && a.avg_rate === null);
+  const autoMissing = missing.some((a) => a.auto_supported);
+  const manualMissing = missing.some((a) => !a.auto_supported);
 
   return (
     <div className="space-y-3 border-b border-gray-100 dark:border-gray-800 pb-5">
@@ -131,8 +142,9 @@ export default function FxGainCard() {
       {data.missing_rate_count > 0 && (
         <p className="text-xs text-gray-500 dark:text-gray-400">
           평균 환전 환율을 모르는 계좌 {data.missing_rate_count}개(
-          {fmtUsdWhole(data.missing_rate_usd)})는 합계에서 뺐습니다. 환율을 입력하면 함께
-          계산합니다.
+          {fmtUsdWhole(data.missing_rate_usd)})는 합계에서 뺐습니다.
+          {autoMissing && " 메리츠·키움은 동기화하면 환전 내역으로 자동 계산합니다."}
+          {manualMissing && " 환율을 입력하면 함께 계산합니다."}
         </p>
       )}
 

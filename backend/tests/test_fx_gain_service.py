@@ -1,11 +1,13 @@
 """환차손익 집계·평균 환율 갱신·API(plans/228)."""
 
 import uuid
+from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.providers._fx_history import FIRST_DAY
 from app.providers.base import FxConversion
 from app.services import fx_gain_service as svc
 from tests.api_helpers import make_mock_db, make_user, setup_app
@@ -71,23 +73,19 @@ def _provider(conversions):
 
 async def _refresh(account, conversions):
     db, provider = AsyncMock(), _provider(conversions)
-    with (
-        patch(f"{_SVC}.release_read_connection", AsyncMock()),
-        patch(f"{_SVC}.invalidate_user_caches", AsyncMock()) as invalidate,
-    ):
+    with patch(f"{_SVC}.release_read_connection", AsyncMock()):
         await svc.refresh_account_fx_rate(account, provider, db, None)
-    return db, provider, invalidate
+    return db, provider
 
 
 async def test_refresh_stores_average_but_guards_manual_in_sql(make_account):
     account = make_account(data_source="MERITZ_API", asset_type="STOCK_MERITZ")
-    db, _, invalidate = await _refresh(account, [FxConversion("BUY", 100, 135_000)])
+    db, _ = await _refresh(account, [FxConversion("BUY", 100, 135_000)])
     sql = db.execute.await_args.args[0].compile()
     assert sql.params["fx_avg_rate"] == 1350.0
     assert sql.params["fx_avg_rate_source"] == "BROKER"
     assert "fx_avg_rate_source !=" in str(sql)
     db.commit.assert_awaited_once()
-    invalidate.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
@@ -95,13 +93,13 @@ async def test_refresh_stores_average_but_guards_manual_in_sql(make_account):
     [{"data_source": "KIS_API"}, {"data_source": "MERITZ_API", "fx_avg_rate_source": "MANUAL"}],
 )
 async def test_refresh_skips_unsupported_and_manual(make_account, kwargs):
-    db, provider, _ = await _refresh(make_account(**kwargs), [])
+    db, provider = await _refresh(make_account(**kwargs), [])
     provider.fetch_fx_conversions.assert_not_awaited()
     db.execute.assert_not_awaited()
 
 
 async def test_refresh_keeps_old_rate_on_unmatched_cancellation(make_account):
-    db, _, _ = await _refresh(make_account(data_source="MERITZ_API"), [FxConversion("CANCEL", 1, 1300)])
+    db, _ = await _refresh(make_account(data_source="MERITZ_API"), [FxConversion("CANCEL", 1, 1300)])
     db.execute.assert_not_awaited()
 
 
@@ -124,10 +122,14 @@ async def test_meritz_provider_fetches_conversions(make_account, mock_cache):
     with (
         patch("app.providers.meritz_provider.decrypt", side_effect=lambda v: v),
         patch("app.meritz.auth.get_access_token", AsyncMock(return_value="t")),
-        patch("app.meritz.forex.get_conversions", AsyncMock(return_value=expected)) as get,
+        patch("app.providers._fx_history.get_durable", AsyncMock(return_value=None)),
+        patch("app.providers._fx_history.set_durable", AsyncMock()) as save,
+        patch("app.providers._fx_history.release_read_connection", AsyncMock()),
+        patch("app.meritz.forex.get_conversions", AsyncMock(return_value=[(date(2026, 1, 15), expected[0])])) as get,
     ):
         assert await MeritzProvider().fetch_fx_conversions(account, AsyncMock(), mock_cache) == expected
-    assert get.await_args.args[0] == "t"
+    assert get.await_args.args[:2] == ("t", FIRST_DAY)
+    assert str(account.user_id) in save.await_args.args[1]  # 탈퇴 때 함께 지워지는 조건
 
 
 async def _request(method, path, db, **kwargs):

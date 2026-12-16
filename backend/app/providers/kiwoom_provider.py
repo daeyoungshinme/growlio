@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING
 import httpx
 import structlog
 
-from app.core.database import release_read_connection
 from app.exceptions import ProviderApiError, ProviderCredentialError, ProviderNetworkError
 from app.providers._error_mapping import map_http_status_error, map_network_error
+from app.providers._fx_history import read_fx_history
 from app.providers._overseas_cache import fetch_overseas_cached
 from app.providers._overseas_name_enrichment import enrich_overseas_positions
 from app.providers._retry import with_token_refresh
@@ -26,9 +26,8 @@ from app.providers.base import (
 )
 from app.providers.http_client import MaxRetriesExceededError
 from app.services.accounts.credential_service import decrypt
-from app.utils.cache_keys import kiwoom_fx_history_key
+from app.utils.cache_keys import fx_history_key
 from app.utils.currency import sync_usd_krw_rate
-from app.utils.durable_state import get_durable, set_durable
 from app.utils.kst import today_kst
 from app.utils.masking import mask_account_no
 
@@ -169,20 +168,20 @@ class KiwoomProvider(BrokerProvider):
     async def fetch_fx_conversions(
         self, account: AssetAccount, db: AsyncSession, cache: CacheStore | None
     ) -> list[FxConversion]:
-        """kt00015 환전 내역(plans/229). 지난 해는 바뀌지 않으므로 한 번 읽어 저장하고 그 뒤로는 올해만 부른다."""
-        from app.kiwoom.forex import dump_closed, get_conversions, load_closed
+        """kt00015 환전 내역(plans/229)."""
+        from app.kiwoom.forex import get_conversions
 
         if account.is_mock_mode:
             return []
-        key = kiwoom_fx_history_key(account.user_id, account.id, account.kiwoom_account_no)
-        through, closed = load_closed(await get_durable(db, key))
-        await release_read_connection(db)  # 첫 조회는 해마다 한 번씩 불러 수십 초 걸린다
-        conversions, settled_year, settled = await self._read_with_token(
-            account, db, cache, lambda token: get_conversions(token, today_kst(), through, closed), "환전 내역 조회"
+        today = today_kst()
+        return await read_fx_history(
+            db,
+            fx_history_key("kiwoom", account.user_id, account.id, account.kiwoom_account_no),
+            today,
+            lambda start: self._read_with_token(
+                account, db, cache, lambda token: get_conversions(token, start, today), "환전 내역 조회"
+            ),
         )
-        if settled_year != through:
-            await set_durable(db, key, dump_closed(settled_year, settled))
-        return conversions
 
     async def _read_with_token[T](
         self,

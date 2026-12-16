@@ -47,7 +47,8 @@ TX_IMPORT_DATA_SOURCES: frozenset[str] = frozenset({"KIWOOM_API", "MERITZ_API", 
 프론트는 계좌 응답 `tx_import_supported`로 판정한다."""
 
 FX_HISTORY_DATA_SOURCES: frozenset[str] = frozenset({"MERITZ_API", "KIWOOM_API"})
-"""환전 내역으로 평균 환전 환율을 자동 계산하는 연동(plans/228·229). KIS·토스는 환전 내역 API가 없다.
+"""환전 내역으로 평균 환전 환율을 자동 계산하는 연동(plans/228·229). 토스는 거래내역 API(`/api/v1/transactions`,
+EXCHANGE_IN/OUT)가 있지만 아직 붙이지 않았고, KIS는 환전 내역 API를 찾지 못했다.
 해당 provider가 `fetch_fx_conversions`를 구현한다.
 그 밖의 계좌는 사용자가 직접 입력한다. 프론트는 계좌 응답 `fx_history_supported`로 판정한다."""
 
