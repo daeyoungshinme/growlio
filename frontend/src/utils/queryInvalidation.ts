@@ -107,9 +107,9 @@ export function refetchActiveData(qc: QueryClient) {
   return qc.refetchQueries({ type: "active" });
 }
 
-/** 평균 환전 환율 입력·해제 — 환차손익(환전 탭·투자현황·홈)과 계좌 목록만 */
+/** 평균 환전 환율 입력·해제 — 환차손익(환전 탭·투자현황)과 계좌 목록만 */
 export function invalidateFxAvgRateData(qc: QueryClient) {
-  return invalidateKeys(qc, [QUERY_KEYS.fxGainBase, QUERY_KEYS.accounts, QUERY_KEYS.dashboard]);
+  return invalidateKeys(qc, [QUERY_KEYS.fxGainBase, QUERY_KEYS.accounts]);
 }
 
 /** 계좌 sync 후 — 보유 기반 쿼리 전부(계좌 last_synced_at·예수금 포함) */

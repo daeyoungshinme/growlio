@@ -10,7 +10,6 @@ from sqlalchemy.exc import OperationalError
 _AGG = "app.services.portfolio.asset_aggregator"
 
 _OVERVIEW = {"total_stock_krw": 12_000_000.0, "unrealized_pnl_krw": 1_500_000.0, "stock_return_pct": 14.29}
-_NO_FX = {"total_gain_krw": None, "gain_pct": None, "avg_rate": None}
 _NO_DAILY = {"daily_change_krw": None, "daily_change_pct": None, "daily_change_base_date": None}
 
 
@@ -27,7 +26,6 @@ async def _extras(goal_settings=None, overview=None, month="2031-04", **patches)
             f"{_AGG}._get_daily_change",
             new=patches.get("daily_mock") or AsyncMock(return_value=dict(_NO_DAILY)),
         ),
-        patch(f"{_AGG}.get_fx_gain", new=AsyncMock(return_value=patches.get("fx") or _NO_FX)),
     ):
         result, ok = await _home_extras(uuid.uuid4(), AsyncMock(), None, goal_settings, 50_000_000.0, 60_000_000.0)
     assert ok is patches.get("expect_ok", True)
@@ -66,7 +64,7 @@ async def test_goal_month_only_with_goal_settings(override_settings):
 @pytest.mark.asyncio
 async def test_non_db_failure_is_isolated(override_settings):
     result, _, _ = await _extras(overview_mock=AsyncMock(side_effect=KeyError("total_stock_krw")), expect_ok=False)
-    assert result == {"stock_pnl": None, "goal_expected_month": None, "fx_gain": None, **_NO_DAILY}
+    assert result == {"stock_pnl": None, "goal_expected_month": None, **_NO_DAILY}
 
 
 @pytest.mark.asyncio
@@ -79,19 +77,6 @@ async def test_daily_change_is_home_only_extra_on_total_assets(override_settings
     assert result["daily_change_krw"] == -500
     assert result["daily_change_base_date"] == "2026-12-04"
     assert daily.await_args.args[2] == 60_000_000.0  # 분모 계산용 전체 자산(부동산 포함)
-
-
-@pytest.mark.asyncio
-async def test_fx_gain_total_for_home(override_settings):
-    result, _, _ = await _extras(fx={"total_gain_krw": -100, "gain_pct": -1.5, "avg_rate": 1350.0})
-    assert result["fx_gain"] == {"total_gain_krw": -100, "gain_pct": -1.5}
-
-
-@pytest.mark.asyncio
-async def test_fx_gain_without_live_rate_is_cached_briefly(override_settings):
-    result, _, _ = await _extras(fx={**_NO_FX, "avg_rate": 1350.0}, expect_ok=False)
-    assert result["fx_gain"] is None
-    assert result["stock_pnl"] is not None
 
 
 @pytest.mark.asyncio
