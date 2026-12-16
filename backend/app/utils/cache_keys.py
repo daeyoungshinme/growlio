@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Iterable
 from datetime import date
@@ -549,6 +550,15 @@ def goal_achieved_sent_key(user_id: uuid.UUID, alert_type: str, scope: str) -> s
 
     목표 금액을 바꾸면 키가 달라져 새 목표 달성 시 다시 알린다."""
     return f"{_env_prefix()}goal_achieved:sent:{user_id}:{alert_type}:{scope}"
+
+
+def kiwoom_fx_history_key(user_id: uuid.UUID, account_id: uuid.UUID, account_no: str | None) -> str:
+    """키움 지난 해 환전 내역(`app_state`). 연결한 계좌가 바뀌면 다시 읽게 계좌번호 해시를 넣는다.
+
+    user_id가 들어가야 탈퇴 때 함께 지워진다(auth.py).
+    """
+    digest = hashlib.sha256((account_no or "").encode()).hexdigest()[:12]
+    return f"kiwoom_fx_history:{user_id}:{account_id}:{digest}"
 
 
 async def get_cached_json(cache: CacheStoreType, key: str) -> Any:

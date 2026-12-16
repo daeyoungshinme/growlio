@@ -209,6 +209,27 @@ async def _rows(path: str, api_id: str, body: dict[str, Any], list_key: str, acc
     return rows
 
 
+async def fetch_domestic_rows(access_token: str, start: date, end: date, *, tp: str, is_mock: bool):
+    """국내 거래내역 kt00015 원본 행. `tp`는 조회 구분(1 입출금·F 환전)."""
+    return await _rows(
+        _DOMESTIC_PATH,
+        API_ID_DOMESTIC_TRANSACTIONS,
+        {
+            "strt_dt": start.strftime("%Y%m%d"),
+            "end_dt": end.strftime("%Y%m%d"),
+            "tp": tp,
+            "stk_cd": "",
+            "crnc_cd": "",
+            "gds_tp": "0",
+            "frgn_stex_code": "",
+            "dmst_stex_tp": "%",
+        },
+        _DOMESTIC_LIST_KEY,
+        access_token,
+        is_mock=is_mock,
+    )
+
+
 async def get_cash_rows(access_token: str, start: date, end: date, *, is_mock: bool) -> list[KiwoomCashRow]:
     """기간 안의 국내·미국 입출금·배당·이자. 같은 증권사 거래는 같은 broker_key라 한 건만 남긴다.
 
@@ -217,23 +238,7 @@ async def get_cash_rows(access_token: str, start: date, end: date, *, is_mock: b
     found: dict[str, KiwoomCashRow] = {}
     for chunk_start, chunk_end in _chunks(start, end):
         s, e = chunk_start.strftime("%Y%m%d"), chunk_end.strftime("%Y%m%d")
-        domestic = await _rows(
-            _DOMESTIC_PATH,
-            API_ID_DOMESTIC_TRANSACTIONS,
-            {
-                "strt_dt": s,
-                "end_dt": e,
-                "tp": _CASH_FLOW_TP,
-                "stk_cd": "",
-                "crnc_cd": "",
-                "gds_tp": "0",
-                "frgn_stex_code": "",
-                "dmst_stex_tp": "%",
-            },
-            _DOMESTIC_LIST_KEY,
-            access_token,
-            is_mock=is_mock,
-        )
+        domestic = await fetch_domestic_rows(access_token, chunk_start, chunk_end, tp=_CASH_FLOW_TP, is_mock=is_mock)
         batch = parse_domestic_rows(domestic)
         if not is_mock:  # 모의투자 도메인은 KRX 종목만 지원한다
             overseas = await _rows(
