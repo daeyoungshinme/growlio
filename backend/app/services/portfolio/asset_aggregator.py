@@ -20,7 +20,6 @@ from app.models.user import UserSettings
 from app.services._settings_queries import get_settings_row
 from app.services.dca_service import compute_goal_expected_month
 from app.services.dividend.aggregator import get_dividend_summary
-from app.services.fx_gain_service import get_fx_gain
 from app.services.portfolio.composition_calculator import (
     build_asset_totals,
     exclude_real_estate,
@@ -503,7 +502,6 @@ async def _home_extras(
     extras: dict[str, Any] = {
         "stock_pnl": None,
         "goal_expected_month": None,
-        "fx_gain": None,
         "daily_change_krw": None,
         "daily_change_pct": None,
         "daily_change_base_date": None,
@@ -525,14 +523,6 @@ async def _home_extras(
                 user_id, db, goal_settings, investable_assets_krw
             )
             timer.mark("goal_month")
-        fx = await get_fx_gain(user_id, db, cache)
-        timer.mark("fx_gain")
-        if fx["total_gain_krw"] is not None:
-            extras["fx_gain"] = {"total_gain_krw": fx["total_gain_krw"], "gain_pct": fx["gain_pct"]}
-        elif fx["avg_rate"] is not None:
-            # 실환율을 잠깐 못 받은 것 — 빈 값을 오래 캐시하지 않는다
-            timer.log(ok=False)
-            return extras, False
     except SQLAlchemyError:
         # 다른 집계 쿼리와 같게 올린다 — 여기서 rollback하면 같은 세션을 이어 쓰는 호출부(챌린지 루프 등)의
         # ORM 객체가 만료돼 그쪽이 깨진다

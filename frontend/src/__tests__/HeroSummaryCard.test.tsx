@@ -39,20 +39,6 @@ describe("HeroSummaryCard", () => {
     expect(screen.queryByText(/· 1.0억/)).toBeNull();
   });
 
-  it("환차손익 — 금액은 총액과 함께 숨기고 비율은 보인다(plans/228)", () => {
-    const fx_gain = { total_gain_krw: -2_130_000, gain_pct: -1.38 };
-    renderWithProviders(
-      <MemoryRouter>
-        <HeroSummaryCard data={{ ...baseDashboard, fx_gain }} exchangeRate={1335.7} />
-      </MemoryRouter>,
-    );
-    const link = screen.getByRole("link", { name: /환차손익/ });
-    expect(link).toHaveTextContent("-1.4%");
-    expect(link).not.toHaveTextContent("213만");
-    fireEvent.click(screen.getByRole("button", { name: "전체 자산 금액 보기" }));
-    expect(link).toHaveTextContent("213만");
-  });
-
   describe("주식 평가손익 — 대시보드 응답 stock_pnl(plans/151 B1)", () => {
     const overview: DashboardStockPnl = {
       total_stock_krw: 80_000_000,
