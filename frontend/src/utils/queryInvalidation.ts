@@ -37,6 +37,7 @@ const HOLDINGS_QUERY_KEYS = [
   QUERY_KEYS.goalRecommendationBase,
   // 환전 계획의 보유 달러는 계좌 deposit_usd 합 (plans/97 B2)
   QUERY_KEYS.fxPlanBase,
+  QUERY_KEYS.fxGainBase,
   // 낙폭 추매 여윳돈을 계좌 잔액에서 가져오면 동기화·잔액 수정이 여윳돈을 바꾼다 (plans/176)
   QUERY_KEYS.dipBuy,
   QUERY_KEYS.actionItems,
@@ -104,6 +105,11 @@ function invalidateKeys(qc: QueryClient, keys: readonly QueryKeyLike[]): Promise
  */
 export function refetchActiveData(qc: QueryClient) {
   return qc.refetchQueries({ type: "active" });
+}
+
+/** 평균 환전 환율 입력·해제 — 환차손익(환전 탭·투자현황·홈)과 계좌 목록만 */
+export function invalidateFxAvgRateData(qc: QueryClient) {
+  return invalidateKeys(qc, [QUERY_KEYS.fxGainBase, QUERY_KEYS.accounts, QUERY_KEYS.dashboard]);
 }
 
 /** 계좌 sync 후 — 보유 기반 쿼리 전부(계좌 last_synced_at·예수금 포함) */

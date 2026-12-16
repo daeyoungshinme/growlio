@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
+from app.api.v1._account_deps import check_optional_account
 from app.core.cache_store import get_cache_store
 from app.core.database import release_read_connection
 from app.limiter import limiter
@@ -29,13 +30,21 @@ from app.schemas.invest import (
     FxExtraNeedResponse,
     FxExtraNeedsResponse,
     FxExtraNeedUpdate,
+    FxGainResponse,
     FxPlanAlertSyncRequest,
     FxPlanAlertSyncResponse,
     FxPlanAlertTargets,
     FxPlanResponse,
     GoalFeasibilityPreview,
 )
-from app.services import dca_service, dip_buy_service, fx_extra_need_service, fx_plan_alerts, fx_plan_service
+from app.services import (
+    dca_service,
+    dip_buy_service,
+    fx_extra_need_service,
+    fx_gain_service,
+    fx_plan_alerts,
+    fx_plan_service,
+)
 from app.services.dip_buy_calculator import RESET_DRAWDOWN_PCT, reset_threshold_pct
 from app.services.dip_buy_reserve import reserve_source, selected_account_ids
 from app.services.dividend import plan_service as dividend_plan_service
@@ -119,6 +128,20 @@ async def get_fx_plan(
     """환율 1년 위치·범위 + 해외 적립에 필요한 달러의 분할 환전 계획(저장 없음, 예측 아님)."""
     cache = await get_cache_store()
     return await fx_plan_service.get_fx_plan(db, cache, current_user.id, portfolio_id, months)
+
+
+@router.get("/fx-gain", response_model=FxGainResponse)
+@limiter.limit("60/minute")
+async def get_fx_gain(
+    request: Request,
+    account_id: uuid.UUID | None = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """평균 환전 환율과 환차손익 — 달러 예수금과 미국 주식 매입금액을 나눠 준다(plans/228)."""
+    await check_optional_account(account_id, current_user.id, db)
+    cache = await get_cache_store()
+    return await fx_gain_service.get_fx_gain(current_user.id, db, cache, account_id)
 
 
 @router.put("/fx-plan/alerts", response_model=FxPlanAlertSyncResponse)

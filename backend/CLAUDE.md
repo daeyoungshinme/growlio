@@ -115,6 +115,7 @@ meritz/         **오류가 전부 HTTP 500 + 본문 `rsp_cd`**(입력 오류·r
                 성공 코드는 API마다 다름(0000/5766/0001) — 200이면 성공. `mac_address` 헤더 필수(값 검증 없음, 고정 더미). 샌드박스 없음.
                 통합 보유종목은 해외 행(J)이 섞여 버리고 해외는 전용 API. AMEX(0066)에 Arca ETF가 섞여 `"US"`로 두고 Yahoo 보강
                 거래내역(`history.py`): 세후 = 거래금액 − `if_fee_excl_amt`(이름과 달리 원천징수 합계, 행 통화). `cnft_acnm`에 은행 계좌번호·이름이 있어 읽지 않는다. 이자·RP 행이 많아 7일씩 나눠 부른다
+                환전 내역(`forex.py`)은 한 페이지 30건이라 상한이 따로다. 앱의 "1달러 환율"(`vltn_exrt`)은 평균이 아니라 **현재 평가환율** — 평균은 환전 내역으로만 낼 수 있다
                 주문(`order.py`): **`warn_cls_code`≠0이면 `rsp_cd=0001`이어도 미접수**(자동 재전송 금지), 접수 여부 불명은 기본값 — 확정 거부로 아는 코드(`MERITZ_ORDER_REJECTED_CODE`)만 거부로 본다. 해외 취소는 주문내역에서 일자(**미국 현지일**)·잔량 조회
 providers/
   http_client.py broker_request(retry_on_request_error=False)는 주문·취소 접수 전용 — 응답 유실 시 중복 주문 방지(5xx도 재시도 안 함).

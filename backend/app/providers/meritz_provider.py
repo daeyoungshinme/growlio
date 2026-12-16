@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -23,11 +24,13 @@ from app.providers.base import (
     BalanceResult,
     BrokerCashEvent,
     BrokerProvider,
+    FxConversion,
     combine_domestic_overseas,
 )
 from app.providers.http_client import MaxRetriesExceededError
 from app.services.accounts.credential_service import decrypt
 from app.utils.currency import sync_usd_krw_rate
+from app.utils.kst import today_kst
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -156,9 +159,46 @@ class MeritzProvider(BrokerProvider):
         end: date,
     ) -> list[BrokerCashEvent]:
         """거래내역(`/accounts/v1/me/transactions`)에서 입출금·배당·이자를 고른다(plans/203)."""
+        from app.meritz.history import get_cash_rows
+
+        rows = await self._read_with_token(
+            account, db, cache, lambda token: get_cash_rows(token, start, end), "거래내역 조회"
+        )
+        return [
+            BrokerCashEvent(
+                kind=r.kind,
+                day=r.day,
+                amount=r.amount,
+                currency=r.currency,
+                broker_key=r.broker_key,
+                ticker=r.ticker,
+                ticker_name=r.ticker_name,
+                fx_rate=r.fx_rate,
+                is_cancellation=r.is_cancellation,
+            )
+            for r in rows
+        ]
+
+    async def fetch_fx_conversions(
+        self, account: AssetAccount, db: AsyncSession, cache: CacheStore | None
+    ) -> list[FxConversion]:
+        from app.meritz.forex import get_conversions
+
+        return await self._read_with_token(
+            account, db, cache, lambda token: get_conversions(token, today_kst()), "환전 내역 조회"
+        )
+
+    async def _read_with_token[T](
+        self,
+        account: AssetAccount,
+        db: AsyncSession,
+        cache: CacheStore | None,
+        read: Callable[[str], Awaitable[T]],
+        action: str,
+    ) -> T:
+        """토큰 준비(만료 시 1회 재발급) 후 조회하고, 실패를 Provider 예외로 바꾼다."""
         from app.meritz.auth import get_access_token as meritz_get_access_token
         from app.meritz.client import MeritzApiError, MeritzTokenExpiredError
-        from app.meritz.history import get_cash_rows
 
         if not account.meritz_app_key or not account.meritz_app_secret:
             raise ProviderCredentialError("메리츠 API 자격증명(App Key/Secret)이 설정되지 않았습니다")
@@ -179,22 +219,6 @@ class MeritzProvider(BrokerProvider):
             )
 
         try:
-            rows = await with_token_refresh(
-                lambda token: get_cash_rows(token, start, end), _get_token, MeritzTokenExpiredError
-            )
+            return await with_token_refresh(read, _get_token, MeritzTokenExpiredError)
         except _TRANSLATED_ERRORS + (MeritzApiError, MeritzTokenExpiredError) as e:
-            raise _provider_error(e, "거래내역 조회") from e
-        return [
-            BrokerCashEvent(
-                kind=r.kind,
-                day=r.day,
-                amount=r.amount,
-                currency=r.currency,
-                broker_key=r.broker_key,
-                ticker=r.ticker,
-                ticker_name=r.ticker_name,
-                fx_rate=r.fx_rate,
-                is_cancellation=r.is_cancellation,
-            )
-            for r in rows
-        ]
+            raise _provider_error(e, action) from e

@@ -14,7 +14,7 @@ import {
 } from "@/api/portfolios";
 import { fetchSettings } from "@/api/settings";
 import { fetchMarketOutlook, fetchMarketSignal } from "@/api/marketSignals";
-import { fetchDCAAnalysis, fetchDividendPlan, fetchFxPlan } from "@/api/invest";
+import { fetchDCAAnalysis, fetchDividendPlan, fetchFxGain, fetchFxPlan } from "@/api/invest";
 import { fetchIsaStatus, fetchTaxSummary } from "@/api/tax";
 import { fetchActionItems, fetchDashboard } from "@/api/dashboard";
 import { fetchChallenges } from "@/api/challenges";
@@ -211,6 +211,14 @@ export const fxPlanQuery = (months: number, portfolioId: string | null) =>
   queryOptions({
     queryKey: QUERY_KEYS.fxPlan(months, portfolioId),
     queryFn: () => fetchFxPlan(months, portfolioId),
+    staleTime: STALE_TIME.FIVE_MINUTES,
+  });
+
+/** 환차손익 — 환전 탭(전체)과 투자현황(고른 계좌)이 공유 */
+export const fxGainQuery = (accountId: string | null) =>
+  queryOptions({
+    queryKey: QUERY_KEYS.fxGain(accountId),
+    queryFn: () => fetchFxGain(accountId),
     staleTime: STALE_TIME.FIVE_MINUTES,
   });
 

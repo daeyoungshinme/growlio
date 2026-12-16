@@ -228,6 +228,9 @@ def make_account(make_user_id):
         tx_import_enabled=False,
         tx_import_since=None,
         tx_imported_at=None,
+        fx_avg_rate=None,
+        fx_avg_rate_source=None,
+        fx_avg_rate_updated_at=None,
         **kwargs,
     ) -> SimpleNamespace:
         return SimpleNamespace(
@@ -248,6 +251,9 @@ def make_account(make_user_id):
             tx_import_enabled=tx_import_enabled,
             tx_import_since=tx_import_since,
             tx_imported_at=tx_imported_at,
+            fx_avg_rate=fx_avg_rate,
+            fx_avg_rate_source=fx_avg_rate_source,
+            fx_avg_rate_updated_at=fx_avg_rate_updated_at,
             kis_account_no=kis_account_no,
             kis_app_key=kis_app_key,
             kis_app_secret=kis_app_secret,

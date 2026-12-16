@@ -14,7 +14,7 @@ import { pnlColor, PIE_COLORS } from "@/utils/colors";
 import { ASSET_TYPE_LABELS } from "@/constants";
 import { TOUCH_HEIGHT_MIN_MOBILE_ONLY, TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
 import type { DashboardData } from "@/api/dashboard";
-import { portfolioUrl } from "@/utils/tabUrl";
+import { investPlanUrl, portfolioUrl } from "@/utils/tabUrl";
 import MiniDonut from "@/components/common/MiniDonut";
 
 const CASH_TYPES = new Set(["BANK_ACCOUNT", "DEPOSIT", "CASH_OTHER", "CASH_STOCK"]);
@@ -186,6 +186,22 @@ export default memo(function HeroSummaryCard({
               >
                 {amountVisible ? `${fmtSigned(stockPnl.unrealized_pnl_krw, fmtKrw)}` : "••••••"} (
                 {fmtPct(stockPnl.return_pct, 1)})
+              </span>
+            </Link>
+          )}
+          {data.fx_gain && (
+            <Link
+              to={investPlanUrl("환전")}
+              className={`block ${TOUCH_HEIGHT_MIN_MOBILE_ONLY} pt-1.5`}
+            >
+              <span className="block text-xs text-gray-500 dark:text-gray-400 font-medium">
+                환차손익 <span className="font-normal">(평균 환전 환율 대비)</span>
+              </span>
+              <span
+                className={`block text-sm font-semibold tabular-nums ${pnlColor(data.fx_gain.total_gain_krw)}`}
+              >
+                {amountVisible ? fmtSigned(data.fx_gain.total_gain_krw, fmtKrw) : "••••••"} (
+                {fmtPct(data.fx_gain.gain_pct, 1)})
               </span>
             </Link>
           )}

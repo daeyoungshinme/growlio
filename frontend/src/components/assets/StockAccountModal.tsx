@@ -13,6 +13,7 @@ import { STOCK_TYPE_LABELS } from "@/constants";
 import { BROKER_CREDENTIAL_CONFIG, isBrokerDataSource } from "@/constants/brokerCredentials";
 import StockAccountTaxFields from "./StockAccountTaxFields";
 import StockDepositFields from "./StockDepositFields";
+import FxAvgRateSection from "./FxAvgRateSection";
 import TxImportSection from "./TxImportSection";
 import BrokerCredentialFields from "./BrokerCredentialFields";
 import CredentialDisconnectButton from "./CredentialDisconnectButton";
@@ -468,6 +469,14 @@ export default function StockAccountModal({ initialAccount, onClose, onSubmit, i
 
             {isEdit && initialAccount.tx_import_supported && (
               <TxImportSection account={initialAccount} />
+            )}
+            {isEdit && (
+              <FxAvgRateSection
+                accountId={initialAccount.id}
+                rate={initialAccount.fx_avg_rate ?? null}
+                source={initialAccount.fx_avg_rate_source ?? null}
+                autoSupported={initialAccount.fx_history_supported ?? false}
+              />
             )}
           </div>
         </ModalBody>
