@@ -80,12 +80,8 @@ from app.services.accounts.sync_all_service import get_sync_all_status, is_sync_
 from app.services.accounts.transaction_import_service import MAX_BACKFILL_DAYS, supports_tx_import
 from app.services.fx_gain_service import SOURCE_MANUAL, supports_fx_history
 from app.services.tax.isa_service import calc_isa_baseline_auto_pnl
-from app.utils.cache_invalidation import (
-    invalidate_asset_account_caches,
-    invalidate_tax_action_items_cache,
-    invalidate_user_caches,
-)
-from app.utils.cache_keys import dashboard_home_extras_key, sync_lock_key
+from app.utils.cache_invalidation import invalidate_asset_account_caches, invalidate_tax_action_items_cache
+from app.utils.cache_keys import sync_lock_key
 from app.utils.currency import require_live_usd_krw
 from app.utils.inproc_lock import inproc_lock
 from app.utils.kst import today_kst
@@ -653,7 +649,6 @@ async def update_fx_avg_rate(
     account.fx_avg_rate_updated_at = datetime.now(UTC) if body.rate is not None else None
     await db.commit()
     await db.refresh(account)
-    await invalidate_user_caches(await get_cache_store(), dashboard_home_extras_key(current_user.id))
     return _account_response(account)
 
 

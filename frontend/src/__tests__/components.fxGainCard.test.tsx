@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import type { FxGainAccount, FxGainData } from "@/api/invest";
 
@@ -14,6 +15,7 @@ vi.mock("@/api/assets", async (importOriginal) => ({
 
 import { fetchFxGain } from "@/api/invest";
 import { updateFxAvgRate, type AssetAccount } from "@/api/assets";
+import { QUERY_KEYS } from "@/constants/queryKeys";
 import FxGainCard from "@/components/invest/FxGainCard";
 import FxAvgRateSection from "@/components/assets/FxAvgRateSection";
 
@@ -65,6 +67,36 @@ describe("FxGainCard (plans/228)", () => {
     expect(screen.getByText(/달러 예수금/)).toBeInTheDocument();
     expect(screen.getByText(/미국 주식/)).toBeInTheDocument();
     expect(screen.getByText(/계좌 1개/)).toBeInTheDocument();
+  });
+
+  it("자동 계산되는 계좌는 입력 대신 동기화를 안내한다", async () => {
+    vi.mocked(fetchFxGain).mockResolvedValue({
+      ...gain,
+      accounts: [{ ...kis, name: "키움", auto_supported: true }],
+    });
+    renderWithProviders(<FxGainCard />);
+    expect(await screen.findByText(/동기화하면 환전 내역으로 자동 계산/)).toBeInTheDocument();
+    expect(screen.queryByText(/환율을 입력하면 함께 계산/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [1335.7, { usd_krw: 1335.7, is_fallback: false }],
+    [null, { usd_krw: 1300, is_fallback: true }],
+  ])("받은 실환율(%s)로 앱 전역 환율을 맞춘다", async (rate, expected) => {
+    vi.mocked(fetchFxGain).mockResolvedValue({ ...gain, current_rate: rate });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(
+      QUERY_KEYS.exchangeRate,
+      { usd_krw: 1300, is_fallback: true },
+      { updatedAt: 1 },
+    );
+    render(
+      <QueryClientProvider client={qc}>
+        <FxGainCard />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(/달러 예수금/);
+    await waitFor(() => expect(qc.getQueryData(QUERY_KEYS.exchangeRate)).toEqual(expected));
   });
 
   it("평균을 모르는 계좌에 바로 환율을 입력한다", async () => {

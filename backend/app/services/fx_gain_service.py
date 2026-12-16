@@ -24,8 +24,7 @@ from app.core.database import release_read_connection
 from app.models.asset import AssetAccount, Position
 from app.providers.base import BrokerProvider, FxConversion
 from app.services.accounts._account_queries import active_accounts_stmt
-from app.utils.cache_invalidation import invalidate_user_caches
-from app.utils.cache_keys import CacheStoreType, dashboard_home_extras_key
+from app.utils.cache_keys import CacheStoreType
 from app.utils.currency import get_live_or_cached_usd_krw
 
 logger = structlog.get_logger()
@@ -106,7 +105,6 @@ async def refresh_account_fx_rate(
         .execution_options(synchronize_session=False)
     )
     await db.commit()
-    await invalidate_user_caches(cache, dashboard_home_extras_key(account.user_id))
     logger.info("fx_avg_rate_refreshed", account_id=str(account.id), conversions=len(conversions))
 
 

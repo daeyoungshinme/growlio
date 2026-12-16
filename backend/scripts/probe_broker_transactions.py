@@ -8,7 +8,7 @@
     uv run python scripts/probe_broker_transactions.py <UUID> --kis-path /uapi/... --kis-tr CTRGA011R
     # 메리츠: 파라미터 없이는 분류 결과, 넘기면 원본 한 페이지(`from`·`to` YYYYMMDD)
     uv run python scripts/probe_broker_transactions.py <UUID> --meritz-params '{"from":"20261101","to":"20261107"}'
-    # 메리츠 환전 내역과 평균 환전 환율(plans/228) — 메리츠 앱의 "1달러 환율"과 비교한다
+    # 메리츠 환전 내역과 평균 환전 환율(plans/228) — 앱의 "1달러 환율"은 현재 평가환율이라 비교 대상이 아니다
     uv run python scripts/probe_broker_transactions.py <UUID> --meritz-fx
 
 `backend/.env`의 DATABASE_URL에서 계좌를 읽는다. 토큰이 만료됐으면 새로 받아 DB에 저장한다(평소 동기화와 같음).
@@ -96,9 +96,10 @@ async def _kiwoom(account, db, cache, start, end) -> None:
 
 async def _meritz_fx(token: str, end) -> None:
     from app.meritz.forex import fetch_history_rows, parse_conversions
+    from app.providers._fx_history import FIRST_DAY
     from app.services.fx_gain_service import UnmatchedCancellationError, average_rate
 
-    rows = await fetch_history_rows(token, end)
+    rows = await fetch_history_rows(token, FIRST_DAY, end)
     print(f"\n=== 환전 내역 {len(rows)}건 ===")
     fields = (
         "tr_date",
@@ -113,7 +114,7 @@ async def _meritz_fx(token: str, end) -> None:
     )
     for row in rows:
         print("   ", " | ".join(f"{k}={row.get(k)}" for k in fields))
-    conversions = parse_conversions(rows)
+    conversions = [c for _, c in parse_conversions(rows)]
     bought = [c for c in conversions if c.side == "BUY"]
     usd = sum(c.usd for c in bought)
     print("구분별 건수:", {s: sum(c.side == s for c in conversions) for s in ("BUY", "SELL", "CANCEL")})

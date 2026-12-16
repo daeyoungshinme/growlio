@@ -16,6 +16,7 @@ import structlog
 
 from app.exceptions import ProviderApiError, ProviderCredentialError, ProviderNetworkError
 from app.providers._error_mapping import map_http_status_error, map_network_error
+from app.providers._fx_history import read_fx_history
 from app.providers._overseas_cache import fetch_overseas_cached
 from app.providers._overseas_name_enrichment import enrich_overseas_positions
 from app.providers._retry import with_token_refresh
@@ -29,6 +30,7 @@ from app.providers.base import (
 )
 from app.providers.http_client import MaxRetriesExceededError
 from app.services.accounts.credential_service import decrypt
+from app.utils.cache_keys import fx_history_key
 from app.utils.currency import sync_usd_krw_rate
 from app.utils.kst import today_kst
 
@@ -184,8 +186,15 @@ class MeritzProvider(BrokerProvider):
     ) -> list[FxConversion]:
         from app.meritz.forex import get_conversions
 
-        return await self._read_with_token(
-            account, db, cache, lambda token: get_conversions(token, today_kst()), "환전 내역 조회"
+        today = today_kst()
+        # 계좌번호는 표시용이고 앱키에 계좌가 묶인다 — 앱키가 바뀌면 처음부터 다시 읽는다
+        return await read_fx_history(
+            db,
+            fx_history_key("meritz", account.user_id, account.id, account.meritz_app_key),
+            today,
+            lambda start: self._read_with_token(
+                account, db, cache, lambda token: get_conversions(token, start, today), "환전 내역 조회"
+            ),
         )
 
     async def _read_with_token[T](

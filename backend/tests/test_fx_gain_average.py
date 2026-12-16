@@ -28,7 +28,10 @@ def test_parse_sorts_by_time_and_skips_other_currency_and_failed():
         _row(crcd="JPY"),
         _row(rspn_cntt="오류"),
     ]
-    assert parse_conversions(rows) == [_c("SELL", 100.0, 140000.0), _c("BUY", 300.0, 422775.0)]
+    assert parse_conversions(rows) == [
+        (date(2026, 8, 10), _c("SELL", 100.0, 140000.0)),
+        (date(2026, 8, 20), _c("BUY", 300.0, 422775.0)),
+    ]
 
 
 def test_parse_unknown_side_raises():
@@ -61,4 +64,4 @@ def test_unmatched_cancellation_raises():
 
 async def test_no_data_code_is_empty():
     with patch("app.meritz.forex.fetch_all_pages", AsyncMock(side_effect=MeritzApiError("5820", "자료 없음"))):
-        assert await fetch_history_rows("t", date(2026, 12, 16)) == []
+        assert await fetch_history_rows("t", date(2026, 1, 1), date(2026, 12, 16)) == []

@@ -552,13 +552,13 @@ def goal_achieved_sent_key(user_id: uuid.UUID, alert_type: str, scope: str) -> s
     return f"{_env_prefix()}goal_achieved:sent:{user_id}:{alert_type}:{scope}"
 
 
-def kiwoom_fx_history_key(user_id: uuid.UUID, account_id: uuid.UUID, account_no: str | None) -> str:
-    """키움 지난 해 환전 내역(`app_state`). 연결한 계좌가 바뀌면 다시 읽게 계좌번호 해시를 넣는다.
+def fx_history_key(broker: str, user_id: uuid.UUID, account_id: uuid.UUID, linked: str | None) -> str:
+    """확정 저장한 환전 내역(`app_state`). 연결한 증권사 계좌가 바뀌면 다시 읽게 그 식별값(`linked`)의 해시를 넣는다.
 
     user_id가 들어가야 탈퇴 때 함께 지워진다(auth.py).
     """
-    digest = hashlib.sha256((account_no or "").encode()).hexdigest()[:12]
-    return f"kiwoom_fx_history:{user_id}:{account_id}:{digest}"
+    digest = hashlib.sha256((linked or "").encode()).hexdigest()[:12]
+    return f"{broker}_fx_history:{user_id}:{account_id}:{digest}"
 
 
 async def get_cached_json(cache: CacheStoreType, key: str) -> Any:
