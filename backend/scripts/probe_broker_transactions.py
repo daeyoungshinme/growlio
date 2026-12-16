@@ -8,6 +8,8 @@
     uv run python scripts/probe_broker_transactions.py <UUID> --kis-path /uapi/... --kis-tr CTRGA011R
     # 메리츠: 파라미터 없이는 분류 결과, 넘기면 원본 한 페이지(`from`·`to` YYYYMMDD)
     uv run python scripts/probe_broker_transactions.py <UUID> --meritz-params '{"from":"20261101","to":"20261107"}'
+    # 메리츠 환전 내역과 평균 환전 환율(plans/228) — 메리츠 앱의 "1달러 환율"과 비교한다
+    uv run python scripts/probe_broker_transactions.py <UUID> --meritz-fx
 
 `backend/.env`의 DATABASE_URL에서 계좌를 읽는다. 토큰이 만료됐으면 새로 받아 DB에 저장한다(평소 동기화와 같음).
 키움 계좌는 등록된 IP(로컬 PC)에서만 부를 수 있다.
@@ -92,7 +94,37 @@ async def _kiwoom(account, db, cache, start, end) -> None:
         print("   ", row.day, row.kind, row.amount, row.currency, row.ticker or "", row.ticker_name or "")
 
 
-async def _meritz(account, db, cache, start, end, params_json: str | None) -> None:
+async def _meritz_fx(token: str, end) -> None:
+    from app.meritz.forex import fetch_history_rows, parse_conversions
+    from app.services.fx_gain_service import UnmatchedCancellationError, average_rate
+
+    rows = await fetch_history_rows(token, end)
+    print(f"\n=== 환전 내역 {len(rows)}건 ===")
+    fields = (
+        "tr_date",
+        "aplt_hour",
+        "aplt_srno",
+        "mnec_clcd",
+        "crcd",
+        "aply_exrt",
+        "frcr_tr_amt",
+        "tr_amt",
+        "rspn_cntt",
+    )
+    for row in rows:
+        print("   ", " | ".join(f"{k}={row.get(k)}" for k in fields))
+    conversions = parse_conversions(rows)
+    bought = [c for c in conversions if c.side == "BUY"]
+    usd = sum(c.usd for c in bought)
+    print("구분별 건수:", {s: sum(c.side == s for c in conversions) for s in ("BUY", "SELL", "CANCEL")})
+    try:
+        print("이동평균 환율:", average_rate(conversions))
+    except UnmatchedCancellationError as e:
+        print("이동평균 환율: 계산 불가 -", e)
+    print("전체 매수 가중평균(취소 반영 안 함):", round(sum(c.krw for c in bought) / usd, 4) if usd else None)
+
+
+async def _meritz(account, db, cache, start, end, params_json: str | None, fx: bool) -> None:
     from app.meritz.auth import get_access_token
     from app.meritz.client import meritz_request
     from app.services.accounts.credential_service import decrypt
@@ -105,6 +137,9 @@ async def _meritz(account, db, cache, start, end, params_json: str | None) -> No
         user_id=str(account.user_id),
         account_id=str(account.id),
     )
+    if fx:
+        await _meritz_fx(token, end)
+        return
     if params_json:
         params = json.loads(params_json)
         data = await meritz_request("GET", "/accounts/v1/me/transactions", access_token=token, params=params)
@@ -167,6 +202,7 @@ async def main() -> None:
     parser.add_argument("--kis-path")
     parser.add_argument("--kis-tr")
     parser.add_argument("--meritz-params")
+    parser.add_argument("--meritz-fx", action="store_true", help="환전 내역과 평균 환전 환율")
     parser.add_argument("--kis-params", help='추가 쿼리 JSON, 예: {"INQR_DVSN":"03"}')
     args = parser.parse_args()
 
@@ -186,7 +222,7 @@ async def main() -> None:
         if account.data_source == "KIWOOM_API":
             await _kiwoom(account, db, cache, start, end)
         elif account.data_source == "MERITZ_API":
-            await _meritz(account, db, cache, start, end, args.meritz_params)
+            await _meritz(account, db, cache, start, end, args.meritz_params, args.meritz_fx)
         elif account.data_source == "KIS_API":
             await _kis(account, db, cache, start, end, args.kis_path, args.kis_tr, args.kis_params)
         else:

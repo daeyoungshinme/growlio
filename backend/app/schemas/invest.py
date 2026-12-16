@@ -140,6 +140,35 @@ class FxPlanResponse(BaseModel):
     reserved_usd: float = 0.0  # 추가 환전 항목(여행 등)이 증권 계좌에 둔 달러 — held_usd에서 뺐다
 
 
+class FxGainAccount(BaseModel):
+    account_id: uuid.UUID
+    name: str
+    avg_rate: float | None
+    source: Literal["BROKER", "MANUAL"] | None  # BROKER = 증권사 환전 내역으로 계산
+    deposit_usd: float
+    stock_usd: float
+    deposit_gain_krw: float | None
+    stock_gain_krw: float | None
+    auto_supported: bool  # 동기화가 환전 내역으로 자동 계산하는 증권사
+    in_total: bool  # 합산 제외 계좌는 False — 목록에만 나온다
+
+
+class FxGainResponse(BaseModel):
+    """환차손익(plans/228). 합계는 평균 환율을 아는 계좌만. 실환율이 없으면 손익은 None."""
+
+    current_rate: float | None
+    avg_rate: float | None
+    deposit_usd: float
+    stock_usd: float  # 미국 주식 매입금액(USD)
+    deposit_gain_krw: float | None
+    stock_gain_krw: float | None
+    total_gain_krw: float | None
+    gain_pct: float | None
+    missing_rate_count: int  # 달러는 있는데 평균 환율을 몰라 합계에서 빠진 계좌
+    missing_rate_usd: float
+    accounts: list[FxGainAccount]
+
+
 class FxPlanAlertTarget(BaseModel):
     # ExchangeRateAlert.target_rate는 Numeric(10,2), planned_usd는 Numeric(18,2)
     target_rate: float = Field(gt=0, le=100_000, allow_inf_nan=False)

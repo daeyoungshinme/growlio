@@ -35,6 +35,7 @@ from app.services.accounts._account_queries import active_accounts_stmt
 from app.services.accounts.broker_api_gate import is_broker_api_paused
 from app.services.accounts.snapshot_service import sync_snapshot_positions, upsert_snapshot
 from app.services.accounts.transaction_import_service import import_account_cash_events
+from app.services.fx_gain_service import refresh_account_fx_rate
 from app.services.market_data.yahoo_price import fetch_yahoo_batch
 from app.utils.cache_invalidation import invalidate_asset_account_caches
 from app.utils.cache_keys import CacheStoreType, has_overseas_key
@@ -269,6 +270,7 @@ async def sync_account(account: AssetAccount, db: AsyncSession, cache: CacheStor
         time.monotonic() - _sync_start
     )
     await _import_cash_events_safely(account, provider, db, cache)
+    await _refresh_fx_rate_safely(account, provider, db, cache)
     logger.info(
         "account_synced",
         account_id=str(account.id),
@@ -286,6 +288,19 @@ async def _import_cash_events_safely(
         await import_account_cash_events(account, provider, db, cache)
     except Exception as e:
         report_handled_failure("broker_tx_import_failed", e, account_id=str(account.id))
+
+
+async def _refresh_fx_rate_safely(
+    account: AssetAccount, provider: BrokerProvider, db: AsyncSession, cache: CacheStoreType
+) -> None:
+    """평균 환전 환율 갱신(plans/228). 실패해도 동기화는 성공이고 옛 평균을 유지한다.
+
+    여기서 rollback하지 않는다 — 호출부가 이어서 읽는 account·snapshot이 만료돼 성공한 동기화가 실패로 바뀐다.
+    """
+    try:
+        await refresh_account_fx_rate(account, provider, db, cache)
+    except Exception as e:
+        report_handled_failure("fx_avg_rate_refresh_failed", e, account_id=str(account.id))
 
 
 async def sync_account_now(account: AssetAccount, cache: CacheStoreType) -> dict[str, str | float]:

@@ -137,6 +137,15 @@ class BrokerCashEvent:
     is_cancellation: bool = False
 
 
+@dataclass(frozen=True)
+class FxConversion:
+    """원화↔달러 환전 한 건(plans/228). 금액은 항상 양수."""
+
+    side: str  # BUY(원화→달러) | SELL(달러→원화) | CANCEL
+    usd: float
+    krw: float
+
+
 class BrokerProvider(ABC):
     """증권사 동기화 공통 인터페이스.
 
@@ -164,6 +173,12 @@ class BrokerProvider(ABC):
         end: date,
     ) -> list[BrokerCashEvent]:
         """기간(양끝 포함, KST) 안의 입출금·배당·이자. `constants.TX_IMPORT_DATA_SOURCES`에 든 증권사만 구현한다."""
+        raise NotImplementedError
+
+    async def fetch_fx_conversions(
+        self, account: AssetAccount, db: AsyncSession, cache: CacheStore | None
+    ) -> list[FxConversion]:
+        """계좌 전체 환전 내역(시간순). `constants.FX_HISTORY_DATA_SOURCES`에 든 증권사만 구현한다."""
         raise NotImplementedError
 
 

@@ -21,6 +21,7 @@ import { syncSharedUsdRate } from "@/utils/sharedUsdRate";
 import { isStockAccount, isSyncableAccount } from "@/utils/accounts";
 import { useSyncAccounts } from "@/hooks/useSyncAccounts";
 import { planAlertState, syncButtonLabel, syncToastMessage } from "@/utils/fxPlanAlerts";
+import FxGainCard from "@/components/invest/FxGainCard";
 import FxTrancheList from "@/components/invest/FxTrancheList";
 import FxExtraNeedsSection from "@/components/invest/FxExtraNeedsSection";
 import { invalidateAlertData } from "@/utils/queryInvalidation";
@@ -175,6 +176,7 @@ function PositionBlock({ position }: { position: NonNullable<FxPlanData["positio
 export default function FxPlanCard({ onEditGoal }: Props) {
   return (
     <div className="space-y-5">
+      <FxGainCard />
       <FxPlanBody onEditGoal={onEditGoal} />
       <FxExtraNeedsSection />
     </div>

@@ -114,6 +114,11 @@ class AssetAccount(Base):
     tx_import_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     tx_import_since: Mapped[date | None] = mapped_column(Date)
     tx_imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 달러 평균 환전 환율(plans/228) — 환차손익 기준. source: BROKER(환전 내역으로 계산, 동기화마다 갱신) |
+    # MANUAL(직접 입력, 동기화가 덮지 않음). NULL이면 환차손익을 계산하지 않는다
+    fx_avg_rate: Mapped[float | None] = mapped_column(Numeric(10, 4))
+    fx_avg_rate_source: Mapped[str | None] = mapped_column(String(10))
+    fx_avg_rate_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

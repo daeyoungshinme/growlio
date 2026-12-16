@@ -53,6 +53,10 @@ export interface AssetAccount {
   tx_import_since?: string | null;
   tx_imported_at?: string | null;
   tx_import_supported?: boolean;
+  /** 달러 평균 환전 환율(plans/228) — BROKER(환전 내역으로 계산) | MANUAL(직접 입력) */
+  fx_avg_rate?: number | null;
+  fx_avg_rate_source?: "BROKER" | "MANUAL" | null;
+  fx_history_supported?: boolean;
 }
 
 // GENERAL: 일반 | ISA: ISA | PENSION_SAVINGS: 연금저축 | IRP: IRP | OVERSEAS_DEDICATED: 해외전용
@@ -162,6 +166,10 @@ export const updateIsaPnlOverride = (accountId: string, cumulativePnlKrw: number
 /** 입출금·배당 자동 가져오기 켜기/끄기 — since를 비우면 오늘부터. 가져오기는 다음 동기화부터 */
 export const updateTxImport = (accountId: string, enabled: boolean, since?: string | null) =>
   apiPatch<AssetAccount>(`/assets/${accountId}/tx-import`, { enabled, since: since || null });
+
+/** 달러 평균 환전 환율 직접 입력 — null이면 해제(지원 증권사는 다음 동기화부터 자동) */
+export const updateFxAvgRate = (accountId: string, rate: number | null) =>
+  apiPatch<AssetAccount>(`/assets/${accountId}/fx-avg-rate`, { rate });
 
 export const batchSetTargetPortfolio = (
   portfolioId: string | null,

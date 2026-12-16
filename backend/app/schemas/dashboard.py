@@ -9,6 +9,13 @@ class DashboardStockPnl(BaseModel):
     return_pct: float
 
 
+class DashboardFxGain(BaseModel):
+    """홈 히어로 "환차손익"(plans/228) — `GET /invest/fx-gain` 합계와 같은 값."""
+
+    total_gain_krw: float
+    gain_pct: float
+
+
 class DashboardResponse(BaseModel):
     total_assets_krw: float
     investable_assets_krw: float | None = None  # 부동산 제외 — goal_achievement_pct의 분자
@@ -30,6 +37,7 @@ class DashboardResponse(BaseModel):
     dividend_goal_achievement_pct: float | None = None
     # 홈이 lite overview·적립 분석을 따로 받지 않게(plans/151 B1). 주식이 없거나 목표·적립 설정이 없으면 None
     stock_pnl: DashboardStockPnl | None = None
+    fx_gain: DashboardFxGain | None = None  # 평균 환전 환율을 아는 달러가 없거나 실환율이 없으면 None
     goal_expected_month: str | None = None  # "YYYY-MM" — 실적 기준 예상, 없으면 계획 기준
     # 최근 스냅샷일과 직전 스냅샷의 차이(입출금 기록 제외). 비교할 스냅샷이 없으면 None
     daily_change_krw: float | None = None

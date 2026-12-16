@@ -51,6 +51,9 @@ export const QUERY_KEYS = {
     ["dividend-positions", accountId ?? "all"] as const,
   dcaAnalysis: ["dca-analysis"] as const,
   dividendPlan: ["dividend-plan"] as const,
+  /** 환차손익 — fxGainBase는 무효화 프리픽스 전용 */
+  fxGainBase: ["fx-gain"] as const,
+  fxGain: (accountId: string | null) => ["fx-gain", accountId] as const,
   /** 달러 환전 계획 — fxPlanBase는 무효화 프리픽스 전용(월 적립액 변경 시) */
   fxPlanBase: ["fx-plan"] as const,
   fxPlan: (months: number, portfolioId: string | null) =>

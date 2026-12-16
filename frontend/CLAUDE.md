@@ -149,6 +149,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 | 챌린지 CUD | `invalidateChallengeData` |
 | 환율 / 주가 / 리밸런싱 알림 CUD | `invalidateAlertData` / `invalidateStockPriceAlertData` / `invalidateRebalancingAlertData(qc, portfolioId)` |
 | 추가 환전 항목 CUD·항목 알림 맞추기 | `invalidateFxExtraNeedData` (항목 삭제는 서버가 그 알림도 지움) |
+| 평균 환전 환율 직접 입력 | `invalidateFxAvgRateData` |
 | 낙폭 추매 설정·완료 기록 | `invalidateDipBuyData` |
 | 주문 실행 / 미체결 취소 | `invalidateRebalancingHistoryData` |
 | 대기 플랜 취소/승인 | `invalidateRebalancingPlanData(qc, { executed })` — 응답 `EXECUTED`면 `executed: true` |

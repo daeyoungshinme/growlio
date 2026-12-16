@@ -13,6 +13,8 @@ import type { ExchangeRateAlert } from "@/api/alerts";
 // 카드 아래 추가 환전 섹션(plans/123)은 components.fxExtraNeedsSection.test.tsx에서 본다 — 여기선 빈 목록
 vi.mock("@/api/invest", () => ({
   fetchFxPlan: vi.fn(),
+  // 환차손익 카드(plans/228)는 components.fxGainCard.test.tsx에서 본다 — 여기선 달러 없는 응답
+  fetchFxGain: vi.fn(() => Promise.resolve({ accounts: [] })),
   syncFxPlanAlerts: vi.fn(),
   fetchFxExtraNeeds: vi.fn(() => Promise.resolve({ rate: null, rate_is_live: true, needs: [] })),
   createFxExtraNeed: vi.fn(),

@@ -207,6 +207,32 @@ describe("PortfolioPage", () => {
     expect(screen.queryByText("투자원금")).not.toBeInTheDocument();
   });
 
+  it("평가손익 아래에 환차손익과 평균 환전 환율을 보여준다", async () => {
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      if (url === "/portfolio/overview") return Promise.resolve({ data: mockPortfolioData });
+      if (url === "/dividends/positions") return Promise.resolve({ data: [] });
+      if (url.startsWith("/invest/fx-gain"))
+        return Promise.resolve({ data: { total_gain_krw: -2_130_000, avg_rate: 1354.43 } });
+      return Promise.resolve({ data: {} });
+    });
+    renderPortfolio();
+    expect(await screen.findByText(/환차손익/)).toBeInTheDocument();
+    expect(screen.getByText(/1,354\.4/)).toBeInTheDocument();
+  });
+
+  it("환차손익을 계산할 수 없으면 줄을 숨긴다", async () => {
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      if (url === "/portfolio/overview") return Promise.resolve({ data: mockPortfolioData });
+      if (url === "/dividends/positions") return Promise.resolve({ data: [] });
+      if (url.startsWith("/invest/fx-gain"))
+        return Promise.resolve({ data: { total_gain_krw: null, avg_rate: 1354.43 } });
+      return Promise.resolve({ data: {} });
+    });
+    renderPortfolio();
+    expect(await screen.findByTestId("stock-holdings-table")).toBeInTheDocument();
+    expect(screen.queryByText(/환차손익/)).not.toBeInTheDocument();
+  });
+
   it("합산 제외 계좌가 있으면 전체 보기 요약에 빠졌다고 알린다", async () => {
     vi.mocked(api.get).mockImplementation((url: string) => {
       if (url === "/portfolio/overview")

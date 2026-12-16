@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_db, get_owned_or_404
 from app.api.v1 import positions as _positions_module
 from app.api.v1._account_deps import get_owned_account as _get_owned_account
-from app.constants import MOCK_CAPABLE_ASSET_TYPES, uses_mock_trading
+from app.constants import MOCK_CAPABLE_ASSET_TYPES, POSITION_STOCK_ASSET_TYPES, uses_mock_trading
 from app.core.cache_store import get_cache_store
 from app.core.database import release_read_connection
 from app.exceptions import BadRequestError, ConflictError
@@ -27,6 +27,7 @@ from app.schemas.asset import (
     AssetAccountResponse,
     AssetAccountUpdate,
     BatchSetTargetPortfolioRequest,
+    FxAvgRateUpdate,
     IsaPnlOverrideUpdate,
     KisCredentialVerifyRequest,
     KiwoomCredentialVerifyRequest,
@@ -77,9 +78,14 @@ from app.services.accounts.snapshot_service import (
 )
 from app.services.accounts.sync_all_service import get_sync_all_status, is_sync_all_running, run_sync_all
 from app.services.accounts.transaction_import_service import MAX_BACKFILL_DAYS, supports_tx_import
+from app.services.fx_gain_service import SOURCE_MANUAL, supports_fx_history
 from app.services.tax.isa_service import calc_isa_baseline_auto_pnl
-from app.utils.cache_invalidation import invalidate_asset_account_caches, invalidate_tax_action_items_cache
-from app.utils.cache_keys import sync_lock_key
+from app.utils.cache_invalidation import (
+    invalidate_asset_account_caches,
+    invalidate_tax_action_items_cache,
+    invalidate_user_caches,
+)
+from app.utils.cache_keys import dashboard_home_extras_key, sync_lock_key
 from app.utils.currency import require_live_usd_krw
 from app.utils.inproc_lock import inproc_lock
 from app.utils.kst import today_kst
@@ -97,6 +103,7 @@ def _account_response(account: AssetAccount) -> AssetAccountResponse:
     data.is_mock_mode = uses_mock_trading(account)
     data.sync_paused = is_broker_api_paused(account)
     data.tx_import_supported = supports_tx_import(account.data_source)
+    data.fx_history_supported = supports_fx_history(account.data_source)
     return data
 
 
@@ -625,6 +632,28 @@ async def update_tx_import(
     account.tx_import_enabled = body.enabled
     await db.commit()
     await db.refresh(account)
+    return _account_response(account)
+
+
+@router.patch("/{account_id}/fx-avg-rate", response_model=AssetAccountResponse)
+@limiter.limit("30/minute")
+async def update_fx_avg_rate(
+    request: Request,
+    account_id: UUID,
+    body: FxAvgRateUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """달러 평균 환전 환율 직접 입력/해제(plans/228). 직접 입력한 값은 동기화가 덮지 않는다."""
+    account = await _get_owned_account(account_id, current_user.id, db)
+    if account.asset_type not in POSITION_STOCK_ASSET_TYPES:
+        raise HTTPException(status_code=400, detail="증권 계좌에만 평균 환전 환율을 입력할 수 있습니다.")
+    account.fx_avg_rate = body.rate
+    account.fx_avg_rate_source = SOURCE_MANUAL if body.rate is not None else None
+    account.fx_avg_rate_updated_at = datetime.now(UTC) if body.rate is not None else None
+    await db.commit()
+    await db.refresh(account)
+    await invalidate_user_caches(await get_cache_store(), dashboard_home_extras_key(current_user.id))
     return _account_response(account)
 
 

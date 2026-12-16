@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState, lazy, Suspense } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { RefreshCw, X } from "lucide-react";
 import Tabs from "@/components/common/Tabs";
 import { syncAccount, syncAllAccounts } from "@/api/assets";
@@ -10,7 +10,7 @@ import StockHoldingsTable from "@/components/assets/StockHoldingsTable";
 import HorizonSummaryCard from "@/components/portfolio/HorizonSummaryCard";
 import AllocationHistoryCard from "@/components/dashboard/AllocationHistoryCard";
 import DividendTab from "@/components/portfolio/DividendTab";
-import { fmtKrw, fmtPct, fmtSigned, relativeTime } from "@/utils/format";
+import { fmtFxRate, fmtKrw, fmtPct, fmtSigned, relativeTime } from "@/utils/format";
 import {
   invalidateAccountListData,
   invalidateSyncData,
@@ -22,6 +22,7 @@ import { useSwipeTabs } from "@/hooks/useSwipeNavigation";
 import { toast } from "@/utils/toast";
 import { extractErrorMessage } from "@/utils/error";
 import { pnlColor } from "@/utils/colors";
+import { investPlanUrl } from "@/utils/tabUrl";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { REFETCH_INTERVAL } from "@/constants/queryConfig";
@@ -43,7 +44,12 @@ import {
   SYNC_PAUSED_MESSAGE,
 } from "@/utils/accounts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { accountsQuery, dailyChangesQuery, portfolioOverviewQuery } from "@/api/queryOptions";
+import {
+  accountsQuery,
+  dailyChangesQuery,
+  fxGainQuery,
+  portfolioOverviewQuery,
+} from "@/api/queryOptions";
 import PageLoadError from "@/components/common/PageLoadError";
 
 const AllocationCard = lazy(() => import("../components/portfolio/AllocationCard"));
@@ -143,6 +149,8 @@ export default function PortfolioPage() {
 
   // 등락률은 외부 시세라 overview와 따로 늦게 — 종목 현황 탭에서만
   const { data: dayChangeMap } = useQuery({ ...dailyChangesQuery, enabled: tab === "종목 현황" });
+
+  const { data: fxGain } = useQuery(fxGainQuery(selectedAccountId));
 
   // 배당 조회는 종목마다 외부 배당 체인을 탈 수 있다 — 콜드 서버에서 overview와 다투지 않게 그 뒤에(plans/213 C3)
   const {
@@ -345,6 +353,20 @@ export default function PortfolioPage() {
               평가손익 <span>{fmtSigned(data.unrealized_pnl_krw, fmtKrw)}</span> (
               <span>{fmtPct(data.stock_return_pct)}</span>)
             </p>
+            {fxGain?.total_gain_krw != null && fxGain.avg_rate != null && (
+              <p className="mt-0.5 text-sm tabular-nums">
+                <Link
+                  to={investPlanUrl("환전")}
+                  className="text-gray-500 dark:text-gray-400 hover:underline"
+                >
+                  환차손익{" "}
+                  <span className={`font-semibold ${pnlColor(fxGain.total_gain_krw)}`}>
+                    {fmtSigned(fxGain.total_gain_krw, fmtKrw)}
+                  </span>{" "}
+                  · 평균 {fmtFxRate(fxGain.avg_rate)}
+                </Link>
+              </p>
+            )}
           </>
         ) : (
           <div role="status" aria-label="로딩 중" aria-busy="true" className="mt-2 space-y-2">

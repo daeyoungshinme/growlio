@@ -303,6 +303,11 @@ class AssetAccountResponse(BaseModel):
     tx_import_since: date | None = None
     tx_imported_at: datetime | None = None
     tx_import_supported: bool = False
+    # 달러 평균 환전 환율(plans/228). supported면 동기화가 환전 내역으로 자동 계산한다
+    fx_avg_rate: float | None = None
+    fx_avg_rate_source: str | None = None
+    fx_avg_rate_updated_at: datetime | None = None
+    fx_history_supported: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -332,6 +337,12 @@ class TxImportUpdate(BaseModel):
 
     enabled: bool
     since: NotFutureDate | None = None
+
+
+class FxAvgRateUpdate(BaseModel):
+    """평균 환전 환율 직접 입력. None이면 지운다 — 자동 계산을 지원하는 증권사는 다음 동기화부터 다시 자동."""
+
+    rate: float | None = Field(ge=500, le=3000, allow_inf_nan=False)
 
 
 class KisCredentialVerifyRequest(BaseModel):

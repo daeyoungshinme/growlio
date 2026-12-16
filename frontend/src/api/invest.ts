@@ -194,6 +194,39 @@ export const fetchFxPlan = (months: number, portfolioId?: string | null) => {
   return apiGet<FxPlanData>(`/invest/fx-plan?${params.toString()}`);
 };
 
+export type FxRateSource = "BROKER" | "MANUAL";
+
+export interface FxGainAccount {
+  account_id: string;
+  name: string;
+  avg_rate: number | null;
+  source: FxRateSource | null;
+  deposit_usd: number;
+  stock_usd: number;
+  deposit_gain_krw: number | null;
+  stock_gain_krw: number | null;
+  auto_supported: boolean;
+  in_total: boolean;
+}
+
+/** 환차손익(plans/228) — 합계는 평균 환율을 아는 계좌만. 실환율이 없으면 손익은 null */
+export interface FxGainData {
+  current_rate: number | null;
+  avg_rate: number | null;
+  deposit_usd: number;
+  stock_usd: number;
+  deposit_gain_krw: number | null;
+  stock_gain_krw: number | null;
+  total_gain_krw: number | null;
+  gain_pct: number | null;
+  missing_rate_count: number;
+  missing_rate_usd: number;
+  accounts: FxGainAccount[];
+}
+
+export const fetchFxGain = (accountId?: string | null) =>
+  apiGet<FxGainData>(`/invest/fx-gain${accountId ? `?account_id=${accountId}` : ""}`);
+
 export interface FxPlanAlertSyncResult {
   created: number;
   updated: number;
