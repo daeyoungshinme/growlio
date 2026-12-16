@@ -90,8 +90,16 @@ async def refresh_account_fx_rate(
     """환전 내역 전체로 평균 환율을 다시 계산해 저장한다(멱등). 직접 입력한 계좌는 건드리지 않는다."""
     if not supports_fx_history(account.data_source) or account.fx_avg_rate_source == SOURCE_MANUAL:
         return
+    if not account.deposit_usd and not (await _stock_cost_usd(db, [account.id])).get(account.id):
+        return  # 달러가 없으면 환차손익도 없다 — 환전한 적 없는 계좌가 전체 내역(키움 18초)을 거듭 읽지 않게
     await release_read_connection(db)  # 증권사 호출 동안 커넥션을 붙잡지 않는다
     conversions = await provider.fetch_fx_conversions(account, db, cache)
+    if not conversions and account.fx_avg_rate_source == SOURCE_BROKER:
+        # 환전 내역은 사라지지 않는다 — 잠깐 온 빈 응답으로 보고 평균을 지키고, 다음 동기화가 처음부터 다시 읽는다
+        logger.warning("fx_avg_rate_empty_history", account_id=str(account.id))
+        await forget_fx_history(account, db)
+        await db.commit()
+        return
     try:
         rate = average_rate(conversions)
     except UnmatchedCancellationError:

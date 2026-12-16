@@ -79,7 +79,7 @@ async def _refresh(account, conversions):
 
 
 async def test_refresh_stores_average_but_guards_manual_in_sql(make_account):
-    account = make_account(data_source="MERITZ_API", asset_type="STOCK_MERITZ")
+    account = make_account(data_source="MERITZ_API", asset_type="STOCK_MERITZ", deposit_usd=100)
     db, _ = await _refresh(account, [FxConversion("BUY", 100, 135_000)])
     sql = db.execute.await_args.args[0].compile()
     assert sql.params["fx_avg_rate"] == 1350.0
@@ -98,8 +98,25 @@ async def test_refresh_skips_unsupported_and_manual(make_account, kwargs):
     db.execute.assert_not_awaited()
 
 
+async def test_refresh_keeps_average_when_history_comes_back_empty(make_account):
+    """평균이 있는데 전체 내역이 비면 잠깐 온 빈 응답이다 — 평균은 두고 저장분만 지워 다음에 다시 읽는다(plans/232)."""
+    account = make_account(data_source="MERITZ_API", fx_avg_rate=1350, fx_avg_rate_source="BROKER", deposit_usd=100)
+    db, _ = await _refresh(account, [])
+    assert "DELETE FROM app_state" in str(db.execute.await_args.args[0])
+    db.execute.assert_awaited_once()
+    db.commit.assert_awaited_once()
+
+
+@pytest.mark.parametrize(("stock_usd", "reads"), [(0.0, 0), (500.0, 1)])
+async def test_refresh_reads_only_accounts_with_dollars(make_account, stock_usd, reads):
+    account = make_account(data_source="KIWOOM_API", deposit_usd=0)
+    with patch(f"{_SVC}._stock_cost_usd", AsyncMock(return_value={account.id: stock_usd})):
+        _, provider = await _refresh(account, [])
+    assert provider.fetch_fx_conversions.await_count == reads
+
+
 async def test_refresh_keeps_old_rate_on_unmatched_cancellation(make_account):
-    db, _ = await _refresh(make_account(data_source="MERITZ_API"), [FxConversion("CANCEL", 1, 1300)])
+    db, _ = await _refresh(make_account(data_source="MERITZ_API", deposit_usd=1), [FxConversion("CANCEL", 1, 1300)])
     db.execute.assert_not_awaited()
 
 
