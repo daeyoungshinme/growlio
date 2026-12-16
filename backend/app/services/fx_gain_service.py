@@ -16,11 +16,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 import structlog
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import FX_HISTORY_DATA_SOURCES, POSITION_STOCK_ASSET_TYPES
 from app.core.database import release_read_connection
+from app.models.app_state import AppState
 from app.models.asset import AssetAccount, Position
 from app.providers.base import BrokerProvider, FxConversion
 from app.services.accounts._account_queries import active_accounts_stmt
@@ -75,6 +76,12 @@ def average_rate(conversions: Sequence[FxConversion]) -> float | None:
 
 def supports_fx_history(data_source: str) -> bool:
     return data_source in FX_HISTORY_DATA_SOURCES
+
+
+async def forget_fx_history(account: AssetAccount, db: AsyncSession) -> None:
+    """저장한 환전 내역을 지워 다음 동기화가 처음부터 다시 읽게 한다. 커밋은 호출부가 한다."""
+    scope = f"_fx_history:{account.user_id}:{account.id}:"
+    await db.execute(delete(AppState).where(AppState.key.contains(scope, autoescape=True)))
 
 
 async def refresh_account_fx_rate(

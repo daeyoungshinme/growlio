@@ -78,7 +78,7 @@ from app.services.accounts.snapshot_service import (
 )
 from app.services.accounts.sync_all_service import get_sync_all_status, is_sync_all_running, run_sync_all
 from app.services.accounts.transaction_import_service import MAX_BACKFILL_DAYS, supports_tx_import
-from app.services.fx_gain_service import SOURCE_MANUAL, supports_fx_history
+from app.services.fx_gain_service import SOURCE_MANUAL, forget_fx_history, supports_fx_history
 from app.services.tax.isa_service import calc_isa_baseline_auto_pnl
 from app.utils.cache_invalidation import invalidate_asset_account_caches, invalidate_tax_action_items_cache
 from app.utils.cache_keys import sync_lock_key
@@ -647,6 +647,8 @@ async def update_fx_avg_rate(
     account.fx_avg_rate = body.rate
     account.fx_avg_rate_source = SOURCE_MANUAL if body.rate is not None else None
     account.fx_avg_rate_updated_at = datetime.now(UTC) if body.rate is not None else None
+    if body.rate is None:
+        await forget_fx_history(account, db)
     await db.commit()
     await db.refresh(account)
     return _account_response(account)
