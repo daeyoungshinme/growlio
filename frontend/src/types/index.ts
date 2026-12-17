@@ -5,6 +5,8 @@ export interface PortfolioPosition {
   market: string;
   qty: number;
   avg_price: number;
+  /** 해외 종목 달러 평단가 — 국내·달러로 입력하지 않은 수기 종목은 null */
+  avg_price_usd?: number | null;
   current_price: number;
   value_krw: number;
   invested_krw: number;

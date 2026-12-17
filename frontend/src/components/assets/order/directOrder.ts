@@ -1,5 +1,6 @@
 import { isDomesticMarket, isOverseasMarket } from "@/constants/markets";
 import { isTaxDeferredTaxType } from "@/utils/accounts";
+import { fmtKrwPrice, fmtUsdPrice } from "@/utils/format";
 
 /** 계좌별 직접 주문(plans/208) 화면의 순수 규칙 — 모달과 테스트가 함께 쓴다 */
 
@@ -15,9 +16,21 @@ export interface OrderStock {
 /** 이 계좌의 보유 종목 — 매도 수량 상한·"전량" 버튼에 쓴다 */
 export interface OrderHolding extends OrderStock {
   qty: number;
+  /** 원화 평단가 */
+  avgPrice?: number;
+  /** 해외 종목의 달러 평단가 */
+  avgPriceUsd?: number | null;
 }
 
 export const orderHoldingKey = (s: OrderStock) => `${s.ticker}-${s.market}`;
+
+/** 평단가 표시 — 해외는 현재가·지정가와 비교되게 달러로, 달러 값이 없으면 원화로. 모르면 null */
+export function avgPriceLabel(holding: OrderHolding | undefined): string | null {
+  if (!holding) return null;
+  if (isOverseasMarket(holding.market) && holding.avgPriceUsd)
+    return fmtUsdPrice(holding.avgPriceUsd);
+  return holding.avgPrice ? fmtKrwPrice(holding.avgPrice) : null;
+}
 
 /** 실행기가 해외 주문으로 보내는 미국 거래소 코드 — 백엔드 `kis/constants.OVERSEAS_MARKETS`와 같게.
  * `_US` 변형·도쿄·홍콩 등은 실행기가 국내(KRX) 주문으로 보내므로 넣지 않는다(서버 `constants.ORDER_ROUTABLE_MARKETS`와 같게 — 실행기도 SKIPPED) */

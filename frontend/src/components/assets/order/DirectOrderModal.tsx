@@ -32,6 +32,7 @@ import { rebalancingUrl } from "@/utils/rebalancingUrl";
 import { toast } from "@/utils/toast";
 import {
   OVERSEAS_MARKET_LIMIT_BUFFER_PCT,
+  avgPriceLabel,
   defaultOrderType,
   isOrderableMarket,
   maxBuyQty,
@@ -101,11 +102,13 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
   const [soldByKey, setSoldByKey] = useState<ReadonlyMap<string, number>>(() => new Map());
 
   const heldByKey = useMemo(
-    () => new Map(holdings.map((h) => [orderHoldingKey(h), h.qty])),
+    () => new Map(holdings.map((h) => [orderHoldingKey(h), h])),
     [holdings],
   );
   const stockKey = stock ? orderHoldingKey(stock) : null;
-  const syncedQty = stockKey ? (heldByKey.get(stockKey) ?? 0) : 0;
+  const holding = stockKey ? heldByKey.get(stockKey) : undefined;
+  const syncedQty = holding?.qty ?? 0;
+  const avgPriceText = side === "SELL" ? avgPriceLabel(holding) : null;
   const pendingSold = stockKey ? (soldByKey.get(stockKey) ?? 0) : 0;
   // 소수 보유(1주 미만 포함)는 정수 주문만 낼 수 있어 내림 — "전량"이 소수를 넣어 정수 검증에 막히지 않게
   const heldQty = Math.max(0, Math.floor(syncedQty - pendingSold));
@@ -420,6 +423,7 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
                     : priceError
                       ? "불러오지 못함"
                       : "조회 중…"}
+                  {avgPriceText && ` · 평단가 ${avgPriceText}`}
                   {" · "}보유 {heldQty.toLocaleString("ko-KR")}주
                   {pendingSold > 0 &&
                     ` (방금 매도 접수 ${pendingSold.toLocaleString("ko-KR")}주 제외)`}

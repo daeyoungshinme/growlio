@@ -223,7 +223,14 @@ export default function PortfolioPage() {
       orderAccount
         ? (data?.all_positions ?? [])
             .filter((p) => p.account_id === orderAccount.id)
-            .map((p) => ({ ticker: p.ticker, name: p.name, market: p.market, qty: p.qty }))
+            .map((p) => ({
+              ticker: p.ticker,
+              name: p.name,
+              market: p.market,
+              qty: p.qty,
+              avgPrice: p.avg_price,
+              avgPriceUsd: p.avg_price_usd,
+            }))
         : [],
     [data, orderAccount],
   );

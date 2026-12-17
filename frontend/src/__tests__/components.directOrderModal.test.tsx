@@ -127,6 +127,32 @@ describe("DirectOrderModal", () => {
     expect(fetchBrokerBalance).not.toHaveBeenCalled();
   });
 
+  it("매도는 평단가를 원화로 보이고, 매수로 바꾸면 숨긴다", () => {
+    renderModal({ holdings: [{ ...SAMSUNG, qty: 10, avgPrice: 65000, avgPriceUsd: null }] });
+    expect(screen.getByText(/평단가 65,000원 · 보유 10주/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "매수" }));
+    expect(screen.queryByText(/평단가/)).not.toBeInTheDocument();
+  });
+
+  it("해외 매도의 평단가는 달러로, 달러 값이 없으면 원화로 보인다", () => {
+    const initial = { stock: AAPL, side: "SELL" as const };
+    const { unmount } = renderModal({
+      holdings: [{ ...AAPL, qty: 3, avgPrice: 252280, avgPriceUsd: 180.2 }],
+      initial,
+    });
+    expect(screen.getByText(/평단가 \$180\.20/)).toBeInTheDocument();
+    unmount();
+
+    renderModal({ holdings: [{ ...AAPL, qty: 3, avgPrice: 252280 }], initial });
+    expect(screen.getByText(/평단가 252,280원/)).toBeInTheDocument();
+  });
+
+  it("평단가를 모르면 표시하지 않는다", () => {
+    renderModal({ holdings: [{ ...SAMSUNG, qty: 10, avgPrice: 0 }] });
+    expect(screen.getByText(/보유 10주/)).toBeInTheDocument();
+    expect(screen.queryByText(/평단가/)).not.toBeInTheDocument();
+  });
+
   it("이 서버가 부르지 않는 계좌(운영의 키움)는 잔고를 조회하지 않고 안내만 한다", async () => {
     renderModal({
       account: makeAccount({ sync_paused: true } as Partial<AssetAccount>),
