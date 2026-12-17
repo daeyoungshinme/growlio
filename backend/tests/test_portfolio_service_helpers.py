@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +16,15 @@ from app.services.portfolio.portfolio_service import (
 
 
 def _raw_pos(
-    ticker="005930", name="삼성전자", market="KOSPI", qty=10, avg=70_000, cur=80_000, value_krw=None, currency="KRW"
+    ticker="005930",
+    name="삼성전자",
+    market="KOSPI",
+    qty=10,
+    avg=70_000,
+    cur=80_000,
+    value_krw=None,
+    currency="KRW",
+    avg_usd=None,
 ):
     return SimpleNamespace(
         ticker=ticker,
@@ -23,6 +32,7 @@ def _raw_pos(
         market=market,
         qty=qty,
         avg_price=avg,
+        avg_price_usd=avg_usd,
         current_price=cur,
         value_krw=value_krw,
         currency=currency,
@@ -60,6 +70,15 @@ class TestBuildPositionDetails:
         assert item["current_price"] == pytest.approx(80_000.0)
         assert item["value_krw"] == pytest.approx(800_000.0)
         assert item["invested_krw"] == pytest.approx(700_000.0)
+
+    def test_includes_usd_avg_price_only_when_stored(self, override_settings):
+        acc = _stock_acc()
+        overseas = _raw_pos(ticker="AAPL", market="NASDAQ", avg=252_280, avg_usd=Decimal("180.2000"))
+        result = _build_position_details(acc, [overseas, _raw_pos()], None)
+        assert result[0]["avg_price_usd"] == pytest.approx(180.2)
+        assert isinstance(result[0]["avg_price_usd"], float)  # 캐시에 JSON으로 저장된다
+        assert result[0]["avg_price"] == pytest.approx(252_280.0)
+        assert result[1]["avg_price_usd"] is None
 
     def test_uses_avg_price_when_no_current(self, override_settings):
         acc = _stock_acc()

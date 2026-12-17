@@ -78,6 +78,8 @@ def _build_position_details(acc: AssetAccount, raw_positions: list[Position], sn
                 "market": p.market,
                 "qty": qty,
                 "avg_price": avg_out,
+                # 해외 종목 원본 달러 평단가 — 달러로 주문하는 화면에서 현재가와 비교한다
+                "avg_price_usd": float(p.avg_price_usd) if p.avg_price_usd else None,
                 "current_price": cur_out,
                 "value_krw": val_amt,
                 "invested_krw": inv_amt,
