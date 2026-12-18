@@ -65,7 +65,7 @@ export default function RecentTransactionsCard() {
                 {TX_LABELS[tx.transaction_type] ?? tx.transaction_type}
               </span>
               <span className="flex-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                {tx.ticker ?? tx.notes ?? ""}
+                {tx.ticker_name || tx.ticker || tx.notes || ""}
               </span>
               <span className="shrink-0 font-medium text-gray-800 dark:text-gray-200">
                 {fmtKrw(tx.amount)}
