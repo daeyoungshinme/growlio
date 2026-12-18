@@ -45,6 +45,21 @@ describe("RecentTransactionsCard", () => {
     expect(decodeURIComponent(href)).toBe("/assets?tab=계좌관리&atab=내역&history=현금 흐름");
   });
 
+  it("배당은 종목코드 대신 종목명을 보인다", async () => {
+    vi.mocked(fetchTransactions).mockResolvedValue([
+      tx({
+        id: "c",
+        transaction_type: "DIVIDEND",
+        ticker: "402970",
+        ticker_name: "ACE 미국배당다우존스",
+        amount: 7_344,
+      }),
+    ]);
+    renderCard();
+    expect(await screen.findByText("ACE 미국배당다우존스")).toBeInTheDocument();
+    expect(screen.queryByText("402970")).not.toBeInTheDocument();
+  });
+
   it("기록이 없으면 기록을 권하는 문구", async () => {
     vi.mocked(fetchTransactions).mockResolvedValue([]);
     renderCard();
