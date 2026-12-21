@@ -619,3 +619,59 @@ class TestBrokerTransactionImport:
         assert found is not None
         assert found.id == row.id
         assert await claim_broker_row_for_external(pg, account.id, "DEPOSIT", 300_000, day + timedelta(days=5)) is None
+
+
+class TestConfirmEstimates:
+    async def test_confirm_then_confirm_again_then_delete(self, pg: AsyncSession):
+        """추정 확정(행 잠금·OR 조회·Numeric 왕복) → 재요청은 건너뜀 → 지우면 추정으로 복귀 (plans/233)."""
+        from app.models.asset import Position
+        from app.models.trade import TradeRecord
+        from app.schemas.trade import EstimateConfirmItem
+        from app.services.portfolio.period_purchase_service import confirm_estimates, get_period_purchases
+
+        user, account = await _user_and_account(pg)
+        user_id, account_id = user.id, account.id
+        days = (date(2026, 9, 30), date(2026, 10, 7), date(2026, 10, 9))
+        for on, qty, cur in zip(days, (10, 10.3333, 5.5), (60_000, 60_000, 66_000), strict=True):
+            snapshot = AssetSnapshot(
+                account_id=account_id, user_id=user_id, snapshot_date=on, amount_krw=qty * cur, source="MANUAL"
+            )
+            pg.add(snapshot)
+            await pg.flush()
+            pg.add(
+                Position(
+                    account_id=account_id,
+                    snapshot_id=snapshot.id,
+                    ticker="005930",
+                    market="KOSPI",
+                    name="삼성전자",
+                    qty=qty,
+                    avg_price=60_000,
+                    current_price=cur,
+                )
+            )
+        await pg.commit()
+
+        async def _summary():
+            return await get_period_purchases(pg, user_id, date(2026, 10, 1), date(2026, 10, 31), date(2026, 10, 10))
+
+        before = await _summary()
+        assert [(t["side"], t["trade_id"]) for t in before["trades"]] == [("SELL", None), ("BUY", None)]
+        items = [
+            EstimateConfirmItem(
+                account_id=account_id, ticker="005930", market="KOSPI", side=t["side"], estimated_on=t["estimated_on"]
+            )
+            for t in before["trades"]
+        ]
+        assert await confirm_estimates(pg, user_id, items, date(2026, 10, 10)) == (2, 0)
+        assert await confirm_estimates(pg, user_id, items, date(2026, 10, 10)) == (0, 2)
+
+        after = await _summary()
+        assert all(t["trade_id"] for t in after["trades"])
+        assert after["sell_summary"] == before["sell_summary"]
+        assert after["summary"]["total_pnl_krw"] == pytest.approx(before["summary"]["total_pnl_krw"], abs=5)
+
+        record = await pg.get(TradeRecord, after["trades"][0]["trade_id"])
+        await pg.delete(record)
+        await pg.commit()
+        assert [t["source"] for t in (await _summary())["trades"]] == ["ESTIMATED", "MANUAL"]

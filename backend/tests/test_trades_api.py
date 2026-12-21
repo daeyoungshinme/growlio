@@ -83,6 +83,8 @@ _EMPTY_SUMMARY = {
         "total_pnl_krw": 0,
         "return_pct": None,
     },
+    "trades": [],
+    "sell_summary": {"sold_amount_krw": 0, "realized_pnl_krw": None, "unknown_pnl_count": 0},
     "tracking_started": [],
 }
 
@@ -120,6 +122,45 @@ class TestPeriodSummary:
         db.scalar = AsyncMock(return_value=None)
         resp = client.get(f"/api/v1/trades/period-summary?account_id={uuid.uuid4()}", headers=AUTH)
         assert resp.status_code == 404
+
+
+class TestConfirmEstimates:
+    def _body(self, **kw):
+        item = {
+            "account_id": str(uuid.uuid4()),
+            "ticker": "005930",
+            "market": "KOSPI",
+            "side": "SELL",
+            "estimated_on": "2026-10-02",
+            **kw,
+        }
+        return {"items": [item]}
+
+    def test_foreign_account_404(self, client_ctx):
+        client, _, db = client_ctx
+        with patch("app.api.v1.trades.confirm_estimates", AsyncMock()) as svc:
+            resp = client.post("/api/v1/trades/confirm-estimates", json=self._body(), headers=AUTH)
+        assert resp.status_code == 404
+        svc.assert_not_awaited()
+
+    @pytest.mark.parametrize(("result", "invalidations"), [((1, 0), 1), ((0, 1), 0)])
+    def test_confirm(self, client_ctx, result, invalidations):
+        client, _, db = client_ctx
+        db.scalar = AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4()))
+        with (
+            patch("app.api.v1.trades.confirm_estimates", AsyncMock(return_value=result)),
+            patch("app.api.v1.trades.invalidate_tax_overseas_caches", new=AsyncMock()) as inv,
+        ):
+            resp = client.post("/api/v1/trades/confirm-estimates", json=self._body(), headers=AUTH)
+        assert resp.status_code == 200
+        assert resp.json() == {"created": result[0], "skipped": result[1]}
+        assert inv.await_count == invalidations
+
+    def test_rejects_empty_and_bad_price(self, client_ctx):
+        client, _, _ = client_ctx
+        url = "/api/v1/trades/confirm-estimates"
+        assert client.post(url, json={"items": []}, headers=AUTH).status_code == 422
+        assert client.post(url, json=self._body(price_krw=0), headers=AUTH).status_code == 422
 
 
 class TestTradeCrud:

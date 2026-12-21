@@ -1,30 +1,42 @@
 import { lazy, Suspense, useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Info, Plus } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCheck, ChevronLeft, ChevronRight, Info, Plus } from "lucide-react";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import EmptyState from "@/components/common/EmptyState";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import SegmentedControl from "@/components/common/SegmentedControl";
 import type { AssetAccount } from "@/api/assets";
 import {
+  confirmEstimates,
+  deleteTrade,
   fetchPeriodPurchases,
-  type PeriodPurchaseItem,
   type PeriodPurchaseSummary,
+  type PeriodTrade,
   type PeriodType,
+  type TradeSide,
 } from "@/api/trades";
 import type { TradePrefill } from "./TradeFormModal";
+import PurchaseCard from "./tradeHistory/PurchaseCard";
+import TradeRow, { type TradeRowActions } from "./tradeHistory/TradeRow";
 import { STOCK_TYPES } from "@/constants";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { STALE_TIME } from "@/constants/queryConfig";
 import { INPUT_SM } from "@/constants/inputStyles";
-import { TOUCH_TARGET_COMPACT_MOBILE_ONLY, TOUCH_TARGET_MIN } from "@/constants/uiSizes";
-import { fmtKrw, fmtKrwPrice, fmtPct, fmtSigned } from "@/utils/format";
+import { TOUCH_TARGET_MIN } from "@/constants/uiSizes";
+import { fmtKrw, fmtPct, fmtSigned } from "@/utils/format";
+import { extractErrorMessage } from "@/utils/error";
+import { buysOfItem, confirmableTrades, toConfirmItem, tradeKey } from "@/utils/periodTrades";
+import { invalidateTradeData } from "@/utils/queryInvalidation";
+import { toast } from "@/utils/toast";
 import { pnlColor } from "@/utils/colors";
-import { marketLabel } from "@/constants/markets";
+import { isDomesticMarket } from "@/constants/markets";
 
 const TradeFormModal = lazy(() => import("./TradeFormModal"));
 
 interface Props {
   accounts: AssetAccount[];
+  /** 매수 내역 / 매도 내역 */
+  side?: TradeSide;
 }
 
 const PERIOD_OPTIONS: { value: PeriodType; label: string }[] = [
@@ -38,7 +50,8 @@ function shiftPeriod(period: PeriodType, year: number, month: number, step: numb
   return { year: Math.floor(idx / 12), month: (idx % 12) + 1 };
 }
 
-export default function PeriodPurchasesTab({ accounts }: Props) {
+export default function PeriodPurchasesTab({ accounts, side = "BUY" }: Props) {
+  const qc = useQueryClient();
   const now = new Date();
   const thisYear = now.getFullYear();
   const thisMonth = now.getMonth() + 1;
@@ -46,7 +59,12 @@ export default function PeriodPurchasesTab({ accounts }: Props) {
   const [year, setYear] = useState(thisYear);
   const [month, setMonth] = useState(thisMonth);
   const [accountId, setAccountId] = useState("");
-  const [modal, setModal] = useState<{ prefill: TradePrefill | null } | null>(null);
+  const [modal, setModal] = useState<{
+    prefill?: TradePrefill | null;
+    trade?: PeriodTrade;
+  } | null>(null);
+  const [confirmingAll, setConfirmingAll] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PeriodTrade | null>(null);
 
   const stockAccounts = useMemo(
     () => accounts.filter((a) => STOCK_TYPES.includes(a.asset_type)),
@@ -68,6 +86,35 @@ export default function PeriodPurchasesTab({ accounts }: Props) {
     placeholderData: keepPreviousData,
   });
 
+  const confirmMut = useMutation({
+    mutationFn: confirmEstimates,
+    onSuccess: ({ created, skipped }) => {
+      if (!created) {
+        toast("이미 확정했거나 바뀐 추정입니다. 목록을 다시 확인해주세요", "error");
+        return;
+      }
+      const note = skipped ? ` (${skipped}건은 바뀌어 건너뜀)` : "";
+      toast(`${created}건을 확정했습니다${note}`, "success");
+    },
+    onError: (e) => toast(extractErrorMessage(e, "확정에 실패했습니다"), "error"),
+    // 여러 묶음 중 일부만 저장된 실패도 목록에 반영한다. 새 목록이 올 때까지 버튼을 막아 둔다
+    onSettled: () => {
+      setConfirmingAll(false);
+      return invalidateTradeData(qc);
+    },
+  });
+  const deleteMut = useMutation({
+    mutationFn: deleteTrade,
+    onSuccess: () => void invalidateTradeData(qc),
+    onError: (e) => toast(extractErrorMessage(e, "삭제에 실패했습니다"), "error"),
+  });
+  const actions: TradeRowActions = {
+    onConfirm: (t) => confirmMut.mutate([toConfirmItem(t)]),
+    onEdit: (t) => setModal({ trade: t }),
+    onDelete: setPendingDelete,
+    busy: confirmMut.isPending || isPlaceholderData,
+  };
+
   const isCurrent =
     period === "year" ? year >= thisYear : year * 12 + month >= thisYear * 12 + thisMonth;
   const periodLabel = period === "year" ? `${year}년` : `${year}년 ${month}월`;
@@ -83,7 +130,13 @@ export default function PeriodPurchasesTab({ accounts }: Props) {
 
   const summary = data?.summary;
   const items = data?.items ?? [];
-  const hasEstimated = items.some((i) => i.source === "ESTIMATED");
+  const shown = (data?.trades ?? []).filter((t) => t.side === side);
+  const hasEstimated = shown.some((t) => !t.trade_id);
+  const confirmable = confirmableTrades(shown);
+  const isSell = side === "SELL";
+  const sideLabel = isSell ? "매도" : "매수";
+  const showAccount = !accountId && stockAccounts.length > 1;
+  const hasOverseas = shown.some((t) => !isDomesticMarket(t.market));
 
   return (
     <div
@@ -151,39 +204,50 @@ export default function PeriodPurchasesTab({ accounts }: Props) {
       ) : isError || !data || !summary ? (
         <div className="card">
           <EmptyState
-            title="기간별 매수 현황을 불러오지 못했습니다."
+            title={`기간별 ${sideLabel} 현황을 불러오지 못했습니다.`}
             action={{ label: "다시 시도", onClick: () => void refetch() }}
             compact
           />
         </div>
       ) : (
         <>
-          <div className="card">
-            <h2 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
-              {periodLabel} 매수 종목 수익
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <Stat label="매수 금액" value={fmtKrw(summary.bought_amount_krw)} />
-              <Stat label="현재 평가금액" value={fmtKrw(summary.value_krw)} />
-              <Stat
-                label="손익"
-                value={fmtSigned(summary.total_pnl_krw, fmtKrw)}
-                className={pnlColor(summary.total_pnl_krw)}
-                sub={
-                  summary.realized_pnl_krw !== 0
-                    ? `실현 ${fmtSigned(summary.realized_pnl_krw, fmtKrw)} 포함`
-                    : undefined
-                }
+          {isSell ? (
+            // 프론트가 백엔드보다 먼저 배포되는 몇 분 동안은 응답에 매도 합계가 없다
+            data.sell_summary && (
+              <SellSummaryCard
+                periodLabel={periodLabel}
+                summary={data.sell_summary}
+                count={shown.length}
               />
-              <Stat
-                label="수익률"
-                value={fmtPct(summary.return_pct)}
-                className={summary.return_pct != null ? pnlColor(summary.return_pct) : undefined}
-              />
+            )
+          ) : (
+            <div className="card">
+              <h2 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+                {periodLabel} 매수 종목 수익
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <Stat label="매수 금액" value={fmtKrw(summary.bought_amount_krw)} />
+                <Stat label="현재 평가금액" value={fmtKrw(summary.value_krw)} />
+                <Stat
+                  label="손익"
+                  value={fmtSigned(summary.total_pnl_krw, fmtKrw)}
+                  className={pnlColor(summary.total_pnl_krw)}
+                  sub={
+                    summary.realized_pnl_krw !== 0
+                      ? `실현 ${fmtSigned(summary.realized_pnl_krw, fmtKrw)} 포함`
+                      : undefined
+                  }
+                />
+                <Stat
+                  label="수익률"
+                  value={fmtPct(summary.return_pct)}
+                  className={summary.return_pct != null ? pnlColor(summary.return_pct) : undefined}
+                />
+              </div>
             </div>
-          </div>
+          )}
 
-          {(hasEstimated || data.tracking_started.length > 0) && (
+          {(hasEstimated || (isSell && hasOverseas) || data.tracking_started.length > 0) && (
             <div className="flex gap-2 rounded-xl bg-gray-50 dark:bg-gray-800/60 p-3 text-xs text-gray-500 dark:text-gray-400">
               <Info size={14} className="shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -191,7 +255,15 @@ export default function PeriodPurchasesTab({ accounts }: Props) {
                   <p>
                     <b className="font-medium">추정</b> 항목은 매일 저장되는 보유 수량·평단 변화로
                     계산한 값입니다. 같은 날 사고판 거래나 동기화가 없던 날의 매매는 반영되지 않을
-                    수 있어요. 정확히 보려면 매매를 직접 기록하세요.
+                    수 있어요. 증권사 체결내역과 비교해 확정하면 기록으로 바뀝니다.
+                    {isSell &&
+                      " 매도 단가는 그날 저장된 현재가이고, 손익은 매도 직전 평균단가 기준 참고값이에요."}
+                  </p>
+                )}
+                {isSell && hasOverseas && (
+                  <p>
+                    기록한 해외 매도는 절세 탭의 올해 실현손익에 반영됩니다(한국투자 실전 계좌는
+                    증권사 값을 씁니다).
                   </p>
                 )}
                 {data.tracking_started.map((t) => (
@@ -203,17 +275,45 @@ export default function PeriodPurchasesTab({ accounts }: Props) {
             </div>
           )}
 
-          {items.length === 0 ? (
+          {confirmable.length > 1 && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setConfirmingAll(true)}
+                disabled={actions.busy}
+                className={`${TOUCH_TARGET_MIN} gap-1.5 border border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400 px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-50 dark:hover:bg-blue-950 disabled:opacity-50 transition-colors`}
+              >
+                <CheckCheck size={16} />
+                {`추정 ${sideLabel} ${confirmable.length}건 모두 확정`}
+              </button>
+            </div>
+          )}
+
+          {isSell && shown.length > 0 ? (
+            <ul className="card divide-y divide-gray-100 dark:divide-gray-700">
+              {shown.map((t) => (
+                <TradeRow
+                  key={tradeKey(t)}
+                  trade={t}
+                  showStock
+                  showAccount={showAccount}
+                  {...actions}
+                />
+              ))}
+            </ul>
+          ) : isSell || items.length === 0 ? (
             <div className="card">
-              <EmptyState title={`${periodLabel}에 매수한 종목이 없습니다.`} compact />
+              <EmptyState title={`${periodLabel}에 ${sideLabel}한 종목이 없습니다.`} compact />
             </div>
           ) : (
             <ul className="space-y-3">
               {items.map((item) => (
-                <PurchaseRow
+                <PurchaseCard
                   key={`${item.account_id}-${item.ticker}-${item.market}`}
                   item={item}
-                  showAccount={!accountId && stockAccounts.length > 1}
+                  trades={buysOfItem(shown, item)}
+                  showAccount={showAccount}
+                  {...actions}
                   onRecord={() =>
                     setModal({
                       prefill: {
@@ -236,10 +336,66 @@ export default function PeriodPurchasesTab({ accounts }: Props) {
           <TradeFormModal
             accounts={stockAccounts}
             prefill={modal.prefill}
+            trade={modal.trade}
+            defaultSide={side}
             onClose={() => setModal(null)}
           />
         </Suspense>
       )}
+      {confirmingAll && (
+        <ConfirmModal
+          danger={false}
+          message={`${periodLabel} 추정 ${sideLabel} ${confirmable.length}건을 기록으로 확정할까요? 날짜와 단가는 보유 종목 변화로 계산한 값이라 실제 체결과 다를 수 있어요. 확정한 뒤에도 하나씩 고치거나 지울 수 있습니다.`}
+          confirmLabel="모두 확정"
+          confirmDisabled={confirmMut.isPending}
+          onConfirm={() => confirmMut.mutate(confirmable.map(toConfirmItem))}
+          onCancel={() => setConfirmingAll(false)}
+        />
+      )}
+      {pendingDelete && (
+        <ConfirmModal
+          message={`${pendingDelete.trade_date} ${pendingDelete.name} ${sideLabel} ${pendingDelete.qty.toLocaleString("ko-KR")}주 기록을 삭제할까요? ${pendingDelete.estimated_on ? "삭제하면 다시 추정으로 보여요." : "삭제하면 되돌릴 수 없어요."}`}
+          confirmLabel="삭제"
+          onConfirm={() => {
+            if (pendingDelete.trade_id) deleteMut.mutate(pendingDelete.trade_id);
+            setPendingDelete(null);
+          }}
+          onCancel={() => setPendingDelete(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function SellSummaryCard({
+  periodLabel,
+  summary,
+  count,
+}: {
+  periodLabel: string;
+  summary: PeriodPurchaseSummary["sell_summary"];
+  count: number;
+}) {
+  const pnl = summary.realized_pnl_krw;
+  return (
+    <div className="card">
+      <h2 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+        {periodLabel} 매도 손익
+      </h2>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <Stat label="매도 금액" value={fmtKrw(summary.sold_amount_krw)} />
+        <Stat
+          label="손익"
+          value={pnl != null ? fmtSigned(pnl, fmtKrw) : "—"}
+          className={pnl != null ? pnlColor(pnl) : undefined}
+          sub={
+            summary.unknown_pnl_count > 0
+              ? `손익을 모르는 ${summary.unknown_pnl_count}건 제외`
+              : undefined
+          }
+        />
+        <Stat label="매도 건수" value={`${count}건`} />
+      </div>
     </div>
   );
 }
@@ -263,96 +419,5 @@ function Stat({
       </p>
       {sub && <p className="text-xs text-gray-400 dark:text-gray-500">{sub}</p>}
     </div>
-  );
-}
-
-function PurchaseRow({
-  item,
-  showAccount,
-  onRecord,
-}: {
-  item: PeriodPurchaseItem;
-  showAccount: boolean;
-  onRecord: () => void;
-}) {
-  const manual = item.source === "MANUAL";
-  return (
-    <li className="card">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-semibold text-gray-900 dark:text-gray-50 truncate">
-              {item.name || item.ticker}
-            </span>
-            <span
-              className={`px-1.5 py-0.5 rounded text-xs ${
-                manual
-                  ? "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
-                  : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
-              }`}
-            >
-              {manual ? "기록" : "추정"}
-            </span>
-            {item.partially_sold && (
-              <span className="px-1.5 py-0.5 rounded-sm text-xs bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-                {item.held_qty > 0 ? "일부 매도" : "전량 매도"}
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
-            {item.ticker} · {marketLabel(item.market)}
-            {showAccount && ` · ${item.account_name}`}
-            {item.first_buy_date && ` · 첫 매수 ${item.first_buy_date}`}
-          </p>
-        </div>
-        <div className="text-right shrink-0">
-          <p
-            className={`text-sm font-bold ${item.return_pct != null ? pnlColor(item.return_pct) : ""}`}
-          >
-            {fmtPct(item.return_pct)}
-          </p>
-          <p className={`text-xs ${pnlColor(item.total_pnl_krw)}`}>
-            {fmtSigned(item.total_pnl_krw, fmtKrw)}
-          </p>
-        </div>
-      </div>
-      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-        <dt className="text-gray-500 dark:text-gray-400">매수</dt>
-        <dd className="text-right text-gray-900 dark:text-gray-50">
-          {item.bought_qty.toLocaleString("ko-KR")}주 × {fmtKrwPrice(item.avg_buy_price_krw)}
-          {item.price_estimated && " (추정)"}
-        </dd>
-        <dt className="text-gray-500 dark:text-gray-400">매수 금액</dt>
-        <dd className="text-right text-gray-900 dark:text-gray-50">
-          {fmtKrw(item.bought_amount_krw)}
-        </dd>
-        {item.held_qty > 0 && (
-          <>
-            <dt className="text-gray-500 dark:text-gray-400">현재 보유</dt>
-            <dd className="text-right text-gray-900 dark:text-gray-50">
-              {item.held_qty.toLocaleString("ko-KR")}주
-              {item.current_price_krw != null && ` × ${fmtKrwPrice(item.current_price_krw)}`}
-            </dd>
-          </>
-        )}
-        {item.realized_pnl_krw !== 0 && (
-          <>
-            <dt className="text-gray-500 dark:text-gray-400">실현 손익</dt>
-            <dd className={`text-right ${pnlColor(item.realized_pnl_krw)}`}>
-              {fmtSigned(item.realized_pnl_krw, fmtKrw)}
-            </dd>
-          </>
-        )}
-      </dl>
-      <div className="mt-2 flex justify-end">
-        <button
-          type="button"
-          onClick={onRecord}
-          className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline`}
-        >
-          {manual ? "기록 보기·추가" : "직접 기록하기"}
-        </button>
-      </div>
-    </li>
   );
 }

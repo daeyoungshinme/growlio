@@ -7,6 +7,7 @@ import { createTrade, fetchAllTrades } from "@/api/trades";
 
 // 지난 해외 거래는 거래일 환율로 환산한다 — 오늘 환율 고정이면 양도세 실현손익이 환율 변동만큼 틀어진다 (plans/156)
 vi.mock("../api/trades", () => ({
+  confirmEstimates: vi.fn(),
   createTrade: vi.fn(),
   deleteTrade: vi.fn(),
   fetchAllTrades: vi.fn(),

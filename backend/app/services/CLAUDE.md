@@ -23,7 +23,7 @@
 - `portfolio_crud_service.py`(캐시 무효화는 라우터. `target_source`는 항목·비중이 실제로 바뀌었거나 출처를 명시했을 때만 기록 — 편집기는 이름만 고쳐도 items를 보낸다) · `portfolio_history_service.py` · `position_aggregator.py` · `returns_calculator.py`(XIRR 입출금은 `flows_for_anchoring`을 거칠 것 — 첫 스냅샷 전 자동 가져오기 행이 남으면 기초 잔액이 빠진다)
 - `account_valuation.py` — **계좌 한 개의 금액(총자산·매입원가·손익·주식/예수금 분리)은 `value_account` 하나** — `build_asset_totals`(홈·적립·챌린지)와 overview(자산탭·추천)가 공유. 계좌 금액 규칙을 엔진 쪽에서 따로 고치지 말 것. 홈 주식 수익률의 원가는 보유종목 행이 있는 계좌만(평가액이 보유종목 기준)
 - `composition_calculator.py` — 자산 구성. `exclude_real_estate()`는 목표 진행률·필요수익률 등 "투자자산" 계산 전용(대시보드 총자산 표시엔 미적용)
-- `period_purchase_service.py` — 기간별 매수 수익률(스냅샷 변화로 추정, 수기 BUY 기록 우선). **해외는 `avg_price_usd`로 역산**(원화 평단은 매일 재환산돼 역산 불가). 기록·브로커 market이 달라 `_position_key_aligner`로 정렬
+- `period_purchase_service.py` — 기간별 매수 수익률·매도 손익·추정 확정(`confirm_estimates`). 추정·기록 병합은 `trade_timeline.py`(순수) — 기록한 **수량만큼만** 추정에서 뺀다(종목 통째로 바꾸면 한 건 확정에 나머지 추정이 사라진다). **해외는 `avg_price_usd`로 역산**(원화 평단은 매일 재환산돼 역산 불가). 기록·브로커 market이 달라 `position_key_aligner`로 정렬
 - 쿼리 헬퍼: `_position_queries.py`, `_portfolio_queries.py`
 
 **시세 (`market_data/`)**

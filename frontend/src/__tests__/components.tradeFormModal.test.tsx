@@ -3,9 +3,18 @@ import { screen, fireEvent, waitFor } from "@testing-library/react";
 import TradeFormModal from "@/components/assets/TradeFormModal";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import type { AssetAccount } from "@/api/assets";
-import { createTrade, deleteTrade, fetchAllTrades, updateTrade } from "@/api/trades";
+import { localToday } from "@/utils/format";
+import type { PeriodTrade } from "@/api/trades";
+import {
+  confirmEstimates,
+  createTrade,
+  deleteTrade,
+  fetchAllTrades,
+  updateTrade,
+} from "@/api/trades";
 
 vi.mock("../api/trades", () => ({
+  confirmEstimates: vi.fn(),
   createTrade: vi.fn(),
   deleteTrade: vi.fn(),
   fetchAllTrades: vi.fn(),
@@ -196,5 +205,92 @@ describe("TradeFormModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "취소" }));
     expect(screen.queryByText(/기록을 삭제할까요\?/)).not.toBeInTheDocument();
     expect(vi.mocked(deleteTrade)).not.toHaveBeenCalled();
+  });
+
+  // 오늘 날짜라 거래일 환율 조회 없이 현재 환율(1,400)을 쓴다
+  const estimate: PeriodTrade = {
+    trade_id: null,
+    account_id: "acc-1",
+    account_name: "키움 일반",
+    side: "SELL",
+    source: "ESTIMATED",
+    trade_date: localToday(),
+    ticker: "AAPL",
+    // 토스 해외 종목 — 시장만 보면 해외로 판정되지 않는다
+    market: "US",
+    name: "Apple",
+    qty: 2,
+    price_krw: 280_000,
+    price_usd: 200,
+    amount_krw: 560_000,
+    fee: null,
+    notes: null,
+    realized_pnl_krw: null,
+    price_estimated: false,
+    estimated_on: "2026-10-02",
+  };
+
+  it("추정 매도는 값이 채워져 열리고, 고친 값으로 확정한 뒤 닫힌다", async () => {
+    vi.mocked(confirmEstimates).mockReset().mockResolvedValue({ created: 1, skipped: 0 });
+    const onClose = vi.fn();
+    renderWithProviders(<TradeFormModal accounts={accounts} trade={estimate} onClose={onClose} />);
+    expect(screen.getByLabelText("수량")).toHaveValue(2);
+    expect(screen.getByLabelText("단가 (USD)")).toHaveValue(200);
+    fireEvent.change(screen.getByLabelText("단가 (USD)"), { target: { value: "210" } });
+    fireEvent.click(screen.getByRole("button", { name: "확정" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(vi.mocked(confirmEstimates).mock.calls[0]![0]).toEqual([
+      expect.objectContaining({
+        side: "SELL",
+        market: "US",
+        estimated_on: "2026-10-02",
+        qty: 2,
+        price_krw: 294_000,
+      }),
+    ]);
+    expect(vi.mocked(createTrade)).not.toHaveBeenCalled();
+  });
+
+  it("단가를 모르는 추정은 단가를 비워 두고 적어야 확정된다", async () => {
+    vi.mocked(confirmEstimates).mockReset();
+    renderWithProviders(
+      <TradeFormModal
+        accounts={accounts}
+        trade={{
+          ...estimate,
+          market: "KOSPI",
+          price_usd: null,
+          price_krw: 52_000,
+          price_estimated: true,
+        }}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByLabelText("단가 (원)")).toHaveValue(null);
+    fireEvent.click(screen.getByRole("button", { name: "확정" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("단가를 입력해주세요");
+    expect(vi.mocked(confirmEstimates)).not.toHaveBeenCalled();
+  });
+
+  it("목록에서 연 기록은 바로 수정 모드이고 저장하면 닫힌다", async () => {
+    vi.mocked(updateTrade)
+      .mockReset()
+      .mockResolvedValue({} as never);
+    const onClose = vi.fn();
+    renderWithProviders(
+      <TradeFormModal
+        accounts={accounts}
+        trade={{ ...estimate, trade_id: "t7", market: "NASDAQ", price_usd: null }}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByLabelText("단가 (원)")).toHaveValue(280000);
+    fireEvent.change(screen.getByLabelText("수량"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "기록 수정" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(vi.mocked(updateTrade).mock.calls[0]).toEqual([
+      "t7",
+      expect.objectContaining({ side: "SELL", qty: 3, price_krw: 280_000 }),
+    ]);
   });
 });
