@@ -112,6 +112,11 @@ export function invalidateFxAvgRateData(qc: QueryClient) {
   return invalidateKeys(qc, [QUERY_KEYS.fxGainBase, QUERY_KEYS.accounts]);
 }
 
+/** 매매 수수료율 저장 — 요율은 계좌 목록에만 실린다(이미 적은 기록의 수수료는 바뀌지 않음) */
+export function invalidateTradeFeeRateData(qc: QueryClient) {
+  return invalidateKeys(qc, [QUERY_KEYS.accounts]);
+}
+
 /** 계좌 sync 후 — 보유 기반 쿼리 전부(계좌 last_synced_at·예수금 포함) */
 export function invalidateSyncData(qc: QueryClient) {
   return invalidateKeys(qc, HOLDINGS_QUERY_KEYS);

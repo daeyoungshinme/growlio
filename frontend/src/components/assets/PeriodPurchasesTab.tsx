@@ -26,6 +26,7 @@ import { TOUCH_TARGET_MIN } from "@/constants/uiSizes";
 import { fmtKrw, fmtPct, fmtSigned } from "@/utils/format";
 import { extractErrorMessage } from "@/utils/error";
 import { buysOfItem, confirmableTrades, toConfirmItem, tradeKey } from "@/utils/periodTrades";
+import { savedTradeFeePct, tradeFeeRegion } from "@/utils/tradeFee";
 import { invalidateTradeData } from "@/utils/queryInvalidation";
 import { toast } from "@/utils/toast";
 import { pnlColor } from "@/utils/colors";
@@ -135,6 +136,13 @@ export default function PeriodPurchasesTab({ accounts, side = "BUY" }: Props) {
   const confirmable = confirmableTrades(shown);
   const isSell = side === "SELL";
   const sideLabel = isSell ? "매도" : "매수";
+  // 서버가 요율이 저장된 계좌의 추정 매도에 수수료를 넣는다
+  const autoFeeOnConfirm =
+    isSell &&
+    confirmable.some((t) => {
+      const account = accounts.find((a) => a.id === t.account_id);
+      return savedTradeFeePct(account, tradeFeeRegion(t.market)) != null;
+    });
   const showAccount = !accountId && stockAccounts.length > 1;
   const hasOverseas = shown.some((t) => !isDomesticMarket(t.market));
 
@@ -345,7 +353,7 @@ export default function PeriodPurchasesTab({ accounts, side = "BUY" }: Props) {
       {confirmingAll && (
         <ConfirmModal
           danger={false}
-          message={`${periodLabel} 추정 ${sideLabel} ${confirmable.length}건을 기록으로 확정할까요? 날짜와 단가는 보유 종목 변화로 계산한 값이라 실제 체결과 다를 수 있어요. 확정한 뒤에도 하나씩 고치거나 지울 수 있습니다.`}
+          message={`${periodLabel} 추정 ${sideLabel} ${confirmable.length}건을 기록으로 확정할까요? 날짜와 단가는 보유 종목 변화로 계산한 값이라 실제 체결과 다를 수 있어요.${autoFeeOnConfirm ? " 수수료율을 저장한 계좌는 수수료도 자동으로 계산해 넣어요." : ""} 확정한 뒤에도 하나씩 고치거나 지울 수 있습니다.`}
           confirmLabel="모두 확정"
           confirmDisabled={confirmMut.isPending}
           onConfirm={() => confirmMut.mutate(confirmable.map(toConfirmItem))}

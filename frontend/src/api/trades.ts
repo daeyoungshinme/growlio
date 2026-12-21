@@ -147,7 +147,8 @@ export interface EstimateConfirmItem {
   trade_date?: string;
   qty?: number;
   price_krw?: number;
-  fee?: number;
+  /** 매도에서 빼면 서버가 계좌 수수료율로 계산, null이면 비움 */
+  fee?: number | null;
   notes?: string;
 }
 

@@ -33,6 +33,7 @@ from app.schemas.asset import (
     KiwoomCredentialVerifyRequest,
     MeritzCredentialVerifyRequest,
     TossCredentialVerifyRequest,
+    TradeFeeRateUpdate,
     TxImportUpdate,
 )
 from app.services.accounts._account_queries import portfolio_accounts_stmt
@@ -649,6 +650,28 @@ async def update_fx_avg_rate(
     account.fx_avg_rate_updated_at = datetime.now(UTC) if body.rate is not None else None
     if body.rate is None:
         await forget_fx_history(account, db)
+    await db.commit()
+    await db.refresh(account)
+    return _account_response(account)
+
+
+@router.patch("/{account_id}/trade-fee-rate", response_model=AssetAccountResponse)
+@limiter.limit("30/minute")
+async def update_trade_fee_rate(
+    request: Request,
+    account_id: UUID,
+    body: TradeFeeRateUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """매매 기록 수수료를 계산할 국내/해외 요율(%) 저장·해제(plans/236)."""
+    account = await _get_owned_account(account_id, current_user.id, db)
+    if account.asset_type not in POSITION_STOCK_ASSET_TYPES:
+        raise HTTPException(status_code=400, detail="증권 계좌에만 수수료율을 저장할 수 있습니다.")
+    if body.region == "DOMESTIC":
+        account.trade_fee_pct_domestic = body.pct
+    else:
+        account.trade_fee_pct_overseas = body.pct
     await db.commit()
     await db.refresh(account)
     return _account_response(account)

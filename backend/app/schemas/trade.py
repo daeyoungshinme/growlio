@@ -36,7 +36,10 @@ class TradeUpdate(BaseModel):
 
 
 class EstimateConfirmItem(BaseModel):
-    """확정할 추정 한 건. 아래 선택값은 보낸 것만 추정값 대신 쓴다."""
+    """확정할 추정 한 건. 아래 선택값은 보낸 것만 추정값 대신 쓴다.
+
+    매도의 `fee`를 보내지 않으면 계좌 수수료율로 계산하고, 명시적 null이면 비워 둔다(plans/236).
+    """
 
     account_id: UUID
     ticker: str = Field(min_length=1, max_length=20)

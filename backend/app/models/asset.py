@@ -119,6 +119,9 @@ class AssetAccount(Base):
     fx_avg_rate: Mapped[float | None] = mapped_column(Numeric(10, 4))
     fx_avg_rate_source: Mapped[str | None] = mapped_column(String(10))
     fx_avg_rate_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 매매 수수료율(%, plans/236) — 매매 기록 수수료 자동 계산. NULL이면 계산하지 않는다
+    trade_fee_pct_domestic: Mapped[float | None] = mapped_column(Numeric(8, 6))
+    trade_fee_pct_overseas: Mapped[float | None] = mapped_column(Numeric(8, 6))
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

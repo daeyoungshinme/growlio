@@ -150,6 +150,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 | 환율 / 주가 / 리밸런싱 알림 CUD | `invalidateAlertData` / `invalidateStockPriceAlertData` / `invalidateRebalancingAlertData(qc, portfolioId)` |
 | 추가 환전 항목 CUD·항목 알림 맞추기 | `invalidateFxExtraNeedData` (항목 삭제는 서버가 그 알림도 지움) |
 | 평균 환전 환율 직접 입력 | `invalidateFxAvgRateData` |
+| 매매 수수료율 저장 | `invalidateTradeFeeRateData` |
 | 낙폭 추매 설정·완료 기록 | `invalidateDipBuyData` |
 | 주문 실행 / 미체결 취소 | `invalidateRebalancingHistoryData` |
 | 대기 플랜 취소/승인 | `invalidateRebalancingPlanData(qc, { executed })` — 응답 `EXECUTED`면 `executed: true` |
@@ -196,6 +197,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 | `rebalancingUrl` `REBALANCING_TABS`·`GOAL_MODES` | `email_service`·`insight_service`·`action_items_service` 탭 문자열 |
 | `portfolioGroups` 레버리지 멤버 제외 | 포트폴리오 검증 |
 | `accounts.isOrderExecutableAccount`(수동 주문)·`isAutoExecutableAccount`(자동 실행) | `ORDER_EXECUTABLE_ASSET_TYPES`·`AUTO_EXECUTABLE_ASSET_TYPES` |
+| `tradeFee.calcTradeFee`(매매 기록 수수료, 0.5 올림) | `period_purchase_service.calc_trade_fee` |
 | `accounts.isDipBuyReserveAccount`(낙폭 추매 여윳돈 계좌) | `dip_buy_reserve.ELIGIBLE_RESERVE_ASSET_TYPES` |
 
 *함정*

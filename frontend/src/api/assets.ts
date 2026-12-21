@@ -57,6 +57,9 @@ export interface AssetAccount {
   fx_avg_rate?: number | null;
   fx_avg_rate_source?: "BROKER" | "MANUAL" | null;
   fx_history_supported?: boolean;
+  /** 매매 수수료율(%, plans/236) — 매매 기록 수수료 자동 계산 */
+  trade_fee_pct_domestic?: number | null;
+  trade_fee_pct_overseas?: number | null;
 }
 
 // GENERAL: 일반 | ISA: ISA | PENSION_SAVINGS: 연금저축 | IRP: IRP | OVERSEAS_DEDICATED: 해외전용
@@ -170,6 +173,12 @@ export const updateTxImport = (accountId: string, enabled: boolean, since?: stri
 /** 달러 평균 환전 환율 직접 입력 — null이면 해제(지원 증권사는 다음 동기화부터 자동) */
 export const updateFxAvgRate = (accountId: string, rate: number | null) =>
   apiPatch<AssetAccount>(`/assets/${accountId}/fx-avg-rate`, { rate });
+
+export const updateTradeFeeRate = (
+  accountId: string,
+  region: "DOMESTIC" | "OVERSEAS",
+  pct: number | null,
+) => apiPatch<AssetAccount>(`/assets/${accountId}/trade-fee-rate`, { region, pct });
 
 export const batchSetTargetPortfolio = (
   portfolioId: string | null,
