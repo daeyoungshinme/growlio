@@ -16,23 +16,20 @@ import {
   type TradeUpdate,
 } from "@/api/trades";
 import { tradeSchema } from "@/schemas/trade";
-import { useStockSearch } from "@/hooks/useStockSearch";
+import { useAccountPositionsQuery } from "@/hooks/useAccountPositions";
 import { useExchangeRate } from "@/hooks/useExchangeRate";
 import { useTradeDateUsdRate } from "@/hooks/useTradeDateUsdRate";
-import { isOverseasMarket } from "@/constants/markets";
+import { isDomesticMarket, isOverseasMarket } from "@/constants/markets";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { FORM_LABEL, INPUT_SM } from "@/constants/inputStyles";
-import {
-  TOUCH_TARGET_COMPACT_MOBILE_ONLY,
-  TOUCH_TARGET_MIN,
-  TOUCH_TARGET_ROW,
-} from "@/constants/uiSizes";
+import { TOUCH_TARGET_MIN } from "@/constants/uiSizes";
 import { invalidateTradeData } from "@/utils/queryInvalidation";
 import { convertUsdToKrw, fmtFxRate, fmtKrwPrice, localToday } from "@/utils/format";
 import { extractErrorMessage } from "@/utils/error";
 import { toConfirmItem } from "@/utils/periodTrades";
 import { toast } from "@/utils/toast";
 import SegmentedControl from "@/components/common/SegmentedControl";
+import TradeStockField, { type TradeStock } from "./tradeHistory/TradeStockField";
 
 export interface TradePrefill {
   account_id: string;
@@ -75,6 +72,14 @@ function toRecord(t: PeriodTrade | null | undefined): TradeRecord | null {
   };
 }
 
+/** 시장 이름이 출처마다 달라(코스닥 보유분은 "KOSPI", 토스·메리츠 해외는 "US") 국내/해외만 맞춘다 */
+function isSameStock(
+  a: { ticker: string; market: string },
+  b: { ticker: string; market: string },
+): boolean {
+  return a.ticker === b.ticker && isDomesticMarket(a.market) === isDomesticMarket(b.market);
+}
+
 /** 창을 열 때 채울 단가 — 추정은 달러 단가가 있으면 달러, 단가를 모르는 추정은 직접 적게 비운다 */
 function initialPrice(t: PeriodTrade | null | undefined): string {
   if (!t || t.price_estimated) return "";
@@ -96,10 +101,9 @@ export default function TradeFormModal({
   const rate = useExchangeRate();
   const [accountId, setAccountId] = useState(prefill?.account_id ?? accounts[0]?.id ?? "");
   const [side, setSide] = useState<TradeSide>(trade?.side ?? defaultSide);
-  const [stock, setStock] = useState<{ ticker: string; market: string; name: string } | null>(
+  const [stock, setStock] = useState<TradeStock | null>(
     prefill ? { ticker: prefill.ticker, market: prefill.market, name: prefill.name } : null,
   );
-  const [query, setQuery] = useState("");
   const [qty, setQty] = useState(trade ? String(trade.qty) : "");
   const [price, setPrice] = useState(initialPrice(trade));
   const [fee, setFee] = useState(trade?.fee != null ? String(trade.fee) : "");
@@ -110,10 +114,14 @@ export default function TradeFormModal({
   const [editing, setEditing] = useState<TradeRecord | null>(initialRecord);
   // 휴지통이 수정 아이콘 바로 옆이라 오탭이 잦다 — 매매 기록은 확인 후 삭제
   const [pendingDelete, setPendingDelete] = useState<TradeRecord | null>(null);
-  const { suggestions, isSearching, search, clearSuggestions } = useStockSearch();
+  // 매수 → 매도로 바꿀 때 고른 종목이 보유 종목인지 바로 가리도록 구분과 무관하게 받아 둔다
+  const holdings = useAccountPositionsQuery(accountId, !prefill);
 
-  const overseas = stock ? isOverseasMarket(stock.market) : false;
-  // 추정은 채운 단가의 통화를 따른다 — 토스 해외 종목은 시장이 "US"라 시장만 보면 원화로 판정된다
+  // 토스·메리츠 해외 보유분의 시장은 "US"라 isOverseasMarket만으로는 원화로 판정된다
+  const overseas = stock
+    ? isOverseasMarket(stock.market) || stock.market.toUpperCase() === "US"
+    : false;
+  // 추정은 채운 단가의 통화를 따른다
   const priceInUsd = estimate
     ? estimate.price_usd != null || (estimate.price_estimated && overseas)
     : overseas && !editing;
@@ -122,8 +130,9 @@ export default function TradeFormModal({
 
   const { data: records = [] } = useQuery<TradeRecord[]>({
     queryKey: QUERY_KEYS.tradesFor(accountId, stock?.ticker ?? "", stock?.market ?? ""),
-    queryFn: () =>
-      fetchAllTrades({ account_id: accountId, ticker: stock?.ticker, market: stock?.market }),
+    // 시장으로 거르면 같은 종목을 다른 시장 이름으로 적은 기록이 빠진다
+    queryFn: () => fetchAllTrades({ account_id: accountId, ticker: stock?.ticker }),
+    select: (rows) => rows.filter((r) => !!stock && isSameStock(r, stock)),
     enabled: !!accountId && !!stock && !trade,
   });
 
@@ -163,6 +172,39 @@ export default function TradeFormModal({
   const cancelEdit = () => {
     setEditing(null);
     resetFields();
+  };
+
+  const changeStock = (next: TradeStock | null) => {
+    // 수정 중 종목을 바꾸면 옛 기록을 덮어쓰게 된다 — 수정 모드를 끝내고 새 기록으로 입력
+    if (editing) setEditing(null);
+    // 다른 종목에 적던 수량·단가가 남지 않게 비운다. 구분은 보이던 대로 둔다
+    if (stock) {
+      setQty("");
+      setPrice("");
+      setFee("");
+      setNotes("");
+      setTradeDate(localToday());
+    }
+    setStock(next);
+  };
+
+  const changeAccount = (id: string) => {
+    // 수정 중 계좌를 바꾸면 목록은 새 계좌인데 "기록 수정"은 옛 계좌의 기록을 고친다 —
+    // 종목 변경과 같이 수정 모드를 끝낸다(plans/118 C4)
+    const nextSide = editing ? defaultSide : side;
+    if (editing) cancelEdit();
+    // 매도는 계좌의 보유 종목에서 고르므로 옛 계좌의 종목을 남기지 않는다
+    if (nextSide === "SELL" && stock) changeStock(null);
+    setAccountId(id);
+  };
+
+  const changeSide = (next: TradeSide) => {
+    if (next === "SELL" && side !== "SELL" && stock && !prefill && !editing) {
+      const held = holdings.data?.positions.find((p) => p.qty > 0 && isSameStock(p, stock));
+      if (held) setStock({ ticker: held.ticker, market: held.market, name: held.name });
+      else changeStock(null);
+    }
+    setSide(next);
   };
 
   const updateMut = useMutation({
@@ -260,12 +302,7 @@ export default function TradeFormModal({
             <select
               id="trade-account"
               value={accountId}
-              onChange={(e) => {
-                // 수정 중 계좌를 바꾸면 목록은 새 계좌인데 "기록 수정"은 옛 계좌의 기록을 고친다 —
-                // 종목 변경과 같이 수정 모드를 끝낸다(plans/118 C4)
-                if (editing) cancelEdit();
-                setAccountId(e.target.value);
-              }}
+              onChange={(e) => changeAccount(e.target.value)}
               disabled={!!prefill}
               className={`${INPUT_SM} w-full`}
             >
@@ -285,79 +322,23 @@ export default function TradeFormModal({
             <SegmentedControl
               options={SIDE_OPTIONS}
               value={side}
-              onChange={setSide}
+              onChange={changeSide}
               ariaLabel="매매 구분"
               stretch
             />
           )}
 
-          <div>
-            <label htmlFor="trade-stock" className={FORM_LABEL}>
-              종목
-            </label>
-            {stock ? (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2">
-                <span className="text-sm text-gray-900 dark:text-gray-50 truncate">
-                  {stock.name || stock.ticker}{" "}
-                  <span className="text-xs text-gray-400 dark:text-gray-500">
-                    {stock.ticker} · {stock.market}
-                  </span>
-                </span>
-                {!prefill && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // 수정 중 종목을 바꾸면 옛 기록을 덮어쓰게 된다 — 수정 모드를 끝내고 새 기록으로 입력
-                      cancelEdit();
-                      setStock(null);
-                    }}
-                    className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} text-xs text-blue-600 dark:text-blue-400`}
-                  >
-                    변경
-                  </button>
-                )}
-              </div>
-            ) : (
-              <>
-                <input
-                  id="trade-stock"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    search(e.target.value);
-                  }}
-                  placeholder="종목명 또는 티커 검색"
-                  autoComplete="off"
-                  className={`${INPUT_SM} w-full`}
-                />
-                {isSearching && (
-                  <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">검색 중...</p>
-                )}
-                {suggestions.length > 0 && (
-                  <ul className="mt-1 max-h-48 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700">
-                    {suggestions.map((s) => (
-                      <li key={`${s.ticker}-${s.market}`}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setStock({ ticker: s.ticker, market: s.market, name: s.name });
-                            setQuery("");
-                            clearSuggestions();
-                          }}
-                          className={`${TOUCH_TARGET_ROW} w-full px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-gray-800`}
-                        >
-                          {s.name}{" "}
-                          <span className="text-xs text-gray-400 dark:text-gray-500">
-                            {s.ticker} · {s.market}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </div>
+          <TradeStockField
+            // 계좌·구분이 바뀌면 전체 검색을 접고 보유 종목 목록부터 다시 보인다
+            key={`${accountId}-${side}`}
+            stock={stock}
+            onChange={changeStock}
+            locked={!!prefill}
+            fromHoldings={side === "SELL"}
+            holdings={holdings.data?.positions}
+            holdingsFailed={holdings.isError && !holdings.isFetching}
+            onRetryHoldings={() => void holdings.refetch()}
+          />
 
           <div className="grid grid-cols-2 gap-3">
             <div>
