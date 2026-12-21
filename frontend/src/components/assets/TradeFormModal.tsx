@@ -241,6 +241,9 @@ export default function TradeFormModal({
 
   const cancelEdit = () => {
     setEditing(null);
+    // 기록을 고치며 바꾼 요율·거래세 포함이 새 기록에 남지 않게 한다
+    setFeePctDraft(null);
+    setTaxDraft(null);
     resetFields();
   };
 

@@ -71,6 +71,7 @@ _KR_ETF_BRAND_PREFIXES: tuple[str, ...] = (
     "PLUS",
     "KIWOOM",
     "TIMEFOLIO",
+    "TIME",
     "WON",
     "1Q",
     "BNK",
@@ -87,6 +88,14 @@ _KR_ETF_BRAND_PREFIXES: tuple[str, ...] = (
     "파워",
     "히어로즈",
     "마이티",
+    "IBK",
+    "MIDAS",
+    "HK",
+    "DAISHIN",
+    "DS",
+    "KCGI",
+    "더제이",
+    "아이엠에셋",
 )
 """국내 ETF 운용사 브랜드(종목명 접두어). 종목코드엔 ETF 여부를 알려주는 체계가 없어(`dividend.constants.
 is_korean_etf`의 코드 prefix 판별은 일부만 커버) 이름 기반을 주 판별로 쓴다 — 신규 브랜드는 여기 추가."""
