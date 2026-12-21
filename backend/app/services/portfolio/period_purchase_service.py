@@ -45,8 +45,11 @@ from app.services.portfolio.trade_timeline import (
     TimelineTrade,
     build_lots,
     estimate_events,
+    merge_state,
     position_key_aligner,
+    region_key,
     subtract_records,
+    unify_markets,
 )
 from app.utils.quota_lock import lock_user_for_quota
 
@@ -133,26 +136,6 @@ def _to_state(p: Position) -> PosState:
     )
 
 
-def _merge_state(states: dict[Key, PosState], p: Position) -> None:
-    """같은 스냅샷 안 동일 ticker+market 행(국내/해외 분리 등)은 수량 가중 합산."""
-    key = (p.ticker, p.market)
-    s = _to_state(p)
-    existing = states.get(key)
-    if existing is None:
-        states[key] = s
-        return
-    total = existing.qty + s.qty
-    if total > 0:
-        existing.avg_price = (existing.avg_price * existing.qty + s.avg_price * s.qty) / total
-        if existing.avg_price_usd is not None and s.avg_price_usd is not None:
-            existing.avg_price_usd = (existing.avg_price_usd * existing.qty + s.avg_price_usd * s.qty) / total
-        else:
-            # 한쪽에만 USD 평단이 있으면 합산 수량과 짝이 맞는 USD 평단이 없다 → KRW 역산으로 폴백
-            existing.avg_price_usd = None
-    existing.qty = total
-    existing.current_price = existing.current_price or s.current_price
-
-
 async def _load_series(
     db: AsyncSession, account_ids: list[uuid.UUID], start: date, today: date
 ) -> dict[uuid.UUID, Series]:
@@ -186,7 +169,7 @@ async def _load_series(
         pos_rows = await db.execute(select(Position).where(Position.snapshot_id.in_(list(snap_meta))))
         for p in pos_rows.scalars().all():
             if p.snapshot_id is not None:
-                _merge_state(states_by_snap[p.snapshot_id], p)
+                merge_state(states_by_snap[p.snapshot_id], (p.ticker, p.market), _to_state(p))
 
     series: dict[uuid.UUID, Series] = defaultdict(list)
     for snap_id, (acc_id, snap_date) in snap_meta.items():
@@ -207,7 +190,7 @@ async def _load_current_positions(
         select(Position).where(Position.account_id.in_(account_ids), Position.snapshot_id.is_(None))
     )
     for p in rows.scalars().all():
-        _merge_state(result[p.account_id], p)
+        merge_state(result[p.account_id], (p.ticker, p.market), _to_state(p))
     return result
 
 
@@ -259,7 +242,7 @@ async def _load_timelines(
     current_fallback = await _load_current_positions(db, [i for i in ids if not series.get(i)])
     timelines = []
     for account in accounts:
-        acc_series = series.get(account.id, [])
+        acc_series = unify_markets(series.get(account.id, []))
         current = acc_series[-1][1] if acc_series else current_fallback.get(account.id, {})
         key_of = position_key_aligner([states for _, states in acc_series] + [current])
         estimated, recorded = subtract_records(
@@ -361,10 +344,16 @@ async def confirm_estimates(
     # 같은 달 매칭(subtract_records 3)이 화면과 같게 달의 첫날부터 읽는다
     start = min(i.estimated_on for i in items).replace(day=1)
     timelines = await _load_timelines(db, user_id, start, today, {i.account_id for i in items})
-    pending = {(tl.account.id, t.key, t.side, t.on): (tl.name_for(t.key), t) for tl in timelines for t in tl.estimated}
+    # 화면을 연 뒤 동기화로 시장 이름이 바뀌어도 같은 추정을 찾는다
+    pending = {
+        (tl.account.id, region_key(*t.key), t.side, t.on): (tl.name_for(t.key), t)
+        for tl in timelines
+        for t in tl.estimated
+    }
     created = 0
     for item in items:
-        found = pending.get((item.account_id, (item.ticker, item.market), item.side, item.estimated_on))
+        pending_key = (item.account_id, region_key(item.ticker, item.market), item.side.value, item.estimated_on)
+        found = pending.get(pending_key)
         if found is None:
             continue
         name, t = found
@@ -372,7 +361,7 @@ async def confirm_estimates(
         # 단가를 모르는 추정은 사용자가 단가를 넣어야만 저장한다
         if price <= 0 or (t.price_estimated and item.price_krw is None):
             continue
-        del pending[(item.account_id, t.key, item.side, item.estimated_on)]
+        del pending[pending_key]
         db.add(
             TradeRecord(
                 user_id=user_id,

@@ -14,6 +14,7 @@ from app.services.portfolio.trade_timeline import (
     build_lots,
     estimate_events,
     subtract_records,
+    unify_markets,
 )
 
 KEY = ("005930", "KOSPI")
@@ -92,6 +93,41 @@ class TestSubtract:
         left, [t] = _merge(series, _r("SELL", 3, _d(5), est=_d(5), est_qty=3))
         assert left == []
         assert (t.held_before, t.realized_pnl) == (10, 30_000)
+
+
+class TestUnifyMarkets:
+    def test_one_day_market_flip_is_not_a_trade(self):
+        """키움이 하루만 NYSE → NASDAQ으로 저장해도 매도·재매수로 보지 않는다(운영에서 5번 확인)."""
+        nyse, nasdaq = ("SPY", "NYSE"), ("SPY", "NASDAQ")
+        series = [(_d(1), {nyse: _s(31)}), (_d(2), {nasdaq: _s(31)}), (_d(3), {nyse: _s(33)})]
+        assert len(estimate_events(series)) == 3 + 1
+        [e] = estimate_events(unify_markets(series))
+        assert (e.key, e.side, e.on, e.qty) == (nyse, "BUY", _d(3), 2)
+
+    def test_domestic_and_overseas_same_code_stay_apart(self):
+        states = {("ABC", "KOSPI"): _s(1), ("ABC", "NYSE"): _s(2)}
+        assert unify_markets([(_d(1), states)])[0][1].keys() == states.keys()
+
+    def test_rows_split_by_market_are_summed(self):
+        states = {("SPY", "NYSE"): _s(1), ("SPY", "NASDAQ"): _s(2)}
+        [(_, merged)] = unify_markets([(_d(1), states)])
+        assert [s.qty for s in merged.values()] == [3]
+
+
+class TestBuyPrice:
+    def test_buy_far_above_average_but_at_market_is_trusted(self):
+        # 운영 사례: 평단 284달러 종목을 시세 707달러에 추가 매수
+        prev = _s(43, 376_985, 939_253, avg_price_usd=284.3923, usd_rate=1325.58)
+        cur = _s(46, 413_531, 937_379, avg_price_usd=311.9862, usd_rate=1325.48)
+        [e] = estimate_events([(_d(1), {US: prev}), (_d(2), {US: cur})])
+        assert not e.price_estimated
+        assert e.price_usd == pytest.approx(707.5, abs=0.5)
+
+    def test_average_reset_still_needs_check(self):
+        # 평단 기준이 통째로 바뀐 날 — 역산값이 시세와도 동떨어진다
+        series = [(_d(1), {KEY: _s(169, 22_363, 34_460)}), (_d(2), {KEY: _s(199, 34_463, 34_235)})]
+        [e] = estimate_events(series)
+        assert e.price_estimated
 
 
 class TestSell:
