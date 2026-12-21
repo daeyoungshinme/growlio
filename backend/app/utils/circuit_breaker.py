@@ -142,5 +142,5 @@ toss_circuit = _make("Toss", _cfg().cb_default_fail_max, _cfg().cb_default_reset
 meritz_circuit = _make("Meritz", _cfg().cb_default_fail_max, _cfg().cb_default_reset_timeout)
 yahoo_circuit = _make("YahooFinance", _cfg().cb_ext_fail_max, _cfg().cb_ext_reset_timeout)
 naver_circuit = _make("NaverFinance", _cfg().cb_ext_fail_max, _cfg().cb_ext_reset_timeout)
-fdr_circuit = _make("FinanceDataReader", _cfg().cb_ext_fail_max, _cfg().cb_ext_reset_timeout)
+
 fred_circuit = _make("FREDAPI", _cfg().cb_fred_fail_max, _cfg().cb_fred_reset_timeout)

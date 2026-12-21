@@ -108,7 +108,6 @@ def reset_circuit_breakers():
         _cb.meritz_circuit,
         _cb.yahoo_circuit,
         _cb.naver_circuit,
-        _cb.fdr_circuit,
     ):
         breaker.record_success()  # _failures=0, _state=CLOSED로 리셋
 

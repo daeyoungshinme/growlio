@@ -205,66 +205,6 @@ class TestSyncYahooDividendInfoOutlierExclusion:
         assert _exclude_capital_gain_outlier(_BadTicker()) is None
 
 
-# ── sync_fdr_etf_dividend_info ────────────────────────────────
-
-
-class TestSyncFdrEtfDividendInfo:
-    def test_exception_returns_zeros(self, override_settings):
-        """FinanceDataReader import 실패 시 0 반환."""
-        with patch.dict("sys.modules", {"FinanceDataReader": None}):
-            from app.services.dividend.sync_sources import sync_fdr_etf_dividend_info
-
-            result = sync_fdr_etf_dividend_info("069500")
-
-        assert result["dps"] == 0.0
-        assert result["dividend_yield"] == 0.0
-        # 조회 실패 — "배당 없음"으로 오래 캐시되지 않게 실패 표식(plans/184 A4)
-        assert result["fetch_failed"] is True
-
-    def test_empty_listing_returns_zeros(self, override_settings):
-        """ETF 목록에 없는 티커 → 0 반환."""
-        import pandas as pd
-
-        mock_fdr = MagicMock()
-        mock_fdr.StockListing.return_value = pd.DataFrame({"Symbol": ["OTHER"], "Price": [10000.0]})
-
-        with patch.dict("sys.modules", {"FinanceDataReader": mock_fdr}):
-            from importlib import reload
-
-            import app.services.dividend.sync_sources as dp_mod
-
-            reload(dp_mod)
-            result = dp_mod.sync_fdr_etf_dividend_info("069500")
-
-        assert result["dps"] == 0.0
-
-    def test_pykrx_call_holds_process_lock(self, override_settings):
-        """배당 수집도 pykrx 호출 중 프로세스 락을 잡아야 한다 — 가격/수익률 경로와 동시 실행 시 크래시 방지."""
-        import pandas as pd
-
-        from app.utils.pykrx_util import _pykrx_lock
-
-        mock_fdr = MagicMock()
-        mock_fdr.StockListing.return_value = pd.DataFrame({"Symbol": ["069500"], "Price": [10_000.0]})
-        held: list[bool] = []
-
-        def _fundamental(*_a, **_k):
-            held.append(_pykrx_lock.locked())
-            return pd.DataFrame({"DPS": [300.0], "DIV": [3.0]}, index=["069500"])
-
-        with (
-            patch.dict("sys.modules", {"FinanceDataReader": mock_fdr}),
-            patch("pykrx.stock.get_market_fundamental_by_ticker", side_effect=_fundamental),
-        ):
-            from app.services.dividend.sync_sources import sync_fdr_etf_dividend_info
-
-            result = sync_fdr_etf_dividend_info("069500")
-
-        assert result == {"dps": 300.0, "dividend_yield": pytest.approx(0.03)}
-        assert held == [True]
-        assert not _pykrx_lock.locked()
-
-
 # ── sync_naver_etf_dividend_info ─────────────────────────────
 
 

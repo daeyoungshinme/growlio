@@ -234,7 +234,7 @@ def dividend_ticker_summary_key(user_id: uuid.UUID, year: int, acct_suffix: str 
 
 
 def dividend_months_key(ticker: str, market: str) -> str:
-    return f"{_env_prefix()}dividend:months:v2:{ticker}:{market}"
+    return f"{_env_prefix()}dividend:months:v3:{ticker}:{market}"
 
 
 def dividend_info_key(ticker: str, market: str) -> str:

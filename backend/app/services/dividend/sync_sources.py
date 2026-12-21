@@ -1,4 +1,4 @@
-"""외부 소스(Yahoo Finance, Naver, pykrx, FinanceDataReader)에서 배당 정보를 수집하는 동기 함수들.
+"""외부 소스(Yahoo Finance, Naver)에서 배당 정보를 수집하는 동기 함수들.
 
 모든 함수는 동기(sync)이며 asyncio run_in_executor로 호출한다.
 `dividend/fetcher.py`의 비동기 폴백 체인이 이 모듈의 함수들을 소스별로 호출한다.
@@ -16,7 +16,6 @@ import structlog
 from app.utils.circuit_breaker import yahoo_circuit
 from app.utils.kst import today_kst
 from app.utils.naver_retry import NAVER_FAILURES, log_naver_failure, naver_get_json
-from app.utils.pykrx_util import quiet_pykrx
 
 logger = structlog.get_logger()
 
@@ -32,10 +31,6 @@ def _failed_div() -> dict:
 
 def _zero_div_with_months() -> dict:
     return {"dps": 0.0, "dividend_yield": 0.0, "dividend_months": []}
-
-
-def _yield_from_dps(dps: float, price: float) -> float:
-    return round(dps / price, 6) if (dps > 0 and price > 0) else 0.0
 
 
 _CAPITAL_GAIN_OUTLIER_MULTIPLE = 2.5  # 최댓값이 나머지 median의 이 배수 이상이면 자본이득분배로 간주
@@ -124,41 +119,6 @@ def sync_yahoo_dividend_info(yahoo_symbol: str) -> dict:
         logger.warning("yahoo_dividend_info_failed", symbol=yahoo_symbol, error=str(e))
         yahoo_circuit.record_failure()
         return {"ex_dividend_date": None, **_failed_div()}
-
-
-def sync_fdr_etf_dividend_info(ticker: str) -> dict:
-    """fdr.StockListing('ETF/KR')으로 현재가 조회 + pykrx fundamental로 DIV/DPS 조회."""
-    try:
-        import FinanceDataReader as fdr
-
-        etf_list = fdr.StockListing("ETF/KR")
-        row = etf_list[etf_list["Symbol"] == ticker]
-        if row.empty:
-            return _zero_div()
-
-        current_price = float(row["Price"].iloc[0]) if "Price" in row.columns else 0.0
-        if current_price == 0.0:
-            return _zero_div()
-
-        today_str = today_kst().strftime("%Y%m%d")
-        with quiet_pykrx() as stock:
-            fund_df = stock.get_market_fundamental_by_ticker(today_str, market="ALL")
-
-        if fund_df is None or fund_df.empty or ticker not in fund_df.index:
-            return _zero_div()
-
-        row_f = fund_df.loc[ticker]
-        dps = float(row_f.get("DPS", 0) or 0)
-        div_pct = float(row_f.get("DIV", 0) or 0)
-
-        yield_decimal = round(div_pct / 100, 6) if div_pct > 0 else _yield_from_dps(dps, current_price)
-
-        logger.info("fdr_etf_dividend_fetched", ticker=ticker, dps=dps, yield_decimal=yield_decimal)
-        return {"dps": dps, "dividend_yield": yield_decimal}
-    except Exception as exc:
-        logger.warning("fdr_etf_dividend_failed", ticker=ticker, error=str(exc))
-        # 예외는 "배당 없음"이 아니다 — 실패 표식이 있어야 호출부가 0 결과를 짧게만 기억한다
-        return _failed_div()
 
 
 def fetch_naver_etf_analysis(ticker: str) -> dict:
