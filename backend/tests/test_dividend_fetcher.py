@@ -190,25 +190,26 @@ class TestNoDividendNegativeCache:
         assert not any(isinstance(w, dict) for w in written)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(("fdr_failed", "expected_ttl"), [(True, 600), (False, 86400)])
+    @pytest.mark.parametrize(("kis_failed", "expected_ttl"), [(True, 600), (False, 86400)])
     async def test_korean_zero_with_failed_fallback_is_cached_briefly(
-        self, mock_cache, override_settings, fdr_failed, expected_ttl
+        self, mock_cache, override_settings, kis_failed, expected_ttl
     ):
-        """plans/126 B5 — Naver가 0으로 답해도 후속 소스(FDR 등)가 장애였으면 "배당 없음"을 10분만 기억한다."""
-        zero = {"dps": 0, "dividend_yield": 0, "dividend_months": []}
-        fdr = {"dps": 0, "dividend_yield": 0, "fetch_failed": True} if fdr_failed else {"dps": 0, "dividend_yield": 0}
+        """plans/126 B5 — Yahoo가 0으로 답해도 후속 소스(KIS)가 장애였으면 "배당 없음"을 10분만 기억한다."""
+        zero = {"dps": 0, "dividend_yield": 0, "dividend_months": [], "not_etf": True}
+        kis = {"dps": 0, "dividend_yield": 0, "fetch_failed": kis_failed}
+        creds = {"app_key": "k", "app_secret": "s", "access_token": "t", "is_mock": False}
         with (
             patch("app.services.dividend.fetcher._try_naver_etf", new=AsyncMock(return_value=zero)),
             patch(
                 "app.services.dividend.fetcher.sync_yahoo_dividend_info",
                 return_value={"dividend_yield": 0.0, "dps": 0.0, "ex_dividend_date": None},
             ),
-            patch("app.services.dividend.fetcher._try_fdr", new=AsyncMock(return_value=fdr)),
+            patch("app.services.dividend.fetcher._try_kis", new=AsyncMock(return_value=kis)),
             patch("app.services.dividend.fetcher.fetch_dart_dividend", new=AsyncMock(return_value=None)),
             patch("app.services.dividend.fetcher.sync_fetch_dividend_months", return_value=[]),
             patch("asyncio.get_running_loop", return_value=self._loop()),
         ):
-            await _call_fetcher("123450", "KOSPI", mock_cache)
+            await _call_fetcher("123450", "KOSPI", mock_cache, kis_creds=creds)
 
         info_writes = [c for c in mock_cache.setex.call_args_list if isinstance(json.loads(c.args[2]), dict)]
         assert len(info_writes) == 1
@@ -238,33 +239,48 @@ class TestNoDividendNegativeCache:
 class TestDomesticEtfDetection:
     """국내 ETF 판별은 종목코드가 아니라 Naver ETF 주소의 답으로 한다(plans/239)."""
 
-    async def _run(self, cache, ticker, naver, yahoo):
-        fdr = AsyncMock(return_value={"dps": 0, "dividend_yield": 0})
+    async def _run(self, cache, ticker, naver, yahoo, yahoo_months=()):
         with (
             patch("app.services.dividend.fetcher.sync_naver_etf_dividend_info", return_value=naver),
             patch("app.services.dividend.fetcher.sync_yahoo_dividend_info", return_value=yahoo) as yahoo_mock,
-            patch("app.services.dividend.fetcher._try_fdr", new=fdr),
             patch("app.services.dividend.fetcher.fetch_dart_dividend", new=AsyncMock(return_value=None)),
-            patch("app.services.dividend.fetcher.sync_fetch_dividend_months", return_value=[]),
+            patch("app.services.dividend.fetcher.sync_fetch_dividend_months", return_value=list(yahoo_months)),
         ):
-            return await _call_fetcher(ticker, "KOSPI", cache), yahoo_mock, fdr
+            return await _call_fetcher(ticker, "KOSPI", cache), yahoo_mock
 
     @pytest.mark.asyncio
     async def test_etf_outside_code_prefixes_gets_distribution(self, mock_cache, override_settings):
-        naver = {"dps": 372.0, "dividend_yield": 0.03, "dividend_months": [1, 2, 3]}
-        result, yahoo, _ = await self._run(mock_cache, "489250", naver, {})
-        assert result[:3] == (0.03, 372.0, [1, 2, 3])
+        naver = {"dps": 372.0, "dividend_yield": 0.03, "dividend_months": [1, 4, 12]}
+        result, yahoo = await self._run(mock_cache, "489250", naver, {})
+        # Yahoo 이력이 없으면 Naver 기준월의 다음 달을 지급월로 본다
+        assert result[:3] == (0.03, 372.0, [1, 2, 5])
         yahoo.assert_not_called()
         # 배당월도 저장해야 다음 조회가 네트워크를 다시 타지 않는다
-        assert [1, 2, 3] in [json.loads(c.args[2]) for c in mock_cache.setex.call_args_list]
+        assert [1, 2, 5] in [json.loads(c.args[2]) for c in mock_cache.setex.call_args_list]
 
     @pytest.mark.asyncio
     async def test_stock_sharing_etf_code_prefix_uses_yahoo(self, mock_cache, override_settings):
         """넷마블(251270)은 코드 앞자리가 ETF와 같지만 일반주다."""
         naver = {"dps": 0.0, "dividend_yield": 0.0, "dividend_months": [], "not_etf": True}
-        result, _, fdr = await self._run(mock_cache, "251270", naver, {"dps": 879.65, "dividend_yield": 0.0287})
+        result, _ = await self._run(mock_cache, "251270", naver, {"dps": 879.65, "dividend_yield": 0.0287})
         assert result[:2] == (0.0287, 879.65)
-        fdr.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_yahoo_history_beats_this_year_months(self, mock_cache, override_settings):
+        """연초의 Naver는 한 달만 준다 — 연 배당이 그 달에 몰려 보이지 않게 이력을 쓴다(plans/240)."""
+        naver = {"dps": 253.0, "dividend_yield": 0.0106, "dividend_months": [1]}
+        result, _ = await self._run(mock_cache, "360750", naver, {}, yahoo_months=(2, 5, 8, 11))
+        assert result[2] == [2, 5, 8, 11]
+
+    @pytest.mark.asyncio
+    async def test_etf_answered_zero_is_final(self, mock_cache, override_settings):
+        """Naver가 분배금 없는 ETF라고 답하면 다른 소스를 부르지 않고 하루 기억한다."""
+        naver = {"dps": 0.0, "dividend_yield": 0.0, "dividend_months": []}
+        result, yahoo = await self._run(mock_cache, "411060", naver, {"dps": 9.0, "dividend_yield": 0.5})
+        assert result[:2] == (0.0, 0.0)
+        yahoo.assert_not_called()
+        info = [c for c in mock_cache.setex.call_args_list if isinstance(json.loads(c.args[2]), dict)]
+        assert [c.args[1] for c in info] == [86400]
 
     @pytest.mark.asyncio
     async def test_naver_outage_zero_is_cached_briefly(self, mock_cache, override_settings):
