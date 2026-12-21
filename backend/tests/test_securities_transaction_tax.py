@@ -43,6 +43,17 @@ def test_settlement_skips_weekend():
         ("KOSPI", "현대백화점", True),
         ("KOSPI", "KODEX 200", False),
         ("KOSPI", "삼성 레버리지 WTI원유 선물 ETN", False),
+        ("KOSPI", "TIME 미국나스닥100액티브", False),
+        ("KOSPI", "MIDAS 코스피액티브", False),
+        ("KOSPI", "IBK K-AI반도체코어테크", False),
+        ("KOSPI", "HK 머니마켓액티브", False),
+        ("KOSPI", "DAISHIN AI반도체&인프라액티브", False),
+        ("KOSPI", "DS 코스닥액티브", False),
+        ("KOSPI", "아이엠에셋 200", False),
+        # 브랜드와 앞글자만 같은 일반주
+        ("KOSPI", "HK이노엔", True),
+        ("KOSPI", "DS단석", True),
+        ("KOSDAQ", "IBKS제22호스팩", True),
         ("US", "Apple", False),
     ],
 )

@@ -3,7 +3,13 @@ import { screen, fireEvent, waitFor } from "@testing-library/react";
 import TradeFormModal from "@/components/assets/TradeFormModal";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { updateTradeFeeRate, type AssetAccount } from "@/api/assets";
-import { createTrade, fetchSellTaxRate, updateTrade, type PeriodTrade } from "@/api/trades";
+import {
+  createTrade,
+  fetchAllTrades,
+  fetchSellTaxRate,
+  updateTrade,
+  type PeriodTrade,
+} from "@/api/trades";
 import { localToday } from "@/utils/format";
 
 vi.mock("../api/trades", () => ({
@@ -174,6 +180,31 @@ describe("TradeFormModal 증권거래세", () => {
     expect(fee()).toHaveValue(340);
     open(null, { prefill: { ...samsung, ticker: "AAPL", market: "US", name: "Apple" } });
     expect(vi.mocked(fetchSellTaxRate)).not.toHaveBeenCalled();
+  });
+
+  it("기록 수정을 취소하면 고치던 요율과 거래세 선택이 새 기록에 남지 않는다", async () => {
+    const day = localToday();
+    vi.mocked(fetchAllTrades).mockResolvedValueOnce([
+      {
+        ...samsung,
+        id: "t1",
+        side: "SELL",
+        qty: 1,
+        price_krw: 100_000,
+        fee: 200,
+        trade_date: day,
+        notes: null,
+        created_at: "",
+      },
+    ]);
+    open(0.00425);
+    fireEvent.click(await screen.findByRole("button", { name: `${day} 기록 수정` }));
+    fireEvent.click(await taxBox());
+    type("수수료율 (%)", "1");
+    fireEvent.click(screen.getByRole("button", { name: "수정 취소" }));
+    expect(await taxBox()).toBeChecked();
+    fill();
+    expect(fee()).toHaveValue(16_340);
   });
 
   it("기존 기록의 금액은 두고, 다시 계산을 눌러야 거래세를 넣는다", async () => {
