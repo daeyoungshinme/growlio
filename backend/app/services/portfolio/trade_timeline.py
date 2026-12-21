@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -19,7 +19,7 @@ SOURCE_ESTIMATED = "ESTIMATED"
 SOURCE_MANUAL = "MANUAL"
 SOURCE_MIXED = "MIXED"  # 종목 합계에 기록과 추정이 섞임
 
-_IMPLIED_PRICE_TOLERANCE = 0.5  # 역산 단가가 직후 평단의 ±50% 밖이면 비정상으로 본다
+_IMPLIED_PRICE_TOLERANCE = 0.5  # 역산 단가가 직후 평단·현재가 모두의 ±50% 밖이면 비정상으로 본다
 _QTY_EPS = 1e-6
 
 Key = tuple[str, str]  # (ticker, market)
@@ -113,6 +113,10 @@ class TimelineTrade:
         return self.qty * (self.price_krw - self.avg_before) - self.fee
 
 
+def _is_near(value: float, reference: float | None) -> bool:
+    return reference is not None and abs(value - reference) <= reference * _IMPLIED_PRICE_TOLERANCE
+
+
 def _implied_unit_price_krw(prev: PosState | None, cur: PosState, added_qty: float) -> tuple[float, bool]:
     """수량 증가분의 매수 단가(KRW)와 대체 사용 여부를 반환한다."""
     q0 = prev.qty if prev else 0.0
@@ -126,8 +130,8 @@ def _implied_unit_price_krw(prev: PosState | None, cur: PosState, added_qty: flo
         implied = (cur.qty * cur.avg_price - q0 * a0) / added_qty
         reference = cur.avg_price
 
-    lo, hi = reference * (1 - _IMPLIED_PRICE_TOLERANCE), reference * (1 + _IMPLIED_PRICE_TOLERANCE)
-    if implied > 0 and (reference <= 0 or lo <= implied <= hi):
+    # 많이 오른 종목은 정상 추가 매수도 평단과 50% 넘게 벌어진다 — 그날 현재가와 비슷하면 믿는다
+    if implied > 0 and (reference <= 0 or _is_near(implied, reference) or _is_near(implied, cur.current_price)):
         return implied, False
     fallback = cur.current_price or cur.avg_price or 0.0
     return float(fallback), True
@@ -280,6 +284,49 @@ def build_lots(trades: list[TimelineTrade], start: date, end: date) -> dict[Key,
 
 def _region(market: str) -> str:
     return "DOMESTIC" if market.upper() in DOMESTIC_MARKETS else "OVERSEAS"
+
+
+def region_key(ticker: str, market: str) -> Key:
+    """시장 이름이 흔들려도 같은 종목이면 같은 키 — 국내/해외만 구분한다."""
+    return ticker, _region(market)
+
+
+def merge_state(states: dict[Key, PosState], key: Key, s: PosState) -> None:
+    """같은 스냅샷 안 동일 종목 행은 수량 가중 합산."""
+    existing = states.get(key)
+    if existing is None:
+        states[key] = s
+        return
+    total = existing.qty + s.qty
+    if total > 0:
+        existing.avg_price = (existing.avg_price * existing.qty + s.avg_price * s.qty) / total
+        if existing.avg_price_usd is not None and s.avg_price_usd is not None:
+            existing.avg_price_usd = (existing.avg_price_usd * existing.qty + s.avg_price_usd * s.qty) / total
+        else:
+            # 한쪽에만 USD 평단이 있으면 합산 수량과 짝이 맞는 USD 평단이 없다 → KRW 역산으로 폴백
+            existing.avg_price_usd = None
+    existing.qty = total
+    existing.current_price = existing.current_price or s.current_price
+
+
+def unify_markets(series: Series) -> Series:
+    """날짜마다 흔들리는 시장 이름을 종목별로 가장 많이 나온 이름 하나로 맞춘다.
+
+    키움 해외 종목은 거래소를 못 찾은 날 NASDAQ으로 저장된다. 그대로 비교하면 수량이 그대로인데도 전량 매도 뒤
+    재매수로 보이고, 그 가짜 매도를 확정하면 해외 실현손익까지 틀어진다(plans/234).
+    """
+    counts: dict[Key, Counter[str]] = defaultdict(Counter)
+    for _, states in series:
+        for ticker, market in states:
+            counts[region_key(ticker, market)][market] += 1
+    unified: Series = []
+    for on, states in series:
+        merged: dict[Key, PosState] = {}
+        for (ticker, market), state in states.items():
+            name = counts[region_key(ticker, market)].most_common(1)[0][0]
+            merge_state(merged, (ticker, name), state)
+        unified.append((on, merged))
+    return unified
 
 
 def position_key_aligner(state_maps: list[dict[Key, PosState]]) -> Callable[[Any], Key]:

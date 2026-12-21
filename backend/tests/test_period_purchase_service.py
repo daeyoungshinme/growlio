@@ -10,13 +10,19 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.schemas.trade import EstimateConfirmItem
-from app.services.portfolio.period_purchase_service import confirm_estimates, get_period_purchases, resolve_period
+from app.services.portfolio.period_purchase_service import (
+    _to_state,
+    confirm_estimates,
+    get_period_purchases,
+    resolve_period,
+)
 from app.services.portfolio.trade_timeline import (
     SOURCE_ESTIMATED,
     SOURCE_MANUAL,
     PosState,
     build_lots,
     estimate_events,
+    merge_state,
     subtract_records,
 )
 
@@ -275,14 +281,12 @@ async def test_get_period_purchases_out_of_period_manual_keeps_estimate(account)
 
 class TestMergeState:
     def test_usd_avg_dropped_when_only_one_row_has_it(self):
-        from app.services.portfolio.period_purchase_service import _merge_state
-
         states: dict = {}
         a = _pos(None, None, 10, 1_300_000, None, ticker="AAPL", market="NASDAQ")
         a.avg_price_usd, a.usd_rate = 1000.0, 1300.0
         b = _pos(None, None, 10, 1_400_000, None, ticker="AAPL", market="NASDAQ")
-        _merge_state(states, a)
-        _merge_state(states, b)
+        merge_state(states, US_KEY, _to_state(a))
+        merge_state(states, US_KEY, _to_state(b))
         merged = states[US_KEY]
         assert merged.qty == 20
         assert merged.avg_price == 1_350_000
@@ -290,13 +294,11 @@ class TestMergeState:
         assert merged.avg_price_usd is None
 
     def test_usd_avg_weighted_when_both_rows_have_it(self):
-        from app.services.portfolio.period_purchase_service import _merge_state
-
         states: dict = {}
         for qty, usd in ((10, 100.0), (30, 200.0)):
             p = _pos(None, None, qty, usd * 1300, None, ticker="AAPL", market="NASDAQ")
             p.avg_price_usd, p.usd_rate = usd, 1300.0
-            _merge_state(states, p)
+            merge_state(states, US_KEY, _to_state(p))
         assert states[US_KEY].avg_price_usd == pytest.approx(175.0)
 
 
@@ -404,6 +406,14 @@ async def test_confirming_keeps_totals_and_skips_second_time(account):
     counts, saved_again = await _confirm(account, saved, *items)
     assert counts == (0, 2)
     assert saved_again == []
+
+
+async def test_confirm_finds_estimate_after_market_label_changed(account):
+    """화면을 연 뒤 시장 이름이 바뀌어도(국내 안에서 KOSPI·KOSDAQ) 같은 추정을 확정한다."""
+    item = _item(account, "BUY", BUY_DAY).model_copy(update={"market": "KOSDAQ"})
+    counts, saved = await _confirm(account, [], item)
+    assert counts == (1, 0)
+    assert saved[0].market == "KOSPI"
 
 
 async def test_same_estimate_twice_in_one_request_saved_once(account):
