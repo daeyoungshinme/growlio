@@ -32,6 +32,7 @@ _HEALTH_INSURANCE_REGIONAL_DEDUCTION_KRW = 3_360_000  # 지역가입자 전환 �
 _HEALTH_INSURANCE_RATES: dict[int, tuple[float, float]] = {
     2025: (0.0709, 0.1295),
     2026: (0.0719, 0.1314),
+    2027: (0.0719, 0.1390),  # 건보 동결(2026-09-08 건정심), 장기요양 소득 대비 0.9994%(2026-10-30 장기요양위)
 }
 
 

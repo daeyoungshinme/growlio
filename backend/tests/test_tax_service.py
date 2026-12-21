@@ -488,3 +488,12 @@ class TestCalcInterestIncome:
         result.scalar.return_value = None
         mock_db.execute = AsyncMock(return_value=result)
         assert await _calc_interest_income(uuid.uuid4(), 2026, mock_db) == 0.0
+
+
+def test_health_insurance_2027_uses_new_long_term_care_rate():
+    """2027년 — 건보료율 7.19% 동결, 장기요양은 건보료의 13.90%(plans/241)."""
+    from app.services.tax.tax_service import _calc_health_insurance_estimate
+
+    est = _calc_health_insurance_estimate(27_360_000, 2027)
+    # (2,736만 − 336만) ÷ 12 = 200만 × 7.19% × 1.139
+    assert est["estimated_monthly_premium_krw"] == 163_788
