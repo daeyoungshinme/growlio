@@ -234,11 +234,11 @@ def dividend_ticker_summary_key(user_id: uuid.UUID, year: int, acct_suffix: str 
 
 
 def dividend_months_key(ticker: str, market: str) -> str:
-    return f"{_env_prefix()}dividend:months:{ticker}:{market}"
+    return f"{_env_prefix()}dividend:months:v2:{ticker}:{market}"
 
 
 def dividend_info_key(ticker: str, market: str) -> str:
-    return f"{_env_prefix()}dividend:info:{ticker}:{market}"
+    return f"{_env_prefix()}dividend:info:v2:{ticker}:{market}"
 
 
 _BACKTEST_VERSION = "v4"
@@ -358,7 +358,7 @@ def goal_candidate_dividend_yield_key(ticker: str, market: str) -> str:
     """목표 역산 추천 후보 종목의 배당수익률 — ticker+market 단위 전역 캐시(유저 무관).
     큐레이션 유니버스가 유저 간 대부분 겹치므로, 첫 유저의 콜드 계산 이후에는 모든 유저·
     추천 경로(전체/기간별/연령대별)가 재사용해 Naver/Yahoo 실시간 스크래핑 호출을 건너뛴다."""
-    return f"{_env_prefix()}goal_candidate_dividend_yield:{ticker}:{market}"
+    return f"{_env_prefix()}goal_candidate_dividend_yield:v2:{ticker}:{market}"
 
 
 def rebalancing_strategy_key(user_id: uuid.UUID, portfolio_id: uuid.UUID | str, acct_suffix: str) -> str:

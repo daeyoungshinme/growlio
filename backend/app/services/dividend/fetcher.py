@@ -25,7 +25,6 @@ from app.services.dividend.sync_sources import (
     sync_fdr_etf_dividend_info,
     sync_fetch_dividend_months,
     sync_naver_etf_dividend_info,
-    sync_naver_stock_dividend_info,
     sync_yahoo_dividend_info,
 )
 from app.services.market_data.yahoo_price import run_yf_bounded
@@ -61,11 +60,10 @@ async def _try_source(coro, log_key: str, ticker: str, fallback: dict | None = N
         return fallback if fallback is not None else _EMPTY_DIV
 
 
-async def _try_naver(ticker: str, is_etf: bool, loop: asyncio.AbstractEventLoop) -> dict:
-    """Naver Finance 조회. 실패 시 빈 결과 반환."""
-    fn = sync_naver_etf_dividend_info if is_etf else sync_naver_stock_dividend_info
+async def _try_naver_etf(ticker: str, loop: asyncio.AbstractEventLoop) -> dict:
+    """Naver ETF 분배금 조회. 실패 시 빈 결과, 일반주면 `not_etf` 표식."""
     return await _try_source(
-        naver_circuit.call(loop.run_in_executor, None, partial(fn, ticker)),
+        naver_circuit.call(loop.run_in_executor, None, partial(sync_naver_etf_dividend_info, ticker)),
         "naver_dividend_circuit_skipped",
         ticker,
         _EMPTY_DIV_WITH_MONTHS,
@@ -193,7 +191,6 @@ async def _fetch_from_network(
     ticker: str,
     market: str,
     is_korean: bool,
-    is_etf: bool,
     yahoo_sym: str,
     loop: asyncio.AbstractEventLoop,
     dps: float,
@@ -206,16 +203,22 @@ async def _fetch_from_network(
     """네트워크 소스 전체 체인. (yield_decimal, dps, ex_div_date, months, need_months_fetch, answered,
     fallback_failed) 반환.
 
-    answered: 주 소스(Naver·Yahoo) 중 하나라도 예외 없이 응답했는지 — 0이 "배당 없음"인지 "조회 실패"인지 가른다.
+    answered: 주 소스(Naver ETF·Yahoo) 중 하나라도 예외 없이 응답했는지 — 0이 "배당 없음"인지 "조회 실패"인지 가른다.
     fallback_failed: 국내 후속 소스(KIS·FDR) 중 예외로 끝난 게 있는지 — 있으면 "배당 없음"을 짧게만 기억한다.
     """
     ex_dividend_date = None
     answered = False
     fallback_failed = False
+    is_etf = False
+    naver_failed = False
 
     if is_korean:
-        naver_info = await _try_naver(ticker, is_etf, loop)
-        answered = answered or not naver_info.get("fetch_failed")
+        naver_info = await _try_naver_etf(ticker, loop)
+        not_etf = bool(naver_info.get("not_etf"))
+        naver_failed = bool(naver_info.get("fetch_failed"))
+        answered = not naver_failed and not not_etf
+        # Naver가 답하면 그 답으로, 장애일 때만 종목코드로 추측한다 — 코드로는 상장 ETF의 90%를 놓친다(plans/239)
+        is_etf = answered or (naver_failed and is_korean_etf(ticker, market))
         dps, yield_decimal = _merge_source(naver_info, dps, yield_decimal)
         if need_months_fetch and naver_info["dividend_months"]:
             months = naver_info["dividend_months"]
@@ -237,6 +240,8 @@ async def _fetch_from_network(
             dps, yield_decimal, fallback_failed = await _fetch_korean_fallbacks(
                 ticker, market, is_etf, loop, dps, yield_decimal, kis_creds, dart_key
             )
+            # ETF 분배금은 Naver만 안다 — 장애 중의 0을 하루 동안 "배당 없음"으로 굳히지 않는다
+            fallback_failed = fallback_failed or naver_failed
 
         if need_months_fetch:
             months = await run_yf_bounded(sync_fetch_dividend_months, yahoo_sym)
@@ -258,11 +263,10 @@ async def fetch_ticker_dividend_info(
     """배당 수익률, DPS, 배당월, 배당락일을 멀티소스 폴백 체인으로 조회한다.
 
     Returns: (yield_decimal, dps, months, ex_dividend_date)
-    소스 우선순위: Naver → yfinance → KIS ETF → pykrx → FDR → KIS 일반 → DART → 정적 폴백
+    소스 우선순위: Naver(ETF만) → yfinance → KIS ETF → pykrx → FDR → KIS 일반 → DART → 정적 폴백
     """
     loop = asyncio.get_running_loop()
     is_korean = market.upper() in DOMESTIC_MARKETS
-    is_etf = is_korean_etf(ticker, market)
     yahoo_sym = _to_yahoo_symbol(ticker, market)
     yield_decimal = 0.0
     dps = 0.0
@@ -285,6 +289,7 @@ async def fetch_ticker_dividend_info(
             except (json.JSONDecodeError, TypeError):
                 await cache.delete(months_cache_key)
 
+    months_uncached = need_months_fetch
     cached_info = await cache.get(info_cache_key)
     if cached_info:
         try:
@@ -313,7 +318,6 @@ async def fetch_ticker_dividend_info(
             ticker,
             market,
             is_korean,
-            is_etf,
             yahoo_sym,
             loop,
             dps,
@@ -324,7 +328,7 @@ async def fetch_ticker_dividend_info(
             dart_key,
         )
 
-    if need_months_fetch:
+    if months_uncached:
         await cache.setex(months_cache_key, TTL_DIVIDEND_MONTHS, json.dumps(months))
 
     if dps > 0 or yield_decimal > 0:

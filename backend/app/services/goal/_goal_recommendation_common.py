@@ -38,10 +38,8 @@ from app.constants import (
 from app.schemas.rebalancing import (
     GoalRecommendation,
 )
-from app.services.dividend.constants import is_korean_etf
 from app.services.dividend.sync_sources import (
     sync_naver_etf_dividend_info,
-    sync_naver_stock_dividend_info,
     sync_yahoo_dividend_info,
 )
 from app.services.estimation import MIN_RETURN_WEEKS
@@ -156,14 +154,10 @@ async def _fetch_dividend_yields(
             return
         try:
             async with _dividend_fetch_sem:
+                info: dict = {"not_etf": True}
                 if market.upper() in DOMESTIC_MARKETS:
-                    fn = (
-                        sync_naver_etf_dividend_info
-                        if is_korean_etf(ticker, market)
-                        else sync_naver_stock_dividend_info
-                    )
-                    info = await loop.run_in_executor(None, fn, ticker)
-                else:
+                    info = await loop.run_in_executor(None, sync_naver_etf_dividend_info, ticker)
+                if info.get("not_etf"):
                     info = await run_yf_bounded(sync_yahoo_dividend_info, to_yf_symbol(ticker, market))
             if info.get("fetch_failed"):
                 # 조회 실패를 "배당 0%"로 전역 캐시하면 복구 뒤에도 하루 동안 모든 유저의 배당 목표가 틀어진다

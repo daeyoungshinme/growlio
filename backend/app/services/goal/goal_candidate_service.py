@@ -112,8 +112,10 @@ def has_korean_etf_name(name: str | None) -> bool:
 
 
 def looks_like_korean_etf(c: dict[str, str]) -> bool:
-    if has_korean_etf_name(c.get("name")):
-        return True
+    name = (c.get("name") or "").strip()
+    # 이름을 알면 이름만 본다 — 코드 앞자리는 넷마블·현대백화점 같은 일반주와 겹친다(plans/239)
+    if name and name != c["ticker"]:
+        return has_korean_etf_name(name)
     return is_korean_etf(c["ticker"], c["market"])
 
 
