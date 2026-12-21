@@ -318,6 +318,20 @@ class TestSyncNaverEtfDividendInfo:
         assert result["dps"] == 0.0
 
 
+@pytest.mark.parametrize(("status", "expected"), [(404, "not_etf"), (403, "fetch_failed")])
+def test_naver_etf_404_means_not_etf(status, expected):
+    """ETF 전용 주소의 404는 일반주라는 답이고, 그 밖의 오류는 조회 실패다(plans/239)."""
+    import requests
+
+    from app.services.dividend.sync_sources import sync_naver_etf_dividend_info
+
+    resp = MagicMock(status_code=status)
+    resp.raise_for_status.side_effect = requests.HTTPError(response=resp)
+    with patch("requests.get", return_value=resp):
+        result = sync_naver_etf_dividend_info("005930")
+    assert {k for k in ("not_etf", "fetch_failed") if result.get(k)} == {expected}
+
+
 # ── sync_naver_etf_index_region ──────────────────────────────
 
 
@@ -393,51 +407,6 @@ class TestSyncNaverEtfIndexRegion:
             result = sync_naver_etf_index_region("069500")
 
         assert result is None
-
-
-# ── sync_naver_stock_dividend_info ────────────────────────────
-
-
-class TestSyncNaverStockDividendInfo:
-    def test_success_returns_yield(self, override_settings):
-        """성공적인 Naver 주식 배당수익률 반환."""
-        mock_resp = MagicMock()
-        mock_resp.raise_for_status.return_value = None
-        mock_resp.json.return_value = {"stockItemDetail": {"dividendYield": "2.8"}}
-
-        with patch("requests.get", return_value=mock_resp):
-            from app.services.dividend.sync_sources import sync_naver_stock_dividend_info
-
-            result = sync_naver_stock_dividend_info("005930")
-
-        assert result["dividend_yield"] == pytest.approx(0.028)
-        assert result["dps"] == 0.0
-
-    def test_zero_yield_returns_zeros(self, override_settings):
-        """배당수익률 0이면 빈 결과 반환."""
-        mock_resp = MagicMock()
-        mock_resp.raise_for_status.return_value = None
-        mock_resp.json.return_value = {"stockItemDetail": {"dividendYield": "0"}}
-
-        with patch("requests.get", return_value=mock_resp):
-            from app.services.dividend.sync_sources import sync_naver_stock_dividend_info
-
-            result = sync_naver_stock_dividend_info("005930")
-
-        assert result["dividend_yield"] == 0.0
-
-    def test_parse_error_returns_zeros(self, override_settings):
-        """파싱 오류 시 0 반환."""
-        mock_resp = MagicMock()
-        mock_resp.raise_for_status.return_value = None
-        mock_resp.json.side_effect = TypeError("bad type")
-
-        with patch("requests.get", return_value=mock_resp):
-            from app.services.dividend.sync_sources import sync_naver_stock_dividend_info
-
-            result = sync_naver_stock_dividend_info("005930")
-
-        assert result["dividend_yield"] == 0.0
 
 
 # ── sync_fetch_dividend_months ────────────────────────────────

@@ -10,6 +10,7 @@ import statistics
 from datetime import timedelta
 from typing import Any
 
+import requests
 import structlog
 
 from app.utils.circuit_breaker import yahoo_circuit
@@ -166,7 +167,10 @@ def fetch_naver_etf_analysis(ticker: str) -> dict:
 
 
 def sync_naver_etf_dividend_info(ticker: str) -> dict:
-    """Naver Finance 모바일 API(etfAnalysis)로 국내 ETF TTM 분배율·DPS·배당월 조회."""
+    """Naver Finance 모바일 API(etfAnalysis)로 국내 ETF TTM 분배율·DPS·배당월 조회.
+
+    ETF 전용 주소라 일반주는 404다 — `not_etf`로 알려 호출부가 종목코드로 ETF를 추측하지 않게 한다.
+    """
     try:
         data = fetch_naver_etf_analysis(ticker)
         div = data.get("dividend") or {}
@@ -191,6 +195,8 @@ def sync_naver_etf_dividend_info(ticker: str) -> dict:
             "dividend_months": months,
         }
     except NAVER_FAILURES as exc:
+        if isinstance(exc, requests.HTTPError) and exc.response is not None and exc.response.status_code == 404:
+            return {**_zero_div_with_months(), "not_etf": True}
         log_naver_failure("naver_etf_dividend", ticker, exc)
         return {**_failed_div(), "dividend_months": []}
 
@@ -218,20 +224,6 @@ def sync_naver_etf_index_region(ticker: str) -> str | None:
     except NAVER_FAILURES as exc:
         log_naver_failure("naver_etf_index_region", ticker, exc)
         return None
-
-
-def sync_naver_stock_dividend_info(ticker: str) -> dict:
-    """Naver Finance 모바일 API(summary)로 국내 일반주식 배당수익률 조회. DPS는 미제공."""
-    try:
-        detail = naver_get_json(ticker, "summary").get("stockItemDetail") or {}
-        yield_pct = float(detail.get("dividendYield") or 0)
-        if yield_pct <= 0:
-            return _zero_div_with_months()
-        logger.info("naver_stock_dividend_fetched", ticker=ticker, yield_pct=yield_pct)
-        return {"dps": 0.0, "dividend_yield": yield_pct / 100.0, "dividend_months": []}
-    except NAVER_FAILURES as exc:
-        log_naver_failure("naver_stock_dividend", ticker, exc)
-        return {**_failed_div(), "dividend_months": []}
 
 
 def sync_fetch_dividend_months(yahoo_symbol: str) -> list[int]:

@@ -72,7 +72,7 @@ class TestFetchTickerDividendInfo:
 
         with (
             patch("app.services.dividend.fetcher.sync_yahoo_dividend_info", return_value=yahoo_result),
-            patch("app.services.dividend.fetcher.sync_naver_stock_dividend_info") as mock_naver,
+            patch("app.services.dividend.fetcher.sync_naver_etf_dividend_info") as mock_naver,
             patch("app.services.dividend.fetcher.sync_fetch_dividend_months", return_value=[3, 9]),
             patch("asyncio.get_running_loop", return_value=loop_mock),
         ):
@@ -107,7 +107,6 @@ class TestFetchTickerDividendInfo:
 
         # 첫 known 종목은 국내(005930)라 Naver가 먼저 호출됨 — 패치 누락 시 실네트워크로 CI가 timeout
         with (
-            patch("app.services.dividend.fetcher.sync_naver_stock_dividend_info", return_value=dict(_EMPTY_NAVER)),
             patch("app.services.dividend.fetcher.sync_naver_etf_dividend_info", return_value=dict(_EMPTY_NAVER)),
             patch("app.services.dividend.fetcher.sync_yahoo_dividend_info", return_value=yahoo_result),
             patch("app.services.dividend.fetcher.sync_fetch_dividend_months", return_value=[]),
@@ -199,8 +198,7 @@ class TestNoDividendNegativeCache:
         zero = {"dps": 0, "dividend_yield": 0, "dividend_months": []}
         fdr = {"dps": 0, "dividend_yield": 0, "fetch_failed": True} if fdr_failed else {"dps": 0, "dividend_yield": 0}
         with (
-            patch("app.services.dividend.fetcher.is_korean_etf", return_value=True),
-            patch("app.services.dividend.fetcher._try_naver", new=AsyncMock(return_value=zero)),
+            patch("app.services.dividend.fetcher._try_naver_etf", new=AsyncMock(return_value=zero)),
             patch(
                 "app.services.dividend.fetcher.sync_yahoo_dividend_info",
                 return_value={"dividend_yield": 0.0, "dps": 0.0, "ex_dividend_date": None},
@@ -235,3 +233,79 @@ class TestNoDividendNegativeCache:
         mock_months.assert_not_called()
         assert result[0] == 0.0
         assert result[1] == 0.0
+
+
+class TestDomesticEtfDetection:
+    """국내 ETF 판별은 종목코드가 아니라 Naver ETF 주소의 답으로 한다(plans/239)."""
+
+    async def _run(self, cache, ticker, naver, yahoo):
+        fdr = AsyncMock(return_value={"dps": 0, "dividend_yield": 0})
+        with (
+            patch("app.services.dividend.fetcher.sync_naver_etf_dividend_info", return_value=naver),
+            patch("app.services.dividend.fetcher.sync_yahoo_dividend_info", return_value=yahoo) as yahoo_mock,
+            patch("app.services.dividend.fetcher._try_fdr", new=fdr),
+            patch("app.services.dividend.fetcher.fetch_dart_dividend", new=AsyncMock(return_value=None)),
+            patch("app.services.dividend.fetcher.sync_fetch_dividend_months", return_value=[]),
+        ):
+            return await _call_fetcher(ticker, "KOSPI", cache), yahoo_mock, fdr
+
+    @pytest.mark.asyncio
+    async def test_etf_outside_code_prefixes_gets_distribution(self, mock_cache, override_settings):
+        naver = {"dps": 372.0, "dividend_yield": 0.03, "dividend_months": [1, 2, 3]}
+        result, yahoo, _ = await self._run(mock_cache, "489250", naver, {})
+        assert result[:3] == (0.03, 372.0, [1, 2, 3])
+        yahoo.assert_not_called()
+        # 배당월도 저장해야 다음 조회가 네트워크를 다시 타지 않는다
+        assert [1, 2, 3] in [json.loads(c.args[2]) for c in mock_cache.setex.call_args_list]
+
+    @pytest.mark.asyncio
+    async def test_stock_sharing_etf_code_prefix_uses_yahoo(self, mock_cache, override_settings):
+        """넷마블(251270)은 코드 앞자리가 ETF와 같지만 일반주다."""
+        naver = {"dps": 0.0, "dividend_yield": 0.0, "dividend_months": [], "not_etf": True}
+        result, _, fdr = await self._run(mock_cache, "251270", naver, {"dps": 879.65, "dividend_yield": 0.0287})
+        assert result[:2] == (0.0287, 879.65)
+        fdr.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_naver_outage_zero_is_cached_briefly(self, mock_cache, override_settings):
+        naver = {"dps": 0.0, "dividend_yield": 0.0, "dividend_months": [], "fetch_failed": True}
+        await self._run(mock_cache, "489250", naver, {"dps": 0.0, "dividend_yield": 0.0})
+        info = [c for c in mock_cache.setex.call_args_list if isinstance(json.loads(c.args[2]), dict)]
+        assert [c.args[1] for c in info] == [600]
+
+
+@pytest.mark.parametrize(
+    ("ticker", "name", "is_etf"),
+    [
+        ("251270", "넷마블", False),
+        ("489250", "KODEX 미국배당다우존스", True),
+        ("069500", "", True),
+        ("069500", "069500", True),
+    ],
+)
+def test_looks_like_korean_etf_trusts_name(ticker, name, is_etf):
+    from app.services.goal.goal_candidate_service import looks_like_korean_etf
+
+    assert looks_like_korean_etf({"ticker": ticker, "name": name, "market": "KOSPI"}) is is_etf
+
+
+@pytest.mark.asyncio
+async def test_recommendation_yields_use_etf_source_then_yahoo(mock_cache, override_settings):
+    """추천 후보 배당률 — ETF는 Naver, 일반주는 Yahoo, 조회 실패는 캐시하지 않는다(plans/239)."""
+    from app.services.goal import _goal_recommendation_common as common
+
+    naver = {
+        "489250": {"dps": 372.0, "dividend_yield": 0.03},
+        "005930": {"dps": 0.0, "dividend_yield": 0.0, "not_etf": True},
+        "091160": {"dps": 0.0, "dividend_yield": 0.0, "fetch_failed": True},
+    }
+    save = AsyncMock()
+    with (
+        patch.object(common, "sync_naver_etf_dividend_info", side_effect=naver.__getitem__),
+        patch.object(common, "sync_yahoo_dividend_info", return_value={"dps": 1312.0, "dividend_yield": 0.007}),
+        patch.object(common, "get_cached_json", new=AsyncMock(return_value=None)),
+        patch.object(common, "set_cached_json", new=save),
+    ):
+        result = await common._fetch_dividend_yields(mock_cache, [(t, "KOSPI") for t in naver])
+    assert result == {("489250", "KOSPI"): pytest.approx(3.0), ("005930", "KOSPI"): pytest.approx(0.7)}
+    assert save.await_count == 2
