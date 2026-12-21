@@ -18,6 +18,7 @@ vi.mock("../api/trades", () => ({
   createTrade: vi.fn(),
   deleteTrade: vi.fn(),
   fetchAllTrades: vi.fn(),
+  fetchSellTaxRate: vi.fn().mockResolvedValue({ rate_bp: 20, taxable: false }),
   updateTrade: vi.fn(),
 }));
 
@@ -175,7 +176,7 @@ describe("TradeFormModal", () => {
     vi.mocked(fetchAllTrades).mockResolvedValue([feeRecord]);
     renderWithRecord();
     fireEvent.click(await screen.findByRole("button", { name: "2026-10-03 기록 수정" }));
-    fireEvent.change(screen.getByLabelText("수수료 (원, 선택)"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("수수료·세금 (원, 선택)"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText(/메모/), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "기록 수정" }));
     await waitFor(() => expect(vi.mocked(updateTrade)).toHaveBeenCalled());

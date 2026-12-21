@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 from uuid import UUID
 
@@ -20,11 +21,13 @@ from app.schemas.trade import (
     EstimateConfirmRequest,
     EstimateConfirmResponse,
     PeriodPurchaseSummary,
+    SellTaxRateResponse,
     TradeCreate,
     TradeResponse,
     TradeUpdate,
 )
 from app.services.portfolio.period_purchase_service import confirm_estimates, get_period_purchases, resolve_period
+from app.services.tax.securities_transaction_tax import is_sell_taxable, sell_tax_rate_bp
 from app.utils.cache_invalidation import invalidate_tax_overseas_caches, invalidate_user_caches
 from app.utils.cache_keys import insights_key
 from app.utils.kst import today_kst
@@ -53,6 +56,21 @@ async def period_summary(
     if start > today:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="미래 기간은 조회할 수 없습니다")
     return await get_period_purchases(db, current_user.id, start, end, today, account_id)
+
+
+@router.get("/sell-tax-rate", response_model=SellTaxRateResponse)
+@limiter.limit("60/minute")
+async def sell_tax_rate(
+    request: Request,
+    trade_date: date,
+    market: str = Query(min_length=1, max_length=20),
+    name: str = Query("", max_length=200),
+    current_user: User = Depends(get_current_user),
+):
+    """국내 주식 매도의 증권거래세율 — 매매 기록 창의 수수료·세금 자동 계산(plans/237)."""
+    if not date(2000, 1, 1) <= trade_date <= today_kst():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="거래일을 확인해주세요")
+    return SellTaxRateResponse(rate_bp=sell_tax_rate_bp(trade_date), taxable=is_sell_taxable(market, name))
 
 
 @router.get("", response_model=list[TradeResponse])

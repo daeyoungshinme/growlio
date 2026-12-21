@@ -18,6 +18,7 @@ vi.mock("../api/trades", () => ({
   createTrade: vi.fn(),
   deleteTrade: vi.fn(),
   fetchAllTrades: vi.fn(),
+  fetchSellTaxRate: vi.fn().mockResolvedValue({ rate_bp: 20, taxable: false }),
   updateTrade: vi.fn(),
 }));
 
@@ -56,7 +57,7 @@ const accounts = [
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const rate = () => screen.getByLabelText("수수료율 (%)");
-const fee = () => screen.getByLabelText("수수료 (원, 선택)");
+const fee = () => screen.getByLabelText("수수료·세금 (원, 선택)");
 const submit = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 const samsung = { account_id: "acc-1", ticker: "005930", market: "KOSPI", name: "삼성전자" };
@@ -106,7 +107,7 @@ describe("TradeFormModal 수수료 자동 계산", () => {
       expect(fee()).toHaveValue(null);
       type("수량", "10");
       type("단가 (원)", "80000");
-      expect(fee()).toHaveValue(120);
+      await waitFor(() => expect(fee()).toHaveValue(120));
       submit("기록 추가");
       await waitFor(() => expect(vi.mocked(createTrade)).toHaveBeenCalled());
       expect(vi.mocked(createTrade).mock.calls[0]![0]).toMatchObject({
@@ -138,12 +139,12 @@ describe("TradeFormModal 수수료 자동 계산", () => {
     type("수량", "10");
     type("단가 (원)", "80000");
     expect(screen.queryByRole("button", { name: "요율로 다시 계산" })).not.toBeInTheDocument();
-    type("수수료 (원, 선택)", "500");
+    type("수수료·세금 (원, 선택)", "500");
     type("수량", "20");
     expect(fee()).toHaveValue(500);
     fireEvent.click(screen.getByRole("button", { name: "요율로 다시 계산" }));
     expect(fee()).toHaveValue(240);
-    type("수수료 (원, 선택)", "");
+    type("수수료·세금 (원, 선택)", "");
     expect(fee()).toHaveValue(null);
     type("수수료율 (%)", "0.1");
     expect(fee()).toHaveValue(1600);
@@ -206,8 +207,8 @@ describe("TradeFormModal 수수료 자동 계산", () => {
 
   it("추정 매도는 채워서 열고, 비워서 확정하면 null로 보내 서버가 다시 채우지 않게 한다", async () => {
     render({ trade });
-    expect(fee()).toHaveValue(120);
-    type("수수료 (원, 선택)", "");
+    await waitFor(() => expect(fee()).toHaveValue(120));
+    type("수수료·세금 (원, 선택)", "");
     submit("확정");
     await waitFor(() => expect(vi.mocked(confirmEstimates)).toHaveBeenCalled());
     expect(vi.mocked(confirmEstimates).mock.calls[0]![0][0]).toMatchObject({ fee: null });

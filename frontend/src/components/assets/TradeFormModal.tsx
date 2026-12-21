@@ -20,6 +20,7 @@ import {
 import { tradeSchema } from "@/schemas/trade";
 import { useAccountPositionsQuery } from "@/hooks/useAccountPositions";
 import { useExchangeRate } from "@/hooks/useExchangeRate";
+import { useSellTaxRate } from "@/hooks/useSellTaxRate";
 import { useTradeDateUsdRate } from "@/hooks/useTradeDateUsdRate";
 import { isDomesticMarket, isOverseasMarket } from "@/constants/markets";
 import { QUERY_KEYS } from "@/constants/queryKeys";
@@ -31,6 +32,7 @@ import { extractErrorMessage } from "@/utils/error";
 import { toConfirmItem } from "@/utils/periodTrades";
 import {
   MAX_TRADE_FEE_PCT,
+  calcSellTax,
   calcTradeFee,
   savedTradeFeePct,
   tradeFeeRegion,
@@ -134,6 +136,8 @@ export default function TradeFormModal({
   const [feeDraft, setFeeDraft] = useState(initialFeeDraft(trade));
   // 고친 요율. null이면 계좌에 저장된 요율을 쓴다
   const [feePctDraft, setFeePctDraft] = useState<string | null>(null);
+  // 거래세 포함을 직접 바꾼 값. null이면 종목 기본값(주식은 포함, ETF·ETN은 제외)
+  const [taxDraft, setTaxDraft] = useState<boolean | null>(null);
   const [tradeDate, setTradeDate] = useState(trade?.trade_date ?? localToday());
   const [notes, setNotes] = useState(trade?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -165,7 +169,17 @@ export default function TradeFormModal({
       )
     : null;
   const feePct = feePctDraft ?? (savedFeePct != null ? String(savedFeePct) : "");
-  const autoFee = calcTradeFee(Number(qty), priceKrw, feePct === "" ? null : Number(feePct));
+  const taxRate = useSellTaxRate(stock, tradeDate, side === "SELL" && feeRegion === "DOMESTIC");
+  const taxIncluded = taxDraft ?? taxRate.taxable;
+  const commission = calcTradeFee(Number(qty), priceKrw, feePct === "" ? null : Number(feePct));
+  // 0이면 거래세가 없는 거래 — 요율도 없을 때 "0원"으로 채우지 않는다
+  const sellTax = taxIncluded ? calcSellTax(Number(qty), priceKrw, taxRate.rateBp) || null : null;
+  // 거래세를 모르면 채우지 않는다 — 수수료만 넣으면 다 계산된 값처럼 보인다
+  const taxKnown = taxRate.status === "ready" || taxRate.status === "off";
+  const autoFee =
+    taxKnown && (commission !== null || sellTax !== null)
+      ? (commission ?? 0) + (sellTax ?? 0)
+      : null;
   const fee = feeDraft ?? (autoFee != null ? String(autoFee) : "");
 
   const { data: records = [] } = useQuery<TradeRecord[]>({
@@ -215,6 +229,7 @@ export default function TradeFormModal({
 
   const startEdit = (r: TradeRecord) => {
     setEditing(r);
+    setTaxDraft(null);
     setError(null);
     setSide(r.side);
     setQty(String(r.qty));
@@ -245,6 +260,7 @@ export default function TradeFormModal({
       setFeePctDraft(null);
     }
     if (!next) setFeePctDraft(null);
+    setTaxDraft(null);
     setStock(next);
   };
 
@@ -256,6 +272,7 @@ export default function TradeFormModal({
     // 매도는 계좌의 보유 종목에서 고르므로 옛 계좌의 종목을 남기지 않는다
     if (nextSide === "SELL" && stock) changeStock(null);
     setFeePctDraft(null);
+    setTaxDraft(null);
     setAccountId(id);
   };
 
@@ -265,6 +282,7 @@ export default function TradeFormModal({
       if (held) setStock({ ticker: held.ticker, market: held.market, name: held.name });
       else changeStock(null);
     }
+    setTaxDraft(null);
     setSide(next);
   };
 
@@ -335,6 +353,10 @@ export default function TradeFormModal({
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "입력값을 확인해주세요");
+      return;
+    }
+    if (feeDraft === null && taxRate.status === "loading") {
+      setError("증권거래세율을 불러오는 중입니다. 잠시 후 다시 저장해주세요");
       return;
     }
     if (estimate) {
@@ -466,18 +488,24 @@ export default function TradeFormModal({
             </div>
             <TradeFeeField
               region={feeRegion}
+              qty={Number(qty)}
+              priceKrw={priceKrw}
               ratePct={feePct}
               onRateChange={(v) => {
                 setFeePctDraft(v);
                 setFeeDraft(null);
               }}
+              onRateFit={setFeePctDraft}
+              taxRate={taxRate}
+              taxIncluded={taxIncluded}
+              onTaxIncludedChange={(v) => {
+                setTaxDraft(v);
+                setFeeDraft(null);
+              }}
               fee={fee}
+              autoFee={autoFee}
               onFeeChange={setFeeDraft}
-              onRecalculate={
-                feeDraft !== null && autoFee !== null && fee !== String(autoFee)
-                  ? () => setFeeDraft(null)
-                  : undefined
-              }
+              onRecalculate={() => setFeeDraft(null)}
             />
           </div>
 

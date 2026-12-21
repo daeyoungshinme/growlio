@@ -38,7 +38,7 @@ class TradeUpdate(BaseModel):
 class EstimateConfirmItem(BaseModel):
     """확정할 추정 한 건. 아래 선택값은 보낸 것만 추정값 대신 쓴다.
 
-    매도의 `fee`를 보내지 않으면 계좌 수수료율로 계산하고, 명시적 null이면 비워 둔다(plans/236).
+    매도의 `fee`를 보내지 않으면 계좌 수수료율과 국내 주식 거래세로 계산하고, 명시적 null이면 비워 둔다(plans/236).
     """
 
     account_id: UUID
@@ -60,6 +60,11 @@ class EstimateConfirmRequest(BaseModel):
 class EstimateConfirmResponse(BaseModel):
     created: int
     skipped: int
+
+
+class SellTaxRateResponse(BaseModel):
+    rate_bp: int | None  # 만분율(20 = 0.20%, 농특세 포함). 세율표에 없는 과거 거래면 None
+    taxable: bool  # ETF·ETN·해외면 False
 
 
 class TradeResponse(BaseModel):

@@ -147,7 +147,7 @@ export interface EstimateConfirmItem {
   trade_date?: string;
   qty?: number;
   price_krw?: number;
-  /** 매도에서 빼면 서버가 계좌 수수료율로 계산, null이면 비움 */
+  /** 매도에서 빼면 서버가 계좌 수수료율 + 거래세로 계산, null이면 비움 */
   fee?: number | null;
   notes?: string;
 }
@@ -167,5 +167,9 @@ export async function confirmEstimates(items: EstimateConfirmItem[]) {
   }
   return total;
 }
+
+/** 국내 주식 매도의 증권거래세율(만분율, 농특세 포함). `rate_bp`가 null이면 세율표에 없는 과거 거래 */
+export const fetchSellTaxRate = (params: { market: string; name: string; trade_date: string }) =>
+  apiGet<{ rate_bp: number | null; taxable: boolean }>("/trades/sell-tax-rate", { params });
 
 export const deleteTrade = (id: string) => apiDelete(`/trades/${id}`);
