@@ -1,6 +1,7 @@
 import math
 import re
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -308,6 +309,9 @@ class AssetAccountResponse(BaseModel):
     fx_avg_rate_source: str | None = None
     fx_avg_rate_updated_at: datetime | None = None
     fx_history_supported: bool = False
+    # 매매 수수료율(%, plans/236)
+    trade_fee_pct_domestic: float | None = None
+    trade_fee_pct_overseas: float | None = None
 
     model_config = {"from_attributes": True}
 
@@ -343,6 +347,13 @@ class FxAvgRateUpdate(BaseModel):
     """평균 환전 환율 직접 입력. None이면 지운다 — 자동 계산을 지원하는 증권사는 다음 동기화부터 다시 자동."""
 
     rate: float | None = Field(ge=500, le=3000, allow_inf_nan=False)
+
+
+class TradeFeeRateUpdate(BaseModel):
+    """매매 수수료율(%) 저장. pct=None이면 지운다(수수료 자동 계산 안 함)."""
+
+    region: Literal["DOMESTIC", "OVERSEAS"]
+    pct: float | None = Field(ge=0, le=5, allow_inf_nan=False)
 
 
 class KisCredentialVerifyRequest(BaseModel):

@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
@@ -28,7 +29,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.constants import POSITION_STOCK_ASSET_TYPES
+from app.constants import DOMESTIC_MARKETS, POSITION_STOCK_ASSET_TYPES
 from app.enums import TradeSide
 from app.models.asset import AssetAccount, AssetSnapshot, Position
 from app.models.trade import TradeRecord
@@ -332,6 +333,25 @@ async def get_period_purchases(
     }
 
 
+def calc_trade_fee(qty: float, price_krw: float, pct: float) -> float:
+    """수수료(원). 프론트 `utils/tradeFee.calcTradeFee`와 같은 식·반올림(0.5 올림) — 함께 고칠 것."""
+    return float(math.floor(qty * price_krw * pct / 100 + 0.5))
+
+
+def _confirm_fee(
+    item: EstimateConfirmItem, account: AssetAccount, market: str, qty: float, price: float
+) -> float | None:
+    """확정할 수수료. 보내지 않은 매도만 계좌 요율로 계산한다(명시적 null은 "없음").
+
+    추정 매수는 평단 변화로 단가를 역산해 증권사가 평단에 넣은 수수료가 이미 들어 있을 수 있다 — 계산하지 않는다.
+    """
+    if "fee" in item.model_fields_set or item.side != TradeSide.SELL:
+        return item.fee
+    domestic = market.upper() in DOMESTIC_MARKETS
+    pct = account.trade_fee_pct_domestic if domestic else account.trade_fee_pct_overseas
+    return calc_trade_fee(qty, price, float(pct)) if pct is not None else None
+
+
 async def confirm_estimates(
     db: AsyncSession, user_id: uuid.UUID, items: list[EstimateConfirmItem], today: date
 ) -> tuple[int, int]:
@@ -345,23 +365,20 @@ async def confirm_estimates(
     start = min(i.estimated_on for i in items).replace(day=1)
     timelines = await _load_timelines(db, user_id, start, today, {i.account_id for i in items})
     # 화면을 연 뒤 동기화로 시장 이름이 바뀌어도 같은 추정을 찾는다
-    pending = {
-        (tl.account.id, region_key(*t.key), t.side, t.on): (tl.name_for(t.key), t)
-        for tl in timelines
-        for t in tl.estimated
-    }
+    pending = {(tl.account.id, region_key(*t.key), t.side, t.on): (tl, t) for tl in timelines for t in tl.estimated}
     created = 0
     for item in items:
         pending_key = (item.account_id, region_key(item.ticker, item.market), item.side.value, item.estimated_on)
         found = pending.get(pending_key)
         if found is None:
             continue
-        name, t = found
+        tl, t = found
         price = item.price_krw or round(t.price_krw, 2)
         # 단가를 모르는 추정은 사용자가 단가를 넣어야만 저장한다
         if price <= 0 or (t.price_estimated and item.price_krw is None):
             continue
         del pending[pending_key]
+        qty = item.qty or round(t.qty, 4)
         db.add(
             TradeRecord(
                 user_id=user_id,
@@ -369,10 +386,10 @@ async def confirm_estimates(
                 side=item.side,
                 ticker=t.key[0],
                 market=t.key[1],
-                name=name,
-                qty=item.qty or round(t.qty, 4),
+                name=tl.name_for(t.key),
+                qty=qty,
                 price_krw=price,
-                fee=item.fee,
+                fee=_confirm_fee(item, tl.account, t.key[1], qty, price),
                 trade_date=item.trade_date or t.on,
                 notes=item.notes,
                 estimated_on=t.on,

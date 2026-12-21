@@ -7,7 +7,7 @@
 > 라우터 추가/prefix 변경 시 이 목록도 갱신.
 
 ```
-assets.py                계좌 CRUD + 동기화 트리거, 브로커 자격증명 검증·삭제, ISA 누적손익 수동입력, 입출금·배당 자동 가져오기 설정(PATCH /{id}/tx-import), 평균 환전 환율 직접 입력(PATCH /{id}/fx-avg-rate). 수정 PUT은 **값이 바뀐 예수금만** 처리(옛 앱은 같은 값을 다시 보낸다) — 현금 계좌 입출금은 수정 전후 예수금 차이를 같은 환율로(직전 스냅샷과 비교하면 환율 변동이 섞인다)
+assets.py                계좌 CRUD + 동기화 트리거, 브로커 자격증명 검증·삭제, ISA 누적손익 수동입력, 입출금·배당 자동 가져오기 설정(PATCH /{id}/tx-import), 평균 환전 환율 직접 입력(PATCH /{id}/fx-avg-rate), 매매 수수료율 저장(PATCH /{id}/trade-fee-rate, 국내/해외 따로 — 거래세 제외). 수정 PUT은 **값이 바뀐 예수금만** 처리(옛 앱은 같은 값을 다시 보낸다) — 현금 계좌 입출금은 수정 전후 예수금 차이를 같은 환율로(직전 스냅샷과 비교하면 환율 변동이 섞인다)
 auth.py                  /me, /sync-profile, /password-reset-complete, /account/delete. 로그인·가입·refresh는 프론트가 Supabase에 직접 — 백엔드엔 없음
 alerts.py                알림 발송 이력(`alert_type` 필터, 읽음 상태 없음) (+ 하위 /alerts/*: exchange_rate_alerts.py / stock_price_alerts.py / rebalancing_alerts.py)
 backtest.py              백테스트
@@ -26,7 +26,7 @@ settings.py              DART 키 + 목표/알림 설정 + GET /automation-healt
 stocks.py                종목 검색 + /stocks/{index-region,exchange-rate,exchange-rate/on,price,prices-batch} — **전부 인증 필요**(기본 한도 키가 검증 안 한 JWT sub라 비인증이면 위조 토큰으로 우회). `exchange-rate/on?date=`은 지난 날짜 종가(수기 해외 매매 환산, 오늘·미래는 400)
 tax.py                   /tax/{summary,overseas-positions,overseas-realized,isa-status,pension-contribution,action-plan}
 transactions.py          입출금/배당 CRUD. 삭제는 증권사 가져오기 장부에 "지움"을 남긴다(다시 안 가져옴)
-trades.py                매매 기록 CRUD + GET /trades/period-summary (기본 KST 이번 달, 미래 기간 400) + POST /trades/confirm-estimates(추정 → 기록. 값은 서버가 다시 계산, 이미 확정한 건 skipped)
+trades.py                매매 기록 CRUD + GET /trades/period-summary (기본 KST 이번 달, 미래 기간 400) + POST /trades/confirm-estimates(추정 → 기록. 값은 서버가 다시 계산, 이미 확정한 건 skipped. 매도의 `fee` 생략 = 계좌 요율로 계산, null = 비움)
 economic_indicators.py   GET /economic-indicators/inflation-summary 하나뿐
 insights.py              인사이트·진단
 market_signals.py        복합 시장 신호

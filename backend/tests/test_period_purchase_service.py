@@ -12,6 +12,7 @@ import pytest
 from app.schemas.trade import EstimateConfirmItem
 from app.services.portfolio.period_purchase_service import (
     _to_state,
+    calc_trade_fee,
     confirm_estimates,
     get_period_purchases,
     resolve_period,
@@ -196,7 +197,13 @@ def _pos(snapshot_id, account_id, qty, avg, cur, ticker="005930", market="KOSPI"
 
 @pytest.fixture
 def account():
-    return SimpleNamespace(id=uuid.uuid4(), name="키움 일반", asset_type="STOCK_KIWOOM")
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        name="키움 일반",
+        asset_type="STOCK_KIWOOM",
+        trade_fee_pct_domestic=None,
+        trade_fee_pct_overseas=None,
+    )
 
 
 async def test_get_period_purchases_estimated(account):
@@ -444,3 +451,60 @@ async def test_unpriced_estimate_needs_price(account):
     assert await confirm_estimates(_unpriced(), uuid.uuid4(), [_item(account, "SELL", SELL_DAY)], TODAY) == (0, 1)
     priced = _item(account, "SELL", SELL_DAY, price_krw=91_000)
     assert await confirm_estimates(_unpriced(), uuid.uuid4(), [priced], TODAY) == (1, 0)
+
+
+# ── 확정할 때 수수료 자동 계산 (plans/236) ──
+
+
+# 프론트 `utils/__tests__/tradeFee.test.ts`와 같은 표 — 두 계산이 어긋나지 않게 함께 고친다
+@pytest.mark.parametrize(
+    ("qty", "price", "pct", "fee"),
+    [
+        (10, 80_000, 0.015, 120),
+        (5, 90_000, 0.0140527, 63),
+        (1, 10_000, 0.005, 1),  # 0.5원은 올린다
+        (1, 9_000, 0.005, 0),
+        (2.5, 280_000, 0.25, 1_750),
+        (3, 70_000, 0, 0),
+    ],
+)
+def test_calc_trade_fee(qty, price, pct, fee):
+    assert calc_trade_fee(qty, price, pct) == fee
+
+
+@pytest.mark.parametrize(
+    ("extra", "fee"),
+    [
+        ({}, 450),  # 5주 × 90,000원 × 0.1%
+        ({"qty": 4, "price_krw": 100_000}, 400),
+        ({"fee": 77}, 77),
+        ({"fee": None}, None),
+    ],
+)
+async def test_confirm_sell_fills_fee_from_account_rate(account, extra, fee):
+    account.trade_fee_pct_domestic = 0.1
+    account.trade_fee_pct_overseas = 5
+    _, [saved] = await _confirm(account, [], _item(account, "SELL", SELL_DAY, **extra))
+    assert saved.fee == fee
+
+
+async def test_confirm_leaves_fee_empty_for_buy_or_without_rate(account):
+    account.trade_fee_pct_overseas = 5
+    _, [saved] = await _confirm(account, [], _item(account, "SELL", SELL_DAY))
+    assert saved.fee is None
+    account.trade_fee_pct_domestic = 0.1
+    _, [saved] = await _confirm(account, [], _item(account, "BUY", BUY_DAY))
+    assert saved.fee is None
+
+
+async def test_confirm_overseas_sell_uses_overseas_rate(account):
+    """토스·메리츠 해외 보유분의 시장은 "US"다."""
+    account.trade_fee_pct_domestic, account.trade_fee_pct_overseas = 5, 0.25
+    db = _db(account, [])
+    results = list(db.execute.side_effect)
+    for p in results[3].scalars.return_value.all.return_value:
+        p.market = "US"
+    db.execute.side_effect = [_result(), *results]
+    item = _item(account, "SELL", SELL_DAY).model_copy(update={"market": "US"})
+    assert await confirm_estimates(db, uuid.uuid4(), [item], TODAY) == (1, 0)
+    assert db.add.call_args.args[0].fee == 1_125

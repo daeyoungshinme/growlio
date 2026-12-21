@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Trash2 } from "lucide-react";
 import Modal, { ModalBody, ModalFooter } from "@/components/common/Modal";
 import ConfirmModal from "@/components/common/ConfirmModal";
-import type { AssetAccount } from "@/api/assets";
+import { updateTradeFeeRate, type AssetAccount } from "@/api/assets";
 import {
   confirmEstimates,
   createTrade,
@@ -11,6 +11,8 @@ import {
   fetchAllTrades,
   updateTrade,
   type PeriodTrade,
+  type EstimateConfirmItem,
+  type TradeCreate,
   type TradeRecord,
   type TradeSide,
   type TradeUpdate,
@@ -23,12 +25,20 @@ import { isDomesticMarket, isOverseasMarket } from "@/constants/markets";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { FORM_LABEL, INPUT_SM } from "@/constants/inputStyles";
 import { TOUCH_TARGET_MIN } from "@/constants/uiSizes";
-import { invalidateTradeData } from "@/utils/queryInvalidation";
+import { invalidateTradeData, invalidateTradeFeeRateData } from "@/utils/queryInvalidation";
 import { convertUsdToKrw, fmtFxRate, fmtKrwPrice, localToday } from "@/utils/format";
 import { extractErrorMessage } from "@/utils/error";
 import { toConfirmItem } from "@/utils/periodTrades";
+import {
+  MAX_TRADE_FEE_PCT,
+  calcTradeFee,
+  savedTradeFeePct,
+  tradeFeeRegion,
+  type TradeFeeRegion,
+} from "@/utils/tradeFee";
 import { toast } from "@/utils/toast";
 import SegmentedControl from "@/components/common/SegmentedControl";
+import TradeFeeField from "./tradeHistory/TradeFeeField";
 import TradeStockField, { type TradeStock } from "./tradeHistory/TradeStockField";
 
 export interface TradePrefill {
@@ -80,6 +90,21 @@ function isSameStock(
   return a.ticker === b.ticker && isDomesticMarket(a.market) === isDomesticMarket(b.market);
 }
 
+/** 직접 적은 수수료의 처음 값. null이면 요율로 자동 계산 — 기록은 저장된 값을 두고, 추정 매수는 역산 단가에
+ * 수수료가 이미 들어 있을 수 있어 비워 둔다 */
+function initialFeeDraft(t: PeriodTrade | null | undefined): string | null {
+  if (!t) return null;
+  if (t.trade_id) return t.fee != null ? String(t.fee) : "";
+  return t.side === "BUY" ? "" : null;
+}
+
+/** 기록 저장에 성공하면 함께 기억할 요율 — 저장 중 계좌를 바꿔도 섞이지 않게 요청에 실어 둔다 */
+interface FeeRateChange {
+  accountId: string;
+  region: TradeFeeRegion;
+  pct: number | null;
+}
+
 /** 창을 열 때 채울 단가 — 추정은 달러 단가가 있으면 달러, 단가를 모르는 추정은 직접 적게 비운다 */
 function initialPrice(t: PeriodTrade | null | undefined): string {
   if (!t || t.price_estimated) return "";
@@ -106,7 +131,9 @@ export default function TradeFormModal({
   );
   const [qty, setQty] = useState(trade ? String(trade.qty) : "");
   const [price, setPrice] = useState(initialPrice(trade));
-  const [fee, setFee] = useState(trade?.fee != null ? String(trade.fee) : "");
+  const [feeDraft, setFeeDraft] = useState(initialFeeDraft(trade));
+  // 고친 요율. null이면 계좌에 저장된 요율을 쓴다
+  const [feePctDraft, setFeePctDraft] = useState<string | null>(null);
   const [tradeDate, setTradeDate] = useState(trade?.trade_date ?? localToday());
   const [notes, setNotes] = useState(trade?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -128,6 +155,19 @@ export default function TradeFormModal({
   // 해외 단가는 거래일 환율(지난 날짜면 그날 종가)로 원화 환산한다 (plans/156)
   const tradeFx = useTradeDateUsdRate(tradeDate, priceInUsd, rate);
 
+  const priceKrw = priceInUsd ? convertUsdToKrw(Number(price), tradeFx.rate) : Number(price);
+
+  const feeRegion = stock ? tradeFeeRegion(stock.market) : null;
+  const savedFeePct = feeRegion
+    ? savedTradeFeePct(
+        accounts.find((a) => a.id === accountId),
+        feeRegion,
+      )
+    : null;
+  const feePct = feePctDraft ?? (savedFeePct != null ? String(savedFeePct) : "");
+  const autoFee = calcTradeFee(Number(qty), priceKrw, feePct === "" ? null : Number(feePct));
+  const fee = feeDraft ?? (autoFee != null ? String(autoFee) : "");
+
   const { data: records = [] } = useQuery<TradeRecord[]>({
     queryKey: QUERY_KEYS.tradesFor(accountId, stock?.ticker ?? "", stock?.market ?? ""),
     // 시장으로 거르면 같은 종목을 다른 시장 이름으로 적은 기록이 빠진다
@@ -136,14 +176,29 @@ export default function TradeFormModal({
     enabled: !!accountId && !!stock && !trade,
   });
 
+  const feeRateMut = useMutation({
+    mutationFn: (c: FeeRateChange) => updateTradeFeeRate(c.accountId, c.region, c.pct),
+    onSuccess: () => void invalidateTradeFeeRateData(qc),
+    onError: (e) =>
+      toast(
+        extractErrorMessage(e, "매매 기록은 저장했지만 수수료율을 저장하지 못했습니다"),
+        "error",
+      ),
+  });
+  const saveFeeRate = (change: FeeRateChange | null) => {
+    if (change) feeRateMut.mutate(change);
+  };
+
   const createMut = useMutation({
-    mutationFn: createTrade,
-    onSuccess: () => {
+    mutationFn: ({ data }: { data: TradeCreate; feeRate: FeeRateChange | null }) =>
+      createTrade(data),
+    onSuccess: (_, { feeRate }) => {
+      saveFeeRate(feeRate);
       void invalidateTradeData(qc);
       toast("매매 기록을 저장했습니다", "success");
       setQty("");
       setPrice("");
-      setFee("");
+      setFeeDraft(null);
       setNotes("");
     },
     onError: (e) => setError(extractErrorMessage(e, "저장에 실패했습니다")),
@@ -152,7 +207,7 @@ export default function TradeFormModal({
   const resetFields = () => {
     setQty("");
     setPrice("");
-    setFee("");
+    setFeeDraft(null);
     setNotes("");
     setSide(defaultSide);
     setTradeDate(localToday());
@@ -164,7 +219,7 @@ export default function TradeFormModal({
     setSide(r.side);
     setQty(String(r.qty));
     setPrice(String(r.price_krw));
-    setFee(r.fee != null ? String(r.fee) : "");
+    setFeeDraft(r.fee != null ? String(r.fee) : "");
     setTradeDate(r.trade_date);
     setNotes(r.notes ?? "");
   };
@@ -181,10 +236,15 @@ export default function TradeFormModal({
     if (stock) {
       setQty("");
       setPrice("");
-      setFee("");
+      setFeeDraft(null);
       setNotes("");
       setTradeDate(localToday());
     }
+    // 국내 ↔ 해외가 바뀌면 고치던 요율은 다른 요율이다
+    if (next && stock && tradeFeeRegion(next.market) !== tradeFeeRegion(stock.market)) {
+      setFeePctDraft(null);
+    }
+    if (!next) setFeePctDraft(null);
     setStock(next);
   };
 
@@ -195,6 +255,7 @@ export default function TradeFormModal({
     if (editing) cancelEdit();
     // 매도는 계좌의 보유 종목에서 고르므로 옛 계좌의 종목을 남기지 않는다
     if (nextSide === "SELL" && stock) changeStock(null);
+    setFeePctDraft(null);
     setAccountId(id);
   };
 
@@ -208,8 +269,10 @@ export default function TradeFormModal({
   };
 
   const updateMut = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: TradeUpdate }) => updateTrade(id, data),
-    onSuccess: () => {
+    mutationFn: ({ id, data }: { id: string; data: TradeUpdate; feeRate: FeeRateChange | null }) =>
+      updateTrade(id, data),
+    onSuccess: (_, { feeRate }) => {
+      saveFeeRate(feeRate);
       void invalidateTradeData(qc);
       toast("매매 기록을 수정했습니다", "success");
       // 목록에서 이 기록을 고치러 연 창이면 할 일이 끝났다
@@ -220,8 +283,10 @@ export default function TradeFormModal({
   });
 
   const confirmMut = useMutation({
-    mutationFn: confirmEstimates,
-    onSuccess: ({ created }) => {
+    mutationFn: ({ items }: { items: EstimateConfirmItem[]; feeRate: FeeRateChange | null }) =>
+      confirmEstimates(items),
+    onSuccess: ({ created }, { feeRate }) => {
+      if (created) saveFeeRate(feeRate);
       void invalidateTradeData(qc);
       if (created) toast("매매 기록으로 확정했습니다", "success");
       else toast("이미 확정했거나 바뀐 추정입니다. 목록을 다시 확인해주세요", "error");
@@ -240,7 +305,6 @@ export default function TradeFormModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const rawPrice = Number(price);
     if (priceInUsd && tradeFx.loading) {
       setError("거래일 환율을 불러오는 중입니다. 잠시 후 다시 저장해주세요");
       return;
@@ -249,7 +313,15 @@ export default function TradeFormModal({
       setError("환율 정보를 불러오지 못해 해외 종목 단가를 원화로 환산할 수 없습니다");
       return;
     }
-    const priceKrw = priceInUsd ? convertUsdToKrw(rawPrice, tradeFx.rate) : rawPrice;
+    const nextPct = feePct === "" ? null : Number(feePct);
+    if (nextPct !== null && !(nextPct >= 0 && nextPct <= MAX_TRADE_FEE_PCT)) {
+      setError(`수수료율은 0~${MAX_TRADE_FEE_PCT}% 사이로 입력해주세요`);
+      return;
+    }
+    const feeRate =
+      feeRegion && feePctDraft !== null && nextPct !== savedFeePct
+        ? { accountId, region: feeRegion, pct: nextPct }
+        : null;
     const parsed = tradeSchema.safeParse({
       account_id: accountId,
       side,
@@ -267,9 +339,9 @@ export default function TradeFormModal({
     }
     if (estimate) {
       const { qty: q, price_krw, fee: f, trade_date, notes: n } = parsed.data;
-      confirmMut.mutate([
-        { ...toConfirmItem(estimate), qty: q, price_krw, fee: f, trade_date, notes: n },
-      ]);
+      // 비운 수수료는 null로 — 빼고 보내면 서버가 계좌 요율로 다시 채운다
+      const item = { ...toConfirmItem(estimate), qty: q, price_krw, trade_date, notes: n };
+      confirmMut.mutate({ items: [{ ...item, fee: f ?? null }], feeRate });
       return;
     }
     if (editing) {
@@ -278,10 +350,11 @@ export default function TradeFormModal({
         id: editing.id,
         // 비운 수수료·메모는 null로 보내야 기존 값이 지워진다(undefined면 JSON에서 빠져 유지됨)
         data: { side: s2, qty: q, price_krw, fee: f ?? null, trade_date, notes: n ?? null },
+        feeRate,
       });
       return;
     }
-    createMut.mutate({ ...parsed.data, name: stock?.name ?? "" });
+    createMut.mutate({ data: { ...parsed.data, name: stock?.name ?? "" }, feeRate });
   };
 
   return (
@@ -378,7 +451,7 @@ export default function TradeFormModal({
                 </p>
               )}
             </div>
-            <div>
+            <div className="col-span-2">
               <label htmlFor="trade-date" className={FORM_LABEL}>
                 거래일
               </label>
@@ -391,20 +464,21 @@ export default function TradeFormModal({
                 className={`${INPUT_SM} w-full`}
               />
             </div>
-            <div>
-              <label htmlFor="trade-fee" className={FORM_LABEL}>
-                수수료 (원, 선택)
-              </label>
-              <input
-                id="trade-fee"
-                type="number"
-                inputMode="numeric"
-                min="0"
-                value={fee}
-                onChange={(e) => setFee(e.target.value)}
-                className={`${INPUT_SM} w-full`}
-              />
-            </div>
+            <TradeFeeField
+              region={feeRegion}
+              ratePct={feePct}
+              onRateChange={(v) => {
+                setFeePctDraft(v);
+                setFeeDraft(null);
+              }}
+              fee={fee}
+              onFeeChange={setFeeDraft}
+              onRecalculate={
+                feeDraft !== null && autoFee !== null && fee !== String(autoFee)
+                  ? () => setFeeDraft(null)
+                  : undefined
+              }
+            />
           </div>
 
           <div>
