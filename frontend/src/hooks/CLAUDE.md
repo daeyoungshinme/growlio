@@ -18,7 +18,7 @@ _공통/입력_
 
 _자산관리/대시보드_
 
-- `useAssetManagementData` · `useAssetModals` · `useDashboardData` · `useAccountMutations` · `useAccountPositions` · `useStockAccountStats` · `usePositionsEditor` · `usePortfolioItemsEditor`
+- `useAssetManagementData` · `useAssetModals` · `useDashboardData` · `useAccountMutations` · `useAccountPositions`(로딩·실패를 "보유 없음"과 구분하려면 `useAccountPositionsQuery`) · `useStockAccountStats` · `usePositionsEditor` · `usePortfolioItemsEditor`
 - `useAccountSortMode` — 계좌관리 목록 정렬(기본/금액순/이름순, localStorage). 정렬·은행 잔액은 `utils/accountSort.ts`(`bankBalanceKrw` — 은행 카드·합계·정렬이 같은 함수, 환율 없으면 달러 빼고 `usdPending`)
 - `createCredentialVerify` — 자격증명 확인 상태 머신 팩토리. `useKisCredentialVerify`/`useKiwoomCredentialVerify`/`useTossCredentialVerify`/`useMeritzCredentialVerify`는 얇은 래퍼, `useBrokerCredentialVerify`가 브로커별로 묶음(필드 정의 `constants/brokerCredentials.ts`)
 

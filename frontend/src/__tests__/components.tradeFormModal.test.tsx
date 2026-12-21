@@ -21,6 +21,11 @@ vi.mock("../api/trades", () => ({
   updateTrade: vi.fn(),
 }));
 
+vi.mock("../api/assets", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/assets")>()),
+  fetchAccountPositions: vi.fn().mockResolvedValue({ positions: [] }),
+}));
+
 vi.mock("../context/ExchangeRateContext", () => ({
   useExchangeRateContext: () => ({ rate: 1400, isLoading: false, error: null }),
 }));
