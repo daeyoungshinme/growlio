@@ -10,6 +10,7 @@ vi.mock("../api/trades", () => ({
   createTrade: vi.fn(),
   deleteTrade: vi.fn(),
   fetchAllTrades: vi.fn(),
+  fetchSellTaxRate: vi.fn().mockResolvedValue({ rate_bp: 20, taxable: false }),
   updateTrade: vi.fn(),
 }));
 
@@ -105,6 +106,7 @@ describe("TradeFormModal 매도 보유 종목 선택", () => {
     expect(screen.queryByText(/카카오/)).not.toBeInTheDocument();
 
     await pick("005930|KOSPI");
+    await screen.findByRole("checkbox", { name: /증권거래세/ });
     // 이미 동기화된 뒤면 보유 수량보다 많이 판 기록이 정상이다
     fireEvent.change(screen.getByLabelText("수량"), { target: { value: "20" } });
     fireEvent.change(screen.getByLabelText("단가 (원)"), { target: { value: "80000" } });

@@ -10,6 +10,7 @@ vi.mock("../api/trades", () => ({
   createTrade: vi.fn(),
   deleteTrade: vi.fn(),
   fetchAllTrades: vi.fn(),
+  fetchSellTaxRate: vi.fn().mockResolvedValue({ rate_bp: 20, taxable: false }),
   updateTrade: vi.fn(),
 }));
 

@@ -163,6 +163,28 @@ class TestConfirmEstimates:
         assert client.post(url, json=self._body(price_krw=0), headers=AUTH).status_code == 422
 
 
+class TestSellTaxRate:
+    URL = "/api/v1/trades/sell-tax-rate"
+
+    @pytest.mark.parametrize(
+        ("params", "expected"),
+        [
+            ({"market": "KOSPI", "name": "삼성전자우", "trade_date": "2026-03-02"}, {"rate_bp": 20, "taxable": True}),
+            ({"market": "KOSPI", "name": "KODEX 200", "trade_date": "2025-03-04"}, {"rate_bp": 15, "taxable": False}),
+            ({"market": "KOSPI", "trade_date": "2020-03-02"}, {"rate_bp": None, "taxable": True}),
+        ],
+    )
+    def test_rate(self, client_ctx, params, expected):
+        client, _, _ = client_ctx
+        resp = client.get(self.URL, params=params, headers=AUTH)
+        assert (resp.status_code, resp.json()) == (200, expected)
+
+    @pytest.mark.parametrize(("day", "code"), [("2999-01-01", 400), ("0001-01-01", 400), ("x", 422)])
+    def test_bad_date(self, client_ctx, day, code):
+        client, _, _ = client_ctx
+        assert client.get(self.URL, params={"market": "KOSPI", "trade_date": day}, headers=AUTH).status_code == code
+
+
 class TestTradeCrud:
     def test_list(self, client_ctx):
         client, _, _ = client_ctx

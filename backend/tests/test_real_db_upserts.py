@@ -668,8 +668,16 @@ class TestConfirmEstimates:
 
         after = await _summary()
         assert all(t["trade_id"] for t in after["trades"])
-        assert after["sell_summary"] == before["sell_summary"]
-        assert after["summary"]["total_pnl_krw"] == pytest.approx(before["summary"]["total_pnl_krw"], abs=5)
+        # 확정한 매도에는 거래세가 들어간다: 4.8333주 × 66,000원 × 0.20% (plans/237)
+        tax = 637
+        assert [t["fee"] for t in after["trades"]] == [tax, None]
+        sold, estimated = after["sell_summary"], before["sell_summary"]
+        assert sold["sold_amount_krw"] == estimated["sold_amount_krw"]
+        assert sold["realized_pnl_krw"] == pytest.approx(estimated["realized_pnl_krw"] - tax)
+        # 이번 기간 매수분(0.3333주)의 손익에서는 매도 직전 보유(10.3333주) 대비 비율만큼만 빠진다
+        assert after["summary"]["total_pnl_krw"] == pytest.approx(
+            before["summary"]["total_pnl_krw"] - tax * 0.3333 / 10.3333, abs=5
+        )
 
         record = await pg.get(TradeRecord, after["trades"][0]["trade_id"])
         await pg.delete(record)

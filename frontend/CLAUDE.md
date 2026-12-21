@@ -197,7 +197,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 | `rebalancingUrl` `REBALANCING_TABS`·`GOAL_MODES` | `email_service`·`insight_service`·`action_items_service` 탭 문자열 |
 | `portfolioGroups` 레버리지 멤버 제외 | 포트폴리오 검증 |
 | `accounts.isOrderExecutableAccount`(수동 주문)·`isAutoExecutableAccount`(자동 실행) | `ORDER_EXECUTABLE_ASSET_TYPES`·`AUTO_EXECUTABLE_ASSET_TYPES` |
-| `tradeFee.calcTradeFee`(매매 기록 수수료, 0.5 올림) | `period_purchase_service.calc_trade_fee` |
+| `tradeFee.calcTradeFee`(매매 기록 수수료, 0.5 올림)·`calcSellTax`(거래세, 버림) | `period_purchase_service.calc_trade_fee`·`securities_transaction_tax.calc_sell_tax` |
 | `accounts.isDipBuyReserveAccount`(낙폭 추매 여윳돈 계좌) | `dip_buy_reserve.ELIGIBLE_RESERVE_ASSET_TYPES` |
 
 *함정*

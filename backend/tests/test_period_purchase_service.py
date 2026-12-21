@@ -397,7 +397,7 @@ async def test_trades_and_sell_summary(account):
 
 async def test_confirming_keeps_totals_and_skips_second_time(account):
     before = await get_period_purchases(_db(account, []), uuid.uuid4(), START, END, TODAY)
-    items = [_item(account, "BUY", BUY_DAY), _item(account, "SELL", SELL_DAY)]
+    items = [_item(account, "BUY", BUY_DAY), _item(account, "SELL", SELL_DAY, fee=None)]
     counts, saved = await _confirm(account, [], *items)
     assert counts == (2, 0)
     assert [(r.side, float(r.qty), r.trade_date, r.estimated_on) for r in saved] == [
@@ -475,8 +475,10 @@ def test_calc_trade_fee(qty, price, pct, fee):
 @pytest.mark.parametrize(
     ("extra", "fee"),
     [
-        ({}, 450),  # 5주 × 90,000원 × 0.1%
-        ({"qty": 4, "price_krw": 100_000}, 400),
+        ({}, 450 + 900),  # 5주 × 90,000원 × (수수료 0.1% + 거래세 0.20%)
+        ({"qty": 4, "price_krw": 100_000}, 400 + 800),
+        ({"trade_date": date(2025, 6, 2)}, 450 + 675),
+        ({"trade_date": date(2022, 6, 2)}, None),  # 거래세율을 모르면 수수료만 넣지 않는다
         ({"fee": 77}, 77),
         ({"fee": None}, None),
     ],
@@ -488,10 +490,10 @@ async def test_confirm_sell_fills_fee_from_account_rate(account, extra, fee):
     assert saved.fee == fee
 
 
-async def test_confirm_leaves_fee_empty_for_buy_or_without_rate(account):
+async def test_confirm_without_rate_fills_tax_only_and_buy_stays_empty(account):
     account.trade_fee_pct_overseas = 5
     _, [saved] = await _confirm(account, [], _item(account, "SELL", SELL_DAY))
-    assert saved.fee is None
+    assert saved.fee == 900
     account.trade_fee_pct_domestic = 0.1
     _, [saved] = await _confirm(account, [], _item(account, "BUY", BUY_DAY))
     assert saved.fee is None
@@ -508,3 +510,15 @@ async def test_confirm_overseas_sell_uses_overseas_rate(account):
     item = _item(account, "SELL", SELL_DAY).model_copy(update={"market": "US"})
     assert await confirm_estimates(db, uuid.uuid4(), [item], TODAY) == (1, 0)
     assert db.add.call_args.args[0].fee == 1_125
+
+
+@pytest.mark.parametrize(("pct", "fee"), [(0.1, 450), (None, None)])
+async def test_confirm_etf_sell_has_no_tax(account, pct, fee):
+    account.trade_fee_pct_domestic = pct
+    db = _db(account, [])
+    results = list(db.execute.side_effect)
+    for p in results[3].scalars.return_value.all.return_value:
+        p.name = "KODEX 200"
+    db.execute.side_effect = [_result(), *results]
+    assert await confirm_estimates(db, uuid.uuid4(), [_item(account, "SELL", SELL_DAY)], TODAY) == (1, 0)
+    assert db.add.call_args.args[0].fee == fee

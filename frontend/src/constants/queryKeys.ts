@@ -73,6 +73,8 @@ export const QUERY_KEYS = {
   /** 직접 주문 매수의 주문가능 금액(증권사 실시간 잔고) — 주문·갱신 뒤 모달이 직접 다시 받는다 */
   orderBrokerBalance: (accountId: string) => ["order-broker-balance", accountId] as const,
   exchangeRate: ["exchange-rate"] as const,
+  sellTaxRate: (market: string, name: string, date: string) =>
+    ["sell-tax-rate", market, name, date] as const,
   usdKrwOn: (date: string) => ["usd-krw-on", date] as const,
   exchangeRateAlerts: ["exchange-rate-alerts"] as const,
   stockPriceAlerts: ["stock-price-alerts"] as const,

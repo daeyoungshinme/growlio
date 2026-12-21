@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
 import type { AssetAccount } from "@/api/assets";
-import { calcTradeFee, savedTradeFeePct, tradeFeeRegion } from "@/utils/tradeFee";
+import {
+  calcSellTax,
+  calcTradeFee,
+  feePctFromTotal,
+  savedTradeFeePct,
+  tradeFeeRegion,
+} from "@/utils/tradeFee";
 
 describe("calcTradeFee", () => {
   // 백엔드 `test_period_purchase_service.test_calc_trade_fee`와 같은 표 — 함께 고친다
@@ -29,5 +35,27 @@ describe("요율 고르기", () => {
     expect(savedTradeFeePct(account, tradeFeeRegion("US"))).toBe(0.25);
     expect(savedTradeFeePct(account, tradeFeeRegion("KOSDAQ"))).toBe(0.015);
     expect(savedTradeFeePct(undefined, "DOMESTIC")).toBeNull();
+  });
+});
+
+describe("증권거래세", () => {
+  // 백엔드 `test_securities_transaction_tax.test_calc_sell_tax`와 같은 표 — 함께 고친다
+  it.each([
+    [50, 160_000, 20, 16_000],
+    [3, 33_333, 15, 149],
+    [1, 100, 20, 0],
+  ])("%d주 × %d원 × %dbp = %d원", (qty, price, bp, tax) => {
+    expect(calcSellTax(qty, price, bp)).toBe(tax);
+  });
+
+  it("실제로 빠진 16,340원에서 요율을 구하고 다시 같은 금액이 된다", () => {
+    expect(feePctFromTotal(16_340, 16_000, 8_000_000)).toBe(0.00425);
+    expect(calcTradeFee(50, 160_000, 0.00425)! + calcSellTax(50, 160_000, 20)!).toBe(16_340);
+  });
+
+  it("거래세보다 적거나 요율이 5%를 넘으면 구하지 않는다", () => {
+    expect(feePctFromTotal(15_999, 16_000, 8_000_000)).toBeNull();
+    expect(feePctFromTotal(500_000, 16_000, 8_000_000)).toBeNull();
+    expect(feePctFromTotal(1, 0, 0)).toBeNull();
   });
 });

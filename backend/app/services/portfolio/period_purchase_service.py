@@ -52,6 +52,7 @@ from app.services.portfolio.trade_timeline import (
     subtract_records,
     unify_markets,
 )
+from app.services.tax.securities_transaction_tax import calc_sell_tax, is_sell_taxable, sell_tax_rate_bp
 from app.utils.quota_lock import lock_user_for_quota
 
 # 기간 첫머리의 추정이 직전 기간 말 기록과 짝지어지도록 앞을 조금 더 읽는다(기록 매칭 범위 7일 + 여유)
@@ -338,18 +339,26 @@ def calc_trade_fee(qty: float, price_krw: float, pct: float) -> float:
     return float(math.floor(qty * price_krw * pct / 100 + 0.5))
 
 
-def _confirm_fee(
-    item: EstimateConfirmItem, account: AssetAccount, market: str, qty: float, price: float
-) -> float | None:
-    """확정할 수수료. 보내지 않은 매도만 계좌 요율로 계산한다(명시적 null은 "없음").
+def _confirm_fee(item: EstimateConfirmItem, account: AssetAccount, record: TradeRecord) -> float | None:
+    """확정할 수수료·세금. 보내지 않은 매도만 계좌 요율 + 국내 주식 거래세로 계산한다(명시적 null은 "없음").
 
     추정 매수는 평단 변화로 단가를 역산해 증권사가 평단에 넣은 수수료가 이미 들어 있을 수 있다 — 계산하지 않는다.
     """
     if "fee" in item.model_fields_set or item.side != TradeSide.SELL:
         return item.fee
-    domestic = market.upper() in DOMESTIC_MARKETS
+    qty, price = record.qty, record.price_krw
+    tax = 0.0
+    if is_sell_taxable(record.market, record.name):
+        rate_bp = sell_tax_rate_bp(record.trade_date)
+        # 세율을 모르는 옛 거래 — 수수료만 넣으면 다 계산된 값처럼 보인다
+        if rate_bp is None:
+            return None
+        tax = calc_sell_tax(qty, price, rate_bp)
+    domestic = record.market.upper() in DOMESTIC_MARKETS
     pct = account.trade_fee_pct_domestic if domestic else account.trade_fee_pct_overseas
-    return calc_trade_fee(qty, price, float(pct)) if pct is not None else None
+    if pct is None:
+        return tax or None
+    return calc_trade_fee(qty, price, float(pct)) + tax
 
 
 async def confirm_estimates(
@@ -378,24 +387,22 @@ async def confirm_estimates(
         if price <= 0 or (t.price_estimated and item.price_krw is None):
             continue
         del pending[pending_key]
-        qty = item.qty or round(t.qty, 4)
-        db.add(
-            TradeRecord(
-                user_id=user_id,
-                account_id=item.account_id,
-                side=item.side,
-                ticker=t.key[0],
-                market=t.key[1],
-                name=tl.name_for(t.key),
-                qty=qty,
-                price_krw=price,
-                fee=_confirm_fee(item, tl.account, t.key[1], qty, price),
-                trade_date=item.trade_date or t.on,
-                notes=item.notes,
-                estimated_on=t.on,
-                estimated_qty=round(t.qty, 4),
-            )
+        record = TradeRecord(
+            user_id=user_id,
+            account_id=item.account_id,
+            side=item.side,
+            ticker=t.key[0],
+            market=t.key[1],
+            name=tl.name_for(t.key),
+            qty=item.qty or round(t.qty, 4),
+            price_krw=price,
+            trade_date=item.trade_date or t.on,
+            notes=item.notes,
+            estimated_on=t.on,
+            estimated_qty=round(t.qty, 4),
         )
+        record.fee = _confirm_fee(item, tl.account, record)
+        db.add(record)
         created += 1
     await db.commit()
     return created, len(items) - created
