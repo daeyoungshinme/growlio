@@ -7,7 +7,7 @@ export const ASSET_MANAGEMENT_TABS = ["증권계좌", "은행계좌", "부동산
 export type AssetManagementTab = (typeof ASSET_MANAGEMENT_TABS)[number];
 
 /** 자산 › 계좌관리 › 내역(`?history=`) */
-export const ACCOUNT_HISTORY_SEGMENTS = ["현금 흐름", "매수 내역"] as const;
+export const ACCOUNT_HISTORY_SEGMENTS = ["현금 흐름", "매수 내역", "매도 내역"] as const;
 export type AccountHistorySegment = (typeof ACCOUNT_HISTORY_SEGMENTS)[number];
 
 export const PORTFOLIO_TABS = ["종목 현황", "배당"] as const;

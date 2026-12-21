@@ -26,7 +26,7 @@ settings.py              DART 키 + 목표/알림 설정 + GET /automation-healt
 stocks.py                종목 검색 + /stocks/{index-region,exchange-rate,exchange-rate/on,price,prices-batch} — **전부 인증 필요**(기본 한도 키가 검증 안 한 JWT sub라 비인증이면 위조 토큰으로 우회). `exchange-rate/on?date=`은 지난 날짜 종가(수기 해외 매매 환산, 오늘·미래는 400)
 tax.py                   /tax/{summary,overseas-positions,overseas-realized,isa-status,pension-contribution,action-plan}
 transactions.py          입출금/배당 CRUD. 삭제는 증권사 가져오기 장부에 "지움"을 남긴다(다시 안 가져옴)
-trades.py                수기 매매 CRUD + GET /trades/period-summary (기본 KST 이번 달, 미래 기간 400)
+trades.py                매매 기록 CRUD + GET /trades/period-summary (기본 KST 이번 달, 미래 기간 400) + POST /trades/confirm-estimates(추정 → 기록. 값은 서버가 다시 계산, 이미 확정한 건 skipped)
 economic_indicators.py   GET /economic-indicators/inflation-summary 하나뿐
 insights.py              인사이트·진단
 market_signals.py        복합 시장 신호

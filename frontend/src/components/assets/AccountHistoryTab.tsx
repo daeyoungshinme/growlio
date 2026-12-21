@@ -11,8 +11,8 @@ const PeriodPurchasesTab = lazy(() => import("@/components/assets/PeriodPurchase
 const HISTORY_SEGMENTS = ACCOUNT_HISTORY_SEGMENTS;
 type HistorySegment = AccountHistorySegment;
 
-/** 자산 › 계좌관리 › 내역 — 입출금·배당(현금 흐름)과 기간별 매수(매수 내역)를 한 탭의 세그먼트로 묶는다
- * (plans/50 M2). 둘 다 계좌 CRUD가 아닌 "기록" 화면이라 하위탭 2개를 차지할 이유가 없었고, 360px에서
+/** 자산 › 계좌관리 › 내역 — 입출금·배당(현금 흐름)과 기간별 매수·매도를 한 탭의 세그먼트로 묶는다
+ * (plans/50 M2). 계좌 CRUD가 아닌 "기록" 화면이라 하위탭 2개를 차지할 이유가 없었고, 360px에서
  * 계좌관리 하위탭 5개가 넘치던 문제도 함께 해소된다. 세그먼트는 `?history=`로 영속. */
 export default function AccountHistoryTab({ accounts }: { accounts: AssetAccount[] }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -46,7 +46,8 @@ export default function AccountHistoryTab({ accounts }: { accounts: AssetAccount
         <TransactionHistoryTab accounts={accounts} />
       ) : (
         <Suspense fallback={<SkeletonCard rows={3} />}>
-          <PeriodPurchasesTab accounts={accounts} />
+          {/* 매수·매도가 같은 인스턴스라 칸을 바꿔도 기간·계좌 선택이 유지된다 */}
+          <PeriodPurchasesTab accounts={accounts} side={segment === "매도 내역" ? "SELL" : "BUY"} />
         </Suspense>
       )}
     </div>

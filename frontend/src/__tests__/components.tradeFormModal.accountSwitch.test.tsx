@@ -6,6 +6,7 @@ import type { AssetAccount } from "@/api/assets";
 import { fetchAllTrades } from "@/api/trades";
 
 vi.mock("../api/trades", () => ({
+  confirmEstimates: vi.fn(),
   createTrade: vi.fn(),
   deleteTrade: vi.fn(),
   fetchAllTrades: vi.fn(),

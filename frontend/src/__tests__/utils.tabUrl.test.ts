@@ -15,6 +15,9 @@ describe("tabUrl", () => {
     expect(portfolioUrl("배당")).toBe("/assets?tab=투자현황&portfolioTab=배당");
     expect(assetManagementUrl()).toBe("/assets?tab=계좌관리");
     expect(assetManagementUrl("증권계좌")).toBe("/assets?tab=계좌관리&atab=증권계좌");
+    expect(assetManagementUrl("내역", "매도 내역")).toBe(
+      "/assets?tab=계좌관리&atab=내역&history=매도 내역",
+    );
     expect(assetManagementUrl("내역", "매수 내역")).toBe(
       "/assets?tab=계좌관리&atab=내역&history=매수 내역",
     );

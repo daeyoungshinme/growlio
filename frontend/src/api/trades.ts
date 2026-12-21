@@ -41,8 +41,8 @@ export type TradeUpdate = Partial<
   notes?: string | null;
 };
 
-/** ESTIMATED: 일별 스냅샷 보유수량·평단 변화로 추정 / MANUAL: 사용자가 기록한 매매로 계산 */
-export type PurchaseSource = "ESTIMATED" | "MANUAL";
+/** ESTIMATED: 일별 스냅샷 보유수량·평단 변화로 추정 / MANUAL: 사용자가 기록·확정한 매매 / MIXED: 둘이 섞인 종목 합계 */
+export type PurchaseSource = "ESTIMATED" | "MANUAL" | "MIXED";
 
 export interface PeriodPurchaseItem {
   account_id: string;
@@ -68,6 +68,32 @@ export interface PeriodPurchaseItem {
   price_estimated: boolean;
 }
 
+/** 기간 안 매수·매도 한 건 — `trade_id`가 null이면 추정 */
+export interface PeriodTrade {
+  trade_id: string | null;
+  account_id: string;
+  account_name: string;
+  side: TradeSide;
+  source: "ESTIMATED" | "MANUAL";
+  trade_date: string;
+  ticker: string;
+  market: string;
+  name: string;
+  qty: number;
+  price_krw: number;
+  /** 추정한 해외 거래의 달러 단가 — 기록·국내는 null */
+  price_usd: number | null;
+  amount_krw: number;
+  fee: number | null;
+  notes: string | null;
+  /** 매도만 — 매도 직전 평균단가 기준. 단가·평단을 모르면 null */
+  realized_pnl_krw: number | null;
+  /** 단가를 계산하지 못해 대체한 추정 — 단가를 넣어야 확정된다 */
+  price_estimated: boolean;
+  /** 추정이 나온 날(확정한 기록도 유지) */
+  estimated_on: string | null;
+}
+
 export interface PeriodPurchaseSummary {
   start: string;
   end: string;
@@ -79,6 +105,13 @@ export interface PeriodPurchaseSummary {
     realized_pnl_krw: number;
     total_pnl_krw: number;
     return_pct: number | null;
+  };
+  /** 최근 거래부터 */
+  trades: PeriodTrade[];
+  sell_summary: {
+    sold_amount_krw: number;
+    realized_pnl_krw: number | null;
+    unknown_pnl_count: number;
   };
   tracking_started: { account_id: string; account_name: string; since: string }[];
 }
@@ -103,5 +136,35 @@ export const createTrade = (data: TradeCreate) => apiPost<TradeRecord>("/trades"
 
 export const updateTrade = (id: string, data: TradeUpdate) =>
   apiPut<TradeRecord>(`/trades/${id}`, data);
+
+/** 확정할 추정 — 선택값은 보낸 것만 추정값 대신 저장된다 */
+export interface EstimateConfirmItem {
+  account_id: string;
+  ticker: string;
+  market: string;
+  side: TradeSide;
+  estimated_on: string;
+  trade_date?: string;
+  qty?: number;
+  price_krw?: number;
+  fee?: number;
+  notes?: string;
+}
+
+/** 서버 한 요청 상한 */
+const CONFIRM_BATCH_SIZE = 100;
+
+/** 추정 매매를 기록으로 저장. 이미 확정됐거나 사라진 추정은 서버가 건너뛴다(`skipped`) */
+export async function confirmEstimates(items: EstimateConfirmItem[]) {
+  const total = { created: 0, skipped: 0 };
+  for (let i = 0; i < items.length; i += CONFIRM_BATCH_SIZE) {
+    const res = await apiPost<{ created: number; skipped: number }>("/trades/confirm-estimates", {
+      items: items.slice(i, i + CONFIRM_BATCH_SIZE),
+    });
+    total.created += res.created;
+    total.skipped += res.skipped;
+  }
+  return total;
+}
 
 export const deleteTrade = (id: string) => apiDelete(`/trades/${id}`);

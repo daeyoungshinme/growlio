@@ -1,4 +1,4 @@
-"""수기 매매 기록 + 기간별 매수 현황 스키마 (trades.py 전용)."""
+"""매매 기록 + 기간별 매수·매도 현황 스키마 (trades.py 전용)."""
 
 from datetime import date, datetime
 from uuid import UUID
@@ -35,6 +35,30 @@ class TradeUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=500)
 
 
+class EstimateConfirmItem(BaseModel):
+    """확정할 추정 한 건. 아래 선택값은 보낸 것만 추정값 대신 쓴다."""
+
+    account_id: UUID
+    ticker: str = Field(min_length=1, max_length=20)
+    market: str = Field(min_length=1, max_length=20)
+    side: TradeSide
+    estimated_on: NotFutureDate
+    trade_date: NotFutureDate | None = None
+    qty: float | None = Field(default=None, gt=0, le=1_000_000_000)
+    price_krw: PositiveAmount | None = None
+    fee: NonNegativeAmount | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class EstimateConfirmRequest(BaseModel):
+    items: list[EstimateConfirmItem] = Field(min_length=1, max_length=100)
+
+
+class EstimateConfirmResponse(BaseModel):
+    created: int
+    skipped: int
+
+
 class TradeResponse(BaseModel):
     id: UUID
     account_id: UUID | None
@@ -58,7 +82,7 @@ class PeriodPurchaseItem(BaseModel):
     ticker: str
     market: str
     name: str
-    source: str  # ESTIMATED | MANUAL
+    source: str  # ESTIMATED | MANUAL | MIXED
     bought_qty: float
     bought_amount_krw: float
     avg_buy_price_krw: float
@@ -85,6 +109,35 @@ class PeriodPurchaseTotals(BaseModel):
     return_pct: float | None
 
 
+class PeriodTrade(BaseModel):
+    """기간 안 매수·매도 한 건 — `trade_id`가 없으면 추정."""
+
+    trade_id: UUID | None
+    account_id: UUID
+    account_name: str
+    side: TradeSide
+    source: str  # ESTIMATED | MANUAL
+    trade_date: date
+    ticker: str
+    market: str
+    name: str
+    qty: float
+    price_krw: float
+    price_usd: float | None
+    amount_krw: float
+    fee: float | None
+    notes: str | None
+    realized_pnl_krw: float | None
+    price_estimated: bool
+    estimated_on: date | None
+
+
+class PeriodSellTotals(BaseModel):
+    sold_amount_krw: float
+    realized_pnl_krw: float | None
+    unknown_pnl_count: int
+
+
 class TrackingStartedAccount(BaseModel):
     account_id: UUID
     account_name: str
@@ -96,4 +149,6 @@ class PeriodPurchaseSummary(BaseModel):
     end: date
     items: list[PeriodPurchaseItem]
     summary: PeriodPurchaseTotals
+    trades: list[PeriodTrade]
+    sell_summary: PeriodSellTotals
     tracking_started: list[TrackingStartedAccount]

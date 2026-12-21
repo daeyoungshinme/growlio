@@ -5,10 +5,12 @@ import Modal, { ModalBody, ModalFooter } from "@/components/common/Modal";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import type { AssetAccount } from "@/api/assets";
 import {
+  confirmEstimates,
   createTrade,
   deleteTrade,
   fetchAllTrades,
   updateTrade,
+  type PeriodTrade,
   type TradeRecord,
   type TradeSide,
   type TradeUpdate,
@@ -28,6 +30,7 @@ import {
 import { invalidateTradeData } from "@/utils/queryInvalidation";
 import { convertUsdToKrw, fmtFxRate, fmtKrwPrice, localToday } from "@/utils/format";
 import { extractErrorMessage } from "@/utils/error";
+import { toConfirmItem } from "@/utils/periodTrades";
 import { toast } from "@/utils/toast";
 import SegmentedControl from "@/components/common/SegmentedControl";
 
@@ -41,6 +44,10 @@ export interface TradePrefill {
 interface Props {
   accounts: AssetAccount[];
   prefill?: TradePrefill | null;
+  /** 새 기록의 기본 구분 — 매도 내역에서 열면 매도 */
+  defaultSide?: TradeSide;
+  /** 목록에서 고른 거래 — 추정이면 값을 고쳐 확정하고, 기록이면 바로 수정 모드로 연다 */
+  trade?: PeriodTrade | null;
   onClose: () => void;
 }
 
@@ -49,30 +56,67 @@ const SIDE_OPTIONS: { value: TradeSide; label: string }[] = [
   { value: "SELL", label: "매도" },
 ];
 
-export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
+/** 목록의 기록 거래 → 수정 대상 */
+function toRecord(t: PeriodTrade | null | undefined): TradeRecord | null {
+  if (!t?.trade_id) return null;
+  return {
+    id: t.trade_id,
+    account_id: t.account_id,
+    side: t.side,
+    ticker: t.ticker,
+    market: t.market,
+    name: t.name,
+    qty: t.qty,
+    price_krw: t.price_krw,
+    fee: t.fee,
+    trade_date: t.trade_date,
+    notes: t.notes,
+    created_at: "",
+  };
+}
+
+/** 창을 열 때 채울 단가 — 추정은 달러 단가가 있으면 달러, 단가를 모르는 추정은 직접 적게 비운다 */
+function initialPrice(t: PeriodTrade | null | undefined): string {
+  if (!t || t.price_estimated) return "";
+  return String(t.price_usd ?? t.price_krw);
+}
+
+export default function TradeFormModal({
+  accounts,
+  prefill: prefillProp,
+  defaultSide = "BUY",
+  trade,
+  onClose,
+}: Props) {
+  const prefill: TradePrefill | null | undefined = trade ?? prefillProp;
+  const estimate = trade && !trade.trade_id ? trade : null;
+  const initialRecord = toRecord(trade);
   const formId = useId();
   const qc = useQueryClient();
   const rate = useExchangeRate();
   const [accountId, setAccountId] = useState(prefill?.account_id ?? accounts[0]?.id ?? "");
-  const [side, setSide] = useState<TradeSide>("BUY");
+  const [side, setSide] = useState<TradeSide>(trade?.side ?? defaultSide);
   const [stock, setStock] = useState<{ ticker: string; market: string; name: string } | null>(
     prefill ? { ticker: prefill.ticker, market: prefill.market, name: prefill.name } : null,
   );
   const [query, setQuery] = useState("");
-  const [qty, setQty] = useState("");
-  const [price, setPrice] = useState("");
-  const [fee, setFee] = useState("");
-  const [tradeDate, setTradeDate] = useState(localToday());
-  const [notes, setNotes] = useState("");
+  const [qty, setQty] = useState(trade ? String(trade.qty) : "");
+  const [price, setPrice] = useState(initialPrice(trade));
+  const [fee, setFee] = useState(trade?.fee != null ? String(trade.fee) : "");
+  const [tradeDate, setTradeDate] = useState(trade?.trade_date ?? localToday());
+  const [notes, setNotes] = useState(trade?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
   // 기존 기록 수정 중이면 그 기록 — 수정 시 단가는 저장된 원화 그대로 다룬다(해외도 USD 역환산 없음)
-  const [editing, setEditing] = useState<TradeRecord | null>(null);
+  const [editing, setEditing] = useState<TradeRecord | null>(initialRecord);
   // 휴지통이 수정 아이콘 바로 옆이라 오탭이 잦다 — 매매 기록은 확인 후 삭제
   const [pendingDelete, setPendingDelete] = useState<TradeRecord | null>(null);
   const { suggestions, isSearching, search, clearSuggestions } = useStockSearch();
 
   const overseas = stock ? isOverseasMarket(stock.market) : false;
-  const priceInUsd = overseas && !editing;
+  // 추정은 채운 단가의 통화를 따른다 — 토스 해외 종목은 시장이 "US"라 시장만 보면 원화로 판정된다
+  const priceInUsd = estimate
+    ? estimate.price_usd != null || (estimate.price_estimated && overseas)
+    : overseas && !editing;
   // 해외 단가는 거래일 환율(지난 날짜면 그날 종가)로 원화 환산한다 (plans/156)
   const tradeFx = useTradeDateUsdRate(tradeDate, priceInUsd, rate);
 
@@ -80,7 +124,7 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
     queryKey: QUERY_KEYS.tradesFor(accountId, stock?.ticker ?? "", stock?.market ?? ""),
     queryFn: () =>
       fetchAllTrades({ account_id: accountId, ticker: stock?.ticker, market: stock?.market }),
-    enabled: !!accountId && !!stock,
+    enabled: !!accountId && !!stock && !trade,
   });
 
   const createMut = useMutation({
@@ -101,7 +145,7 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
     setPrice("");
     setFee("");
     setNotes("");
-    setSide("BUY");
+    setSide(defaultSide);
     setTradeDate(localToday());
   };
 
@@ -126,10 +170,24 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
     onSuccess: () => {
       void invalidateTradeData(qc);
       toast("매매 기록을 수정했습니다", "success");
-      cancelEdit();
+      // 목록에서 이 기록을 고치러 연 창이면 할 일이 끝났다
+      if (initialRecord) onClose();
+      else cancelEdit();
     },
     onError: (e) => setError(extractErrorMessage(e, "수정에 실패했습니다")),
   });
+
+  const confirmMut = useMutation({
+    mutationFn: confirmEstimates,
+    onSuccess: ({ created }) => {
+      void invalidateTradeData(qc);
+      if (created) toast("매매 기록으로 확정했습니다", "success");
+      else toast("이미 확정했거나 바뀐 추정입니다. 목록을 다시 확인해주세요", "error");
+      onClose();
+    },
+    onError: (e) => setError(extractErrorMessage(e, "확정에 실패했습니다")),
+  });
+  const isSaving = createMut.isPending || updateMut.isPending || confirmMut.isPending;
 
   const deleteMut = useMutation({
     mutationFn: deleteTrade,
@@ -165,6 +223,13 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
       setError(parsed.error.issues[0]?.message ?? "입력값을 확인해주세요");
       return;
     }
+    if (estimate) {
+      const { qty: q, price_krw, fee: f, trade_date, notes: n } = parsed.data;
+      confirmMut.mutate([
+        { ...toConfirmItem(estimate), qty: q, price_krw, fee: f, trade_date, notes: n },
+      ]);
+      return;
+    }
     if (editing) {
       const { side: s2, qty: q, price_krw, fee: f, trade_date, notes: n } = parsed.data;
       updateMut.mutate({
@@ -178,12 +243,14 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
   };
 
   return (
-    <Modal title="매매 기록" onClose={onClose} size="md">
+    <Modal title={estimate ? "추정 매매 확정" : "매매 기록"} onClose={onClose} size="md">
       <ModalBody>
         <form id={formId} onSubmit={handleSubmit} className="space-y-4">
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            기록한 종목은 스냅샷 추정 대신 이 기록으로 기간별 매수·수익률을 계산합니다. 보유 종목
-            수량은 바뀌지 않습니다.
+            {estimate
+              ? "보유 수량·평단 변화로 계산한 값을 채워 두었어요. 증권사 체결내역과 맞게 고친 뒤 확정하세요. "
+              : "기록한 수량은 스냅샷 추정 대신 이 기록으로 기간별 매수·매도와 수익률을 계산합니다. "}
+            보유 종목 수량은 바뀌지 않습니다.
           </p>
 
           <div>
@@ -210,13 +277,19 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
             </select>
           </div>
 
-          <SegmentedControl
-            options={SIDE_OPTIONS}
-            value={side}
-            onChange={setSide}
-            ariaLabel="매매 구분"
-            stretch
-          />
+          {estimate ? (
+            <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
+              {side === "BUY" ? "매수" : "매도"}
+            </p>
+          ) : (
+            <SegmentedControl
+              options={SIDE_OPTIONS}
+              value={side}
+              onChange={setSide}
+              ariaLabel="매매 구분"
+              stretch
+            />
+          )}
 
           <div>
             <label htmlFor="trade-stock" className={FORM_LABEL}>
@@ -373,7 +446,7 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
           )}
         </form>
 
-        {stock && records.length > 0 && (
+        {stock && !trade && records.length > 0 && (
           <div className="mt-5">
             <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               이 종목의 기록
@@ -423,7 +496,7 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
         )}
       </ModalBody>
       <ModalFooter>
-        {editing && (
+        {editing && !initialRecord && (
           <button
             type="button"
             onClick={cancelEdit}
@@ -435,14 +508,10 @@ export default function TradeFormModal({ accounts, prefill, onClose }: Props) {
         <button
           type="submit"
           form={formId}
-          disabled={createMut.isPending || updateMut.isPending}
+          disabled={isSaving}
           className={`${TOUCH_TARGET_MIN} flex-1 bg-blue-600 text-white px-5 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors`}
         >
-          {createMut.isPending || updateMut.isPending
-            ? "저장 중..."
-            : editing
-              ? "기록 수정"
-              : "기록 추가"}
+          {isSaving ? "저장 중..." : estimate ? "확정" : editing ? "기록 수정" : "기록 추가"}
         </button>
       </ModalFooter>
       {pendingDelete && (

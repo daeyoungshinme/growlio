@@ -27,6 +27,7 @@ import { api } from "@/api/client";
 import {
   createTrade,
   deleteTrade,
+  confirmEstimates,
   fetchPeriodPurchases,
   fetchTrades,
   updateTrade,
@@ -40,6 +41,23 @@ describe("api/trades", () => {
     await fetchPeriodPurchases({ period: "month", year: 2026, month: 10, account_id: "acc-1" });
     expect(api.get).toHaveBeenCalledWith("/trades/period-summary", {
       params: { period: "month", year: 2026, month: 10, account_id: "acc-1" },
+    });
+  });
+
+  it("confirmEstimates → 100건씩 나눠 보내고 건수를 합친다", async () => {
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { created: 99, skipped: 1 } })
+      .mockResolvedValueOnce({ data: { created: 1, skipped: 0 } });
+    const items = Array.from({ length: 101 }, (_, i) => ({
+      account_id: "acc-1",
+      ticker: String(i),
+      market: "KOSPI",
+      side: "BUY" as const,
+      estimated_on: "2026-10-02",
+    }));
+    expect(await confirmEstimates(items)).toEqual({ created: 100, skipped: 1 });
+    expect(vi.mocked(api.post)).toHaveBeenLastCalledWith("/trades/confirm-estimates", {
+      items: [items[100]],
     });
   });
 

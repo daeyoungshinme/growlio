@@ -22,8 +22,8 @@ interface Props {
   taxRule?: OverseasTaxRule;
 }
 
-/** 키움·토스·수기 계좌는 계좌관리 › 내역 › 매수 내역에서 해외 매도를 기록하면 실현손익에 반영된다 */
-const TRADE_RECORD_LINK = assetManagementUrl("내역", "매수 내역");
+/** 키움·토스·수기 계좌는 계좌관리 › 내역 › 매도 내역에서 해외 매도를 기록하면 실현손익에 반영된다 */
+const TRADE_RECORD_LINK = assetManagementUrl("내역", "매도 내역");
 
 export default function TaxPlannerSection({ positions, realized, realizedFailed, taxRule }: Props) {
   const autoRealized = realized?.realized_gain_krw ?? null;

@@ -1,4 +1,4 @@
-"""수기 매매 기록 CRUD + 기간별(월/연) 매수 종목·수익률 조회 API."""
+"""매매 기록 CRUD + 기간별(월/연) 매수·매도 조회 + 추정 확정 API."""
 
 from __future__ import annotations
 
@@ -17,12 +17,14 @@ from app.models.trade import TradeRecord
 from app.models.user import User
 from app.schemas.trade import (
     TRADE_CLEARABLE_FIELDS,
+    EstimateConfirmRequest,
+    EstimateConfirmResponse,
     PeriodPurchaseSummary,
     TradeCreate,
     TradeResponse,
     TradeUpdate,
 )
-from app.services.portfolio.period_purchase_service import get_period_purchases, resolve_period
+from app.services.portfolio.period_purchase_service import confirm_estimates, get_period_purchases, resolve_period
 from app.utils.cache_invalidation import invalidate_tax_overseas_caches, invalidate_user_caches
 from app.utils.cache_keys import insights_key
 from app.utils.kst import today_kst
@@ -107,6 +109,22 @@ async def create_trade(
     await _invalidate_trade_caches(current_user.id)
     await db.refresh(trade)
     return trade
+
+
+@router.post("/confirm-estimates", response_model=EstimateConfirmResponse)
+@limiter.limit("30/minute")
+async def confirm_trade_estimates(
+    request: Request,
+    req: EstimateConfirmRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    for account_id in {i.account_id for i in req.items}:
+        await get_owned_account(account_id, current_user.id, db)
+    created, skipped = await confirm_estimates(db, current_user.id, req.items, today_kst())
+    if created:
+        await _invalidate_trade_caches(current_user.id)
+    return EstimateConfirmResponse(created=created, skipped=skipped)
 
 
 @router.put("/{trade_id}", response_model=TradeResponse)

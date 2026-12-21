@@ -9,20 +9,30 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services.portfolio.period_purchase_service import (
+from app.schemas.trade import EstimateConfirmItem
+from app.services.portfolio.period_purchase_service import confirm_estimates, get_period_purchases, resolve_period
+from app.services.portfolio.trade_timeline import (
     SOURCE_ESTIMATED,
     SOURCE_MANUAL,
     PosState,
-    estimate_lots,
-    get_period_purchases,
-    lots_from_trades,
-    resolve_period,
+    build_lots,
+    estimate_events,
+    subtract_records,
 )
 
 START = date(2026, 10, 1)
 END = date(2026, 10, 31)
 KEY = ("005930", "KOSPI")
 US_KEY = ("AAPL", "NASDAQ")
+
+
+def estimate_lots(series, start, end):
+    return build_lots(estimate_events(series), start, end)
+
+
+def lots_from_trades(trades, start, end):
+    _, recorded = subtract_records([], trades, [], lambda t: (t.ticker, t.market))
+    return build_lots(recorded, start, end)
 
 
 def _s(qty, avg, cur=None, **kw):
@@ -127,9 +137,10 @@ class TestEstimateLots:
         assert estimate_lots([], START, END) == {}
 
 
-def _trade(side, qty, price, d, fee=0, ticker="005930", market="KOSPI", name="삼성전자"):
+def _trade(side, qty, price, d, fee=0, ticker="005930", market="KOSPI", name="삼성전자", **kw):
+    fields = {"id": uuid.uuid4(), "notes": None, "estimated_on": None, "estimated_qty": None, **kw}
     return SimpleNamespace(
-        side=side, qty=qty, price_krw=price, fee=fee, trade_date=d, ticker=ticker, market=market, name=name
+        side=side, qty=qty, price_krw=price, fee=fee, trade_date=d, ticker=ticker, market=market, name=name, **fields
     )
 
 
@@ -208,17 +219,7 @@ async def test_get_period_purchases_estimated(account):
 
 async def test_get_period_purchases_manual_overrides_and_caps(account):
     s1_id = uuid.uuid4()
-    trade = SimpleNamespace(
-        account_id=account.id,
-        side="BUY",
-        qty=10,
-        price_krw=60_000,
-        fee=0,
-        trade_date=date(2026, 10, 3),
-        ticker="005930",
-        market="KOSPI",
-        name="삼성전자",
-    )
+    trade = _trade("BUY", 10, 60_000, date(2026, 10, 3), account_id=account.id)
     db = AsyncMock()
     db.execute = AsyncMock(
         side_effect=[
@@ -328,3 +329,108 @@ async def test_get_period_purchases_manual_matches_position_market(account, trad
     assert item["market"] == pos_market
     assert item["held_qty"] == 10
     assert item["return_pct"] == 10.0
+
+
+# ── 거래 목록·추정 확정 (plans/233) ──
+
+BASE_DAY, BUY_DAY, SELL_DAY = date(2026, 9, 30), date(2026, 10, 7), date(2026, 10, 9)
+TODAY = date(2026, 10, 10)
+
+
+def _db(account, records):
+    """기존 10주@60,000 → 10/7 추가 10주@80,000 → 10/9 5주 매도(현재가 90,000)."""
+    ids = [uuid.uuid4() for _ in range(3)]
+    results = [
+        _result(scalars=[account]),
+        _result(rows=[]),
+        _result(rows=[(i, account.id, d) for i, d in zip(ids, (BASE_DAY, BUY_DAY, SELL_DAY), strict=True)]),
+        _result(
+            scalars=[
+                _pos(ids[0], account.id, 10, 60_000, 60_000),
+                _pos(ids[1], account.id, 20, 70_000, 80_000),
+                _pos(ids[2], account.id, 15, 70_000, 90_000),
+            ]
+        ),
+        _result(scalars=records),
+    ]
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock(side_effect=results)
+    return db
+
+
+async def _confirm(account, records, *items):
+    db = _db(account, records)
+    db.execute.side_effect = [_result(), *list(db.execute.side_effect)]  # 사용자 행 잠금
+    counts = await confirm_estimates(db, uuid.uuid4(), list(items), TODAY)
+    db.commit.assert_awaited_once()
+    saved = [c.args[0] for c in db.add.call_args_list]
+    for r in saved:
+        r.id = uuid.uuid4()
+    return counts, saved
+
+
+def _item(account, side, on, **kw):
+    return EstimateConfirmItem(account_id=account.id, ticker="005930", market="KOSPI", side=side, estimated_on=on, **kw)
+
+
+async def test_trades_and_sell_summary(account):
+    out = await get_period_purchases(_db(account, []), uuid.uuid4(), START, END, TODAY)
+    sell, buy = out["trades"]
+    assert (sell["side"], sell["qty"], sell["price_krw"], sell["trade_id"]) == ("SELL", 5, 90_000, None)
+    # 보유 전체 평단 70,000 기준
+    assert sell["realized_pnl_krw"] == 100_000
+    assert (buy["side"], buy["qty"], buy["price_krw"], buy["realized_pnl_krw"]) == ("BUY", 10, 80_000, None)
+    assert out["sell_summary"] == {"sold_amount_krw": 450_000, "realized_pnl_krw": 100_000, "unknown_pnl_count": 0}
+    # 시작 직전 여유분으로 읽은 스냅샷이 있으면 "추적 시작" 안내가 아니다
+    assert out["tracking_started"] == []
+
+
+async def test_confirming_keeps_totals_and_skips_second_time(account):
+    before = await get_period_purchases(_db(account, []), uuid.uuid4(), START, END, TODAY)
+    items = [_item(account, "BUY", BUY_DAY), _item(account, "SELL", SELL_DAY)]
+    counts, saved = await _confirm(account, [], *items)
+    assert counts == (2, 0)
+    assert [(r.side, float(r.qty), r.trade_date, r.estimated_on) for r in saved] == [
+        ("BUY", 10, BUY_DAY, BUY_DAY),
+        ("SELL", 5, SELL_DAY, SELL_DAY),
+    ]
+    after = await get_period_purchases(_db(account, saved), uuid.uuid4(), START, END, TODAY)
+    assert after["summary"] == before["summary"]
+    assert after["sell_summary"] == before["sell_summary"]
+    assert {t["source"] for t in after["trades"]} == {SOURCE_MANUAL}
+    assert after["items"][0]["source"] == SOURCE_MANUAL
+
+    counts, saved_again = await _confirm(account, saved, *items)
+    assert counts == (0, 2)
+    assert saved_again == []
+
+
+async def test_same_estimate_twice_in_one_request_saved_once(account):
+    item = _item(account, "BUY", BUY_DAY)
+    counts, saved = await _confirm(account, [], item, item)
+    assert counts == (1, 1)
+    assert len(saved) == 1
+
+
+async def test_edited_confirmation_replaces_estimate(account):
+    """날짜를 지난달로, 수량을 다르게 고쳐도 추정이 되살아나지 않는다. 매도 추정은 그대로 남는다."""
+    edited = _item(account, "BUY", BUY_DAY, trade_date=date(2026, 9, 1), qty=8, price_krw=79_000, notes="실제")
+    _, saved = await _confirm(account, [], edited)
+    assert (saved[0].qty, saved[0].price_krw, saved[0].notes, saved[0].estimated_qty) == (8, 79_000, "실제", 10)
+    out = await get_period_purchases(_db(account, saved), uuid.uuid4(), START, END, TODAY)
+    assert [(t["side"], t["source"]) for t in out["trades"]] == [("SELL", SOURCE_ESTIMATED)]
+
+
+async def test_unpriced_estimate_needs_price(account):
+    def _unpriced():
+        db = _db(account, [])
+        results = list(db.execute.side_effect)
+        for p in results[3].scalars.return_value.all.return_value:
+            p.current_price = None
+        db.execute.side_effect = [_result(), *results]
+        return db
+
+    assert await confirm_estimates(_unpriced(), uuid.uuid4(), [_item(account, "SELL", SELL_DAY)], TODAY) == (0, 1)
+    priced = _item(account, "SELL", SELL_DAY, price_krw=91_000)
+    assert await confirm_estimates(_unpriced(), uuid.uuid4(), [priced], TODAY) == (1, 0)
