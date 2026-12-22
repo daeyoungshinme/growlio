@@ -56,6 +56,14 @@ def monthly_trend_mock():
 
 
 class TestRunMonthlyReport:
+    @pytest.fixture(autouse=True)
+    def _fixed_today(self):
+        """실행 날짜를 1월이 아닌 날로 고정한다 — 1월엔 지난해 배당·입금을 다시 집계하는데(`_report_year_figures`,
+        따로 테스트함) 여기 가짜 세션은 모든 조회에 같은 행을 돌려줘 1월 한 달 내내 실패했다(plans/242).
+        1월 경로를 보는 테스트는 안에서 다시 덮어쓴다."""
+        with patch("app.jobs.monthly_report.today_kst", return_value=date(2026, 12, 2)):
+            yield
+
     @pytest.mark.asyncio
     async def test_skips_before_aggregation_when_email_not_configured(self):
         """메일 미설정이면 유저 조회·대시보드 집계 전에 끝낸다 — catch-up이 매시간 헛돌지 않게(plans/115 A6)."""
