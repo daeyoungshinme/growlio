@@ -389,14 +389,24 @@ class TestSyncFetchDividendMonths:
 
         assert result == []
 
-    def test_exception_returns_empty(self, override_settings):
-        """예외 시 빈 리스트 반환."""
+    def test_exception_returns_none(self, override_settings):
+        """예외는 "배당 이력 없음"([])이 아니라 실패(None) — 호출부가 7일 굳히지 않게(plans/243)."""
         with patch("yfinance.Ticker", side_effect=Exception("network")):
             from app.services.dividend.sync_sources import sync_fetch_dividend_months
 
             result = sync_fetch_dividend_months("INVALID")
 
-        assert result == []
+        assert result is None
+
+    def test_circuit_open_returns_none(self, override_settings):
+        from app.services.dividend import sync_sources
+
+        with (
+            patch.object(sync_sources.yahoo_circuit, "is_available", return_value=False),
+            patch("yfinance.Ticker") as ticker,
+        ):
+            assert sync_sources.sync_fetch_dividend_months("AAPL") is None
+        ticker.assert_not_called()
 
     def test_calendar_with_dates_adjusts_offset(self, override_settings):
         """calendar에 ex/pay date 있으면 offset 계산."""

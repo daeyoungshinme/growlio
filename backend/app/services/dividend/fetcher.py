@@ -184,8 +184,10 @@ async def _fetch_from_network(
     kis_creds: dict | None,
     dart_key: str,
 ) -> tuple[float, float, str | None, list[int], bool, bool, bool]:
-    """네트워크 소스 전체 체인. (yield_decimal, dps, ex_div_date, months, need_months_fetch, answered,
+    """네트워크 소스 전체 체인. (yield_decimal, dps, ex_div_date, months, months_failed, answered,
     fallback_failed) 반환.
+
+    months_failed: 배당월 조회가 실패했고 대신 쓸 Naver 기준월도 없어 빈 목록인지 — 호출부가 짧게만 기억한다.
 
     answered: 주 소스(Naver ETF·Yahoo) 중 하나라도 예외 없이 응답했는지 — 0이 "배당 없음"인지 "조회 실패"인지 가른다.
     fallback_failed: 국내 후속 소스(KIS)나 Naver 중 예외로 끝난 게 있는지 — 있으면 "배당 없음"을 짧게만 기억한다.
@@ -227,13 +229,16 @@ async def _fetch_from_network(
             # ETF 분배금은 Naver만 안다 — 장애 중의 0을 하루 동안 "배당 없음"으로 굳히지 않는다
             fallback_failed = fallback_failed or naver_failed
 
+    months_failed = False
     if need_months_fetch:
-        months = await run_yf_bounded(sync_fetch_dividend_months, yahoo_sym)
+        fetched = await run_yf_bounded(sync_fetch_dividend_months, yahoo_sym)
+        months = fetched or []
         if not months:
             # Naver는 올해 분배 **기준월**만 준다 — 지급은 다음 달. 연초엔 몇 달뿐이라 Yahoo 이력이 없을 때만 쓴다
             months = sorted(m % 12 + 1 for m in record_months)
+        months_failed = fetched is None and not months
 
-    return yield_decimal, dps, ex_dividend_date, months, need_months_fetch, answered, fallback_failed
+    return yield_decimal, dps, ex_dividend_date, months, months_failed, answered, fallback_failed
 
 
 # ── 공개 API ────────────────────────────────────────────────────
@@ -298,7 +303,7 @@ async def fetch_ticker_dividend_info(
             dps,
             ex_dividend_date,
             months,
-            need_months_fetch,
+            months_failed,
             answered,
             fallback_failed,
         ) = await _fetch_from_network(
@@ -316,7 +321,9 @@ async def fetch_ticker_dividend_info(
         )
 
     if months_uncached:
-        await cache.setex(months_cache_key, TTL_DIVIDEND_MONTHS, json.dumps(months))
+        # 실패한 빈 배당월을 7일 굳히면 월별 예상 배당에서 그 종목이 통째로 빠진다(plans/243)
+        months_ttl = TTL_DIVIDEND_NO_DIVIDEND_UNCERTAIN if months_failed else TTL_DIVIDEND_MONTHS
+        await cache.setex(months_cache_key, months_ttl, json.dumps(months))
 
     if dps > 0 or yield_decimal > 0:
         await cache.setex(info_cache_key, TTL_DIVIDEND_INFO, json.dumps({"dps": dps, "yield_decimal": yield_decimal}))

@@ -325,3 +325,53 @@ async def test_recommendation_yields_use_etf_source_then_yahoo(mock_cache, overr
         result = await common._fetch_dividend_yields(mock_cache, [(t, "KOSPI") for t in naver])
     assert result == {("489250", "KOSPI"): pytest.approx(3.0), ("005930", "KOSPI"): pytest.approx(0.7)}
     assert save.await_count == 2
+
+
+class TestDividendMonthsFailure:
+    """배당월 조회 실패를 7일 동안 "배당월 없음"으로 굳히지 않는다(plans/243)."""
+
+    async def _run(self, cache, ticker, market, naver, months):
+        with (
+            patch("app.services.dividend.fetcher.sync_naver_etf_dividend_info", return_value=naver),
+            patch(
+                "app.services.dividend.fetcher.sync_yahoo_dividend_info",
+                return_value={"dps": 1.0, "dividend_yield": 0.02},
+            ),
+            patch("app.services.dividend.fetcher.fetch_dart_dividend", new=AsyncMock(return_value=None)),
+            patch("app.services.dividend.fetcher.sync_fetch_dividend_months", return_value=months),
+        ):
+            return await _call_fetcher(ticker, market, cache)
+
+    @staticmethod
+    def _months_ttl(cache) -> tuple[int, list[int]]:
+        from app.utils.cache_keys import dividend_months_key
+
+        call = next(c for c in cache.setex.call_args_list if c.args[0] == dividend_months_key("AAPL", "NASDAQ"))
+        return call.args[1], json.loads(call.args[2])
+
+    @pytest.mark.asyncio
+    async def test_failed_months_cached_briefly(self, mock_cache, override_settings):
+        from app.utils.cache_keys import TTL_DIVIDEND_NO_DIVIDEND_UNCERTAIN
+
+        result = await self._run(mock_cache, "AAPL", "NASDAQ", _EMPTY_NAVER, None)
+        assert result[2] == []
+        assert self._months_ttl(mock_cache) == (TTL_DIVIDEND_NO_DIVIDEND_UNCERTAIN, [])
+
+    @pytest.mark.asyncio
+    async def test_no_history_cached_for_a_week(self, mock_cache, override_settings):
+        """정상 응답한 "이력 없음"은 지금처럼 오래 기억한다."""
+        from app.utils.cache_keys import TTL_DIVIDEND_MONTHS
+
+        await self._run(mock_cache, "AAPL", "NASDAQ", _EMPTY_NAVER, [])
+        assert self._months_ttl(mock_cache) == (TTL_DIVIDEND_MONTHS, [])
+
+    @pytest.mark.asyncio
+    async def test_failed_yahoo_with_naver_months_is_kept(self, mock_cache, override_settings):
+        """Yahoo가 실패해도 Naver 기준월로 채웠으면 그 값을 평소대로 저장한다."""
+        from app.utils.cache_keys import TTL_DIVIDEND_MONTHS, dividend_months_key
+
+        naver = {"dps": 372.0, "dividend_yield": 0.03, "dividend_months": [3, 6]}
+        result = await self._run(mock_cache, "489250", "KOSPI", naver, None)
+        assert result[2] == [4, 7]
+        call = next(c for c in mock_cache.setex.call_args_list if c.args[0] == dividend_months_key("489250", "KOSPI"))
+        assert (call.args[1], json.loads(call.args[2])) == (TTL_DIVIDEND_MONTHS, [4, 7])

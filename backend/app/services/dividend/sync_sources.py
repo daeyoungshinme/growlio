@@ -186,12 +186,16 @@ def sync_naver_etf_index_region(ticker: str) -> str | None:
         return None
 
 
-def sync_fetch_dividend_months(yahoo_symbol: str) -> list[int]:
-    """과거 2년 배당락일에서 지급월 추출. calendar로 ex-date/payment-date 오프셋 보정."""
+def sync_fetch_dividend_months(yahoo_symbol: str) -> list[int] | None:
+    """과거 2년 배당락일에서 지급월 추출. calendar로 ex-date/payment-date 오프셋 보정.
+
+    조회 실패(서킷 차단·예외)는 None — 빈 목록("배당 이력 없음")과 구분해야 호출부가 실패를 7일 동안
+    굳히지 않는다(plans/243).
+    """
     import yfinance as yf
 
     if not yahoo_circuit.is_available():
-        return []
+        return None
 
     try:
         t = yf.Ticker(yahoo_symbol)
@@ -223,4 +227,4 @@ def sync_fetch_dividend_months(yahoo_symbol: str) -> list[int]:
     except Exception as e:
         logger.warning("yfinance_dividend_months_failed", symbol=yahoo_symbol, error=str(e))
         yahoo_circuit.record_failure()
-        return []
+        return None
