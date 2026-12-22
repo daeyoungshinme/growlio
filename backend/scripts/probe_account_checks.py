@@ -55,6 +55,17 @@ def judge_delta(delta: float, expected: float) -> str:
     return UNCLEAR
 
 
+def deposit_match_verdict(light: float | None, stored: float | None) -> str:
+    """경량 조회 달러와 저장된 동기화 값. 응답에 칸이 없으면(None) "다름"이 아니라 비교 불가다(2026-12-22 실측)."""
+    if light is None:
+        return "응답에 달러 칸이 없어 비교 불가 — 동기화도 같은 칸을 읽으므로 달러가 확정되지 않는다"
+    if stored is None:
+        return "저장된 동기화 값이 없어 비교 불가"
+    if abs(float(stored) - light) < 0.01:
+        return "같음"
+    return "다름 — 동기화 뒤 달러가 움직였는지 먼저 보고, 그대로면 경량 조회를 고친다"
+
+
 def nasd_overlap(per_exchange: dict[str, list[str]]) -> list[str]:
     """NASD 응답에 NYSE·AMEX 응답 종목이 다시 나오는지(실전 NASD = 미국 전체, plans/109)."""
     others = set(per_exchange.get("NYSE", [])) | set(per_exchange.get("AMEX", []))
@@ -154,11 +165,7 @@ async def _kis(account, db, cache, *, run_checks: bool) -> dict[str, float | Non
 
     print("\n[124] 경량 달러 예수금 = 동기화 값")
     print(f"  경량 조회 {light} / 저장된 동기화 값 {account.deposit_usd} (확정 시각 {account.deposit_usd_synced_at})")
-    _print_verdict(
-        "같음"
-        if light is not None and account.deposit_usd is not None and abs(float(account.deposit_usd) - light) < 0.01
-        else "다름 — 동기화 뒤 달러가 움직였는지 먼저 보고, 그대로면 경량 조회를 고친다"
-    )
+    _print_verdict(deposit_match_verdict(light, account.deposit_usd))
 
     print("\n[109] NYSE 종목 이중 집계·frcr_dncl_amt_2 응답")
     tr_id = TR_OVERSEAS_BALANCE_MOCK if account.is_mock_mode else TR_OVERSEAS_BALANCE_REAL
