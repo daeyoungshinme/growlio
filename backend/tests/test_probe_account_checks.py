@@ -43,6 +43,14 @@ def test_judge_delta_relative_tolerance_on_large_amounts():
     assert probe.judge_delta(9_700.0, 10_000.0) == probe.UNCLEAR
 
 
+def test_deposit_match_verdict_missing_field_is_not_mismatch():
+    # KIS 해외잔고 output2에 frcr_dncl_amt_2가 없으면 경량 조회가 None — "다름"으로 오판하지 않는다
+    assert probe.deposit_match_verdict(None, 0.0).startswith("응답에 달러 칸이 없어")
+    assert probe.deposit_match_verdict(1.0, None).startswith("저장된 동기화 값이 없어")
+    assert probe.deposit_match_verdict(332.86, 332.86) == "같음"
+    assert probe.deposit_match_verdict(332.86, 300.0).startswith("다름")
+
+
 def test_nasd_overlap():
     per = {"NYSE": ["KO", "SPY"], "AMEX": ["GLD"], "NASDAQ": ["QQQ", "KO", "GLD"]}
     assert probe.nasd_overlap(per) == ["GLD", "KO"]
