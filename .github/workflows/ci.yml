@@ -118,8 +118,10 @@ jobs:
 
       # 차단 단계 — continue-on-error로 두었을 때 69건이 쌓여도 아무도 보지 못했다(계획 57).
       # 수정 버전이 아직 없는 항목은 `--ignore-vuln <ID>`로 사유와 함께 명시적으로 제외한다.
+      # CVE-2026-137940(GHSA-rr9w-vmjp-9cg9): pillow ≤13.0.0 ImageMath 정수 나눗셈 크래시, 수정 버전 없음.
+      #   pykrx→matplotlib 간접 의존이고 앱은 PIL·ImageMath를 쓰지 않는다 — 수정 버전이 나오면 올리고 제외를 지운다.
       - name: Dependency vulnerability check (pip-audit)
-        run: .venv/bin/pip-audit --skip-editable
+        run: .venv/bin/pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
       # 커버리지 게이트 임계값은 pyproject [tool.coverage.report] fail_under 한 곳에서만 관리한다
       - name: Test (pytest + coverage)
