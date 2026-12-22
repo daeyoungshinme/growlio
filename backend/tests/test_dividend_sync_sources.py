@@ -359,8 +359,11 @@ class TestSyncFetchDividendMonths:
 
         mock_ticker = MagicMock()
         mock_ticker.calendar = {}
-        # Create mock dividend index with specific dates
-        idx = pd.DatetimeIndex(["2024-03-15", "2024-06-14", "2024-09-13", "2024-12-13"])
+        # 함수가 "올해 - 2년"부터 보므로 날짜는 올해 기준으로 — 고정 연도는 해가 바뀌면 창 밖으로 밀린다(plans/242)
+        from app.utils.kst import today_kst
+
+        y = today_kst().year - 1
+        idx = pd.DatetimeIndex([f"{y}-03-15", f"{y}-06-14", f"{y}-09-13", f"{y}-12-13"])
         mock_ticker.dividends = pd.Series([500.0, 500.0, 500.0, 500.0], index=idx)
 
         with patch("yfinance.Ticker", return_value=mock_ticker):
