@@ -78,7 +78,7 @@ class _RoundedWeights:
 
     def complete_to_100(self) -> None:
         """합계 100을 맞춘다. 범위 안에서 못 맞추면 합계를 우선한다 — 자산군 범위는 호출부가 최종 검증한다."""
-        diff = round(100 - sum(i["weight"] for i in self.items), 1)
+        diff: float = round(100 - sum(i["weight"] for i in self.items), 1)
         if abs(diff) >= 0.05:
             diff = self.shift(diff, self.by_weight)
         if abs(diff) >= 0.05:
