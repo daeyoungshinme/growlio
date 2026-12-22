@@ -76,7 +76,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # backend/Dockerfile의 uv 이미지 태그와 같게 — 미지정이면 최신 uv라 이미지와 lock 해석이 갈라질 수 있다
-          version: "0.13.15" # uv-version
+          version: "0.14.0" # uv-version
           enable-cache: true
           cache-dependency-glob: "backend/uv.lock"
 
@@ -119,7 +119,8 @@ jobs:
       # 차단 단계 — continue-on-error로 두었을 때 69건이 쌓여도 아무도 보지 못했다(계획 57).
       # 수정 버전이 아직 없는 항목은 `--ignore-vuln <ID>`로 사유와 함께 명시적으로 제외한다.
       - name: Dependency vulnerability check (pip-audit)
-        run: .venv/bin/pip-audit --skip-editable
+        # CVE-2026-137940(pillow ImageMath 정수 나눗셈 오버플로, 수정 버전 없음): pykrx→matplotlib 간접 의존이고 앱은 PIL을 직접 쓰지 않는다 — 수정 버전이 나오면 제외를 지운다
+        run: .venv/bin/pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
       # 커버리지 게이트 임계값은 pyproject [tool.coverage.report] fail_under 한 곳에서만 관리한다
       - name: Test (pytest + coverage)
