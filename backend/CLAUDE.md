@@ -106,7 +106,7 @@ core/
   job_runner.py report_job_failure · report_handled_failure(스택 없는 capture — 자격증명 지역변수 보호) · run_per_user. **`except`+`logger.error`만으로는 Sentry에 안 간다**(structlog는 stdlib logging 미경유)
   logging.py    structlog 시크릿 redact. **응답·DB·알림에 예외 사유는 str(e) 대신 public_error_message(e)**(계좌번호 유출 방지). 마스킹은 utils/masking.py
   cache_store.py in-memory TTL 캐시. `__bool__`은 항상 참(빈 store가 falsy면 `if cache:`가 쓰기를 건너뜀). **프로세스 로컬** — 인스턴스 2개↑면 무효화 미전파(단일 전제)
-kis/            **해외 거래소 코드 체계가 둘**: 주문/잔고 NASD/NYSE/AMEX vs 시세 NAS/NYS/AMS. **잔고의 NASD는 실전=미국 전체, 모의=나스닥** — ticker로 중복 제거.
+kis/            **달러 예수금은 체결기준현재잔고(`CTRP6504R`) `output2`의 USD 행** — 해외잔고(`TTTS3012R`) `output2`엔 매입·손익 합계뿐(외화예수금 칸 없음). **해외 거래소 코드 체계가 둘**: 주문/잔고 NASD/NYSE/AMEX vs 시세 NAS/NYS/AMS. **잔고의 NASD는 실전=미국 전체, 모의=나스닥** — ticker로 중복 제거.
                 NYSE Arca ETF(SPY·VOO 등)를 AMEX로 분류 → `exchange_master.resolve_kis_overseas_market()`로 주문·시세 직전 보정(키움은 무보정)
                 `rights.py` 국내 배당(권리현황 `CTRGA011R`)은 **기간이 권리 기준일 기준** — 지급일로 거르려면 앞을 150일 더 읽는다. 입출금·해외 배당 계좌 조회 TR은 없다
 kiwoom/         rate limit 4/s, return_code=5 = rate limit. `history.py` 거래내역(kt00015·ust21100 `tp=1`)은 유형을 적요 `rmrk_nm`, 방향을 `io_tp`로 가른다 — 거래종류명 "입출금"엔 "출금"이 들어 있어 쓰면 입금이 출금이 된다. 미국 금액은 `fc_*` 칸(원화 칸 0). 환전(`forex.py`)은 kt00015 `tp=F` — 1년 이내씩, 연달아 부르면 429라 1초 간격. 문구 확인은 `scripts/probe_broker_transactions.py`. 실계좌 확인 목록(remaining-tasks P1)의 조회·매매 전후 판정은 `scripts/probe_account_checks.py`

@@ -3,7 +3,7 @@
 해외 매수 leg를 실행하기 직전에 실행 계좌의 **실시간** 외화(USD) 예수금을 조회해 필요한 달러와 비교한다.
 동기화 값(`AssetAccount.deposit_usd`)은 하루 1회라 환전 직후 상태를 모른다 — 그래서 증권사를 직접 조회한다.
 
-- KIS: 해외잔고 `output2.frcr_dncl_amt_2`(외화예수금), 키움: 예수금 `fc_entra`(USD) — 둘 다 각 클라이언트가
+- KIS: 체결기준현재잔고 `output2[USD].frcr_dncl_amt_2`(외화예수금), 키움: 예수금 `fc_entra`(USD) — 둘 다 각 클라이언트가
   `deposit_usd`로 정규화한다.
 - 키움 원화주문 계좌(`AssetAccount.krw_overseas_order`)는 원화 매수여력(kt00001)을 실환율로 달러 환산해 더한다 —
   증권사가 부족분을 원화로 결제하므로 달러만 보면 "환전 대기"로 잘못 막는다. 실환율이 없으면 미확인.

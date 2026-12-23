@@ -58,8 +58,21 @@ def _overseas_response(ticker: str) -> dict:
                 "evlu_pfls_rt": "10",
             }
         ],
-        "output2": {"frcr_dncl_amt_2": "50"},
+        # 해외잔고(TTTS3012R) output2는 매입·손익 합계뿐 — 외화예수금 칸이 없다(plans/250)
+        "output2": {"frcr_pchs_amt1": "300"},
     }
+
+
+def _present_response(usd: str | None = "50", *, extra_rows: list[dict] | None = None) -> dict:
+    """체결기준현재잔고(CTRP6504R) 응답 — output2는 통화별 행."""
+    rows = list(extra_rows or [])
+    if usd is not None:
+        rows.append({"crcy_cd": "USD", "frcr_dncl_amt_2": usd, "frcr_drwg_psbl_amt_1": usd})
+    return {"output1": [], "output2": rows, "output3": {}}
+
+
+def _is_present_balance(kwargs) -> bool:
+    return "WCRC_FRCR_DVSN_CD" in kwargs["params"]
 
 
 class TestKisOverseasBalance:
@@ -68,6 +81,8 @@ class TestKisOverseasBalance:
         from app.kis.balance import get_overseas_balance
 
         async def _fake(*args, **kwargs):
+            if _is_present_balance(kwargs):
+                return _present_response("50")
             return _overseas_response(kwargs["params"]["OVRS_EXCG_CD"])
 
         with patch("app.kis.balance.kis_request", side_effect=_fake):
@@ -75,6 +90,22 @@ class TestKisOverseasBalance:
 
         assert len(result["positions"]) == 3
         assert result["deposit_usd"] == 50.0
+
+    @pytest.mark.asyncio
+    async def test_deposit_failure_keeps_positions_and_leaves_deposit_unknown(self):
+        """예수금 조회만 실패하면 보유종목은 그대로 두고 달러는 미확인(None) — 기존 저장값을 지우지 않는다."""
+        from app.kis.balance import get_overseas_balance
+
+        async def _fake(*args, **kwargs):
+            if _is_present_balance(kwargs):
+                raise RuntimeError("boom")
+            return _overseas_response(kwargs["params"]["OVRS_EXCG_CD"])
+
+        with patch("app.kis.balance.kis_request", side_effect=_fake):
+            result = await get_overseas_balance("k", "s", "t", "12345678", is_mock=False)
+
+        assert len(result["positions"]) == 3
+        assert result["deposit_usd"] is None
 
     @pytest.mark.asyncio
     async def test_partial_exchange_failure_raises_instead_of_partial_result(self):
@@ -109,39 +140,59 @@ class TestKisOverseasBalance:
 
 
 class TestKisOverseasDepositUsd:
-    """달러 예수금만 — 거래소당 첫 페이지 1회(plans/124 A)."""
+    """달러 예수금 — 체결기준현재잔고 한 번(plans/250)."""
 
     @pytest.mark.asyncio
-    async def test_first_exchange_value_returns_after_one_call(self):
+    async def test_reads_usd_row_with_one_call(self):
         from app.kis.balance import get_overseas_deposit_usd
 
-        calls: list[str] = []
+        calls: list[tuple[str, dict]] = []
 
-        async def _fake(*args, **kwargs):
-            calls.append(kwargs["params"]["OVRS_EXCG_CD"])
-            assert "tr_cont" not in kwargs["headers"]  # 연속조회 안 함
-            return _overseas_response(kwargs["params"]["OVRS_EXCG_CD"])
+        async def _fake(method, path, **kwargs):
+            calls.append((kwargs["headers"]["tr_id"], kwargs["params"]))
+            return _present_response("1234.56", extra_rows=[{"crcy_cd": "HKD", "frcr_dncl_amt_2": "99"}])
 
         with patch("app.kis.balance.kis_request", side_effect=_fake):
-            assert await get_overseas_deposit_usd("k", "s", "t", "12345678", is_mock=False) == 50.0
+            assert await get_overseas_deposit_usd("k", "s", "t", "12345678", is_mock=False) == 1234.56
         assert len(calls) == 1
+        tr_id, params = calls[0]
+        assert tr_id == "CTRP6504R"
+        assert params["WCRC_FRCR_DVSN_CD"] == "02"  # 외화 기준 — 원화 기준이면 원화 금액이 온다
+        assert params["NATN_CD"] == "840"
 
     @pytest.mark.asyncio
-    async def test_zero_checks_next_exchange_like_full_balance(self):
+    async def test_mock_account_uses_mock_tr(self):
         from app.kis.balance import get_overseas_deposit_usd
 
-        responses = [{"output2": {"frcr_dncl_amt_2": "0"}}, {"output2": {"frcr_dncl_amt_2": "12.5"}}]
-        with patch("app.kis.balance.kis_request", side_effect=responses):
-            assert await get_overseas_deposit_usd("k", "s", "t", "12345678", is_mock=False) == 12.5
+        tr_ids: list[str] = []
+
+        async def _fake(method, path, **kwargs):
+            tr_ids.append(kwargs["headers"]["tr_id"])
+            return _present_response("0")
+
+        with patch("app.kis.balance.kis_request", side_effect=_fake):
+            assert await get_overseas_deposit_usd("k", "s", "t", "12345678", is_mock=True) == 0.0
+        assert tr_ids == ["VTRP6504R"]
 
     @pytest.mark.asyncio
-    async def test_all_zero_returns_zero_and_missing_returns_none(self):
+    @pytest.mark.parametrize(
+        ("output2", "expected"),
+        [
+            ([{"crcy_cd": "USD", "frcr_dncl_amt_2": "0"}], 0.0),
+            ({"crcy_cd": "USD", "frcr_dncl_amt_2": "7.5"}, 7.5),  # 단일 객체로 와도 읽는다
+            ([{"crcy_cd": " usd ", "frcr_dncl_amt_2": "3"}], 3.0),
+            ([], None),  # USD 행 없음 — 미확인(0으로 확정하지 않는다)
+            ([{"crcy_cd": "HKD", "frcr_dncl_amt_2": "5"}], None),
+            ([{"crcy_cd": "USD", "frcr_dncl_amt_2": ""}], None),
+            ([{"crcy_cd": "USD"}], None),
+            (None, None),
+        ],
+    )
+    async def test_parse_cases(self, output2, expected):
         from app.kis.balance import get_overseas_deposit_usd
 
-        with patch("app.kis.balance.kis_request", return_value={"output2": {"frcr_dncl_amt_2": "0"}}):
-            assert await get_overseas_deposit_usd("k", "s", "t", "12345678", is_mock=False) == 0.0
-        with patch("app.kis.balance.kis_request", return_value={"output2": {}}):
-            assert await get_overseas_deposit_usd("k", "s", "t", "12345678", is_mock=False) is None
+        with patch("app.kis.balance.kis_request", return_value={"output2": output2}):
+            assert await get_overseas_deposit_usd("k", "s", "t", "12345678", is_mock=False) == expected
 
     @pytest.mark.asyncio
     async def test_error_propagates(self):
@@ -291,6 +342,8 @@ class TestKisOverseasRealAccountSemantics:
         from app.kis.balance import get_overseas_balance
 
         async def _fake(*args, **kwargs):
+            if _is_present_balance(kwargs):
+                return by_exchange.get("PRESENT", _present_response(None))
             return by_exchange[kwargs["params"]["OVRS_EXCG_CD"]]
 
         with patch("app.kis.balance.kis_request", new=AsyncMock(side_effect=_fake)):
@@ -323,8 +376,7 @@ class TestKisOverseasRealAccountSemantics:
     @pytest.mark.asyncio
     async def test_deposit_field_when_present_is_used(self):
         empty = self._response([])
-        with_deposit = self._response([], {"frcr_dncl_amt_2": "50"})
-        result = await self._balance({"NYSE": empty, "AMEX": with_deposit, "NASD": empty})
+        result = await self._balance({"NYSE": empty, "AMEX": empty, "NASD": empty, "PRESENT": _present_response("50")})
 
         assert result["deposit_usd"] == 50.0
 
