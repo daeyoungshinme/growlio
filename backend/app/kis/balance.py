@@ -272,11 +272,16 @@ async def get_overseas_balance(
 
 
 def _parse_deposit_usd(data: dict[str, Any]) -> float | None:
-    """체결기준현재잔고 응답의 USD 행 `frcr_dncl_amt_2`(외화예수금액2). USD 행·필드가 없으면 None(미확인).
+    """체결기준현재잔고 응답의 USD 행 `frcr_dncl_amt_2`(외화예수금액2).
 
-    `output2`는 통화별 행 목록이다(단일 객체로 오는 경우도 받는다).
+    `output2`는 **외화를 가진 통화만** 행으로 온다 — 외화가 없는 계좌는 빈 목록(2026-12-23 실계좌 8개 확인,
+    합계 `output3`의 외화 사용가능금액도 0). 그래서 정상 응답에 USD 행이 없으면 0으로 확정한다.
+    `output2` 칸 자체가 없거나 USD 행의 값이 비면 None(미확인 — 0으로 덮으면 저장값을 지운다).
+    단일 객체로 와도 받는다.
     """
-    rows = data.get("output2") or []
+    rows = data.get("output2")
+    if rows is None:
+        return None
     if isinstance(rows, dict):
         rows = [rows]
     for row in rows:
@@ -286,7 +291,7 @@ def _parse_deposit_usd(data: dict[str, Any]) -> float | None:
         if raw_deposit in (None, ""):
             return None
         return float(raw_deposit)
-    return None
+    return 0.0
 
 
 async def get_overseas_deposit_usd(
@@ -299,7 +304,7 @@ async def get_overseas_deposit_usd(
 ) -> float | None:
     """해외 달러 예수금 — 체결기준현재잔고(CTRP6504R) 한 번(plans/250).
 
-    외화 기준(`WCRC_FRCR_DVSN_CD=02`)·미국 전체로 조회해 통화별 행 중 USD를 읽는다. 실패는 그대로 raise
+    외화 기준(`WCRC_FRCR_DVSN_CD=02`)·미국 전체로 조회해 통화별 행 중 USD를 읽는다(행이 없으면 0). 실패는 그대로 raise
     (호출부가 미확인으로 처리).
     """
     cano, acnt_prdt_cd = split_account_no(account_no)
