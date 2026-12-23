@@ -120,7 +120,10 @@ class TossProvider(BrokerProvider):
         )
 
         if usd_positions:
-            enriched = {p["ticker"]: p for p in await enrich_overseas_positions(usd_positions, cache)}
+            enriched = {
+                p["ticker"]: p
+                for p in await enrich_overseas_positions(usd_positions, cache, db=db, user_id=account.user_id)
+            }
             raw_positions = [enriched.get(p["ticker"], p) if p.get("currency") == "USD" else p for p in raw_positions]
         positions = [raw_to_position(p, usd_krw_rate) for p in raw_positions]
 

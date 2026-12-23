@@ -121,7 +121,7 @@ providers/
   http_client.py broker_request(retry_on_request_error=False)는 주문·취소 접수 전용 — 응답 유실 시 중복 주문 방지(5xx도 재시도 안 함).
                 잔고 연속조회 **상한 도달·연속키 반복 시 부분 목록 대신 raise**(부분 결과는 나머지 보유를 "매도됨"으로 만듦)
   base.py · kis_/kiwoom_/toss_/meritz_/manual_provider.py · _token_cache · _retry · _fx_history · _overseas_cache · _error_mapping
-  _overseas_name_enrichment.py  시장 미확정 시 NASDAQ 폴백 — 키움 주문 오라우팅 위험이라 1h만 캐시
+  _overseas_name_enrichment.py  시장 미확정 시 **같은 사용자 현재 보유에 저장된 시장 → NASDAQ** 폴백(`db`·`user_id`를 넘겨야 저장값을 본다 — 메모리 캐시는 재시작에 사라진다) — 키움 주문 오라우팅 위험이라 1h만 캐시
 utils/
   cache_keys.py · cache_invalidation.py  SCAN 패턴이 cache_keys 빌더 포맷과 맞아야 함(드리프트 테스트가 검사)
   durable_state.py    재시작에도 유지할 상태(Postgres). 다중 프로세스 선점은 claim_durable()(get→set은 경합)

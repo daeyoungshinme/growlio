@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -157,7 +157,10 @@ class TestKiwoomProviderSync:
                 new=AsyncMock(return_value=(None, None)),
             ),
         ):
-            result = await provider.sync(account, db=AsyncMock(), cache=mock_cache)
+            # 저장된 시장 조회(plans/257) — 이 사용자에 저장된 AAPL 시장이 없다
+            db = AsyncMock()
+            db.execute = AsyncMock(return_value=MagicMock(all=lambda: []))
+            result = await provider.sync(account, db=db, cache=mock_cache)
 
         # domestic(1,000,000 + 100,000) + overseas(1,000*1300=1,300,000 + 100*1300=130,000)
         assert result.total_value_krw == 1_100_000.0 + 1_300_000.0 + 130_000.0

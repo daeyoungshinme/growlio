@@ -140,7 +140,9 @@ class MeritzProvider(BrokerProvider):
             cache, needs_usd=bool(overseas["positions"] or overseas.get("deposit_usd") or account.deposit_usd)
         )
 
-        overseas_positions = await enrich_overseas_positions(overseas["positions"], cache)
+        overseas_positions = await enrich_overseas_positions(
+            overseas["positions"], cache, db=db, user_id=account.user_id
+        )
         result = combine_domestic_overseas(
             domestic,
             overseas,
