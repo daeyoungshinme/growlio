@@ -3,7 +3,7 @@
 > 공통 규칙은 `backend/app/services/CLAUDE.md`. 여기엔 **한 줄 요약 + 코드만 봐선 모르는 함정**만 적는다.
 
 **리밸런싱 (`rebalancing/`)**
-- `service.py` — 리밸런싱 추천. 지수 그룹은 그룹 행 하나(`shares_to_trade=None`, 종목별은 `members`). 항목 접근(`_item_attr`)·그룹 행 조립·현재 보유 맵은 `analysis_items.py`
+- `service.py` — 리밸런싱 추천. 지수 그룹은 그룹 행 하나(`shares_to_trade=None`, 종목별은 `members`). 항목 접근(`_item_attr`)·그룹 행 조립·현재 보유 맵은 `analysis_items.py`. 보유의 시장 이름은 **종목·국내/해외가 같은 목표가 하나면 목표 쪽으로 맞춘다**(`align_current_map_to_targets` — 키움 해외는 거래소 미확정 날 NASDAQ으로 저장돼, 안 맞추면 같은 종목이 전량 매수+전량 매도로 갈라진다)
 - `group_expansion.py` — 그룹 행 → 종목 단위 매매 전개. 그룹 차이는 **노출 단위**(멤버 `leverage` 배수). **그룹 행은 수량이 없으므로 수량 기반 소비처를 새로 만들면 반드시 `expand_group_items`/`iter_trade_items`로 펼칠 것**
 - `order_builder.py` — 주문 생성 공용(AUTO·원클릭·플랜). 시장 게이트 단일 판정 `is_market_signal_blocking_auto_mode`(CAUTIOUS=RED, STRICT=YELLOW·RED, TACTICAL=같은 포트폴리오 확정 국면 RISK_OFF면 매수 보류 — 호출부는 `tactical_regime_for_gate()` 결과를 함께 넘긴다). `clamp_orders_to_max_value()` 1건당 상한, `drop_orders_below_min_value()` 알림 최소 거래액(**정액 적립에는 적용 안 함**, 알림 메일 미리보기도 플랜과 같은 순서로 경계·최소액 반영). 방법론 `docs/plans/21-market-signal-methodology.md`
 - `plan_service.py` — AUTO 2단계 플랜 진입점, 하위 3모듈 심볼 재노출. **테스트 patch는 `plan_service.X`가 아니라 실제 호출부 서브모듈 경로로**
