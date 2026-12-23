@@ -375,3 +375,41 @@ class TestDividendMonthsFailure:
         assert result[2] == [4, 7]
         call = next(c for c in mock_cache.setex.call_args_list if c.args[0] == dividend_months_key("489250", "KOSPI"))
         assert (call.args[1], json.loads(call.args[2])) == (TTL_DIVIDEND_MONTHS, [4, 7])
+
+
+class TestPaymentRulePassed:
+    """배당월 조회에 종목 종류별 지급월 규칙을 넘긴다(plans/246)."""
+
+    async def _rule(self, cache, ticker, market, naver):
+        months = patch("app.services.dividend.fetcher.sync_fetch_dividend_months", return_value=[4])
+        with (
+            patch("app.services.dividend.fetcher.sync_naver_etf_dividend_info", return_value=naver),
+            patch(
+                "app.services.dividend.fetcher.sync_yahoo_dividend_info",
+                return_value={"dps": 1.0, "dividend_yield": 0.02},
+            ),
+            patch("app.services.dividend.fetcher.fetch_dart_dividend", new=AsyncMock(return_value=None)),
+            months as fetch_months,
+        ):
+            await _call_fetcher(ticker, market, cache)
+        return fetch_months.call_args.args[1]
+
+    @pytest.mark.asyncio
+    async def test_domestic_stock_uses_stock_rule(self, mock_cache, override_settings):
+        from app.services.dividend.sync_sources import PAYMENT_RULE_KR_STOCK
+
+        naver = {**_EMPTY_NAVER, "not_etf": True, "fetch_failed": False}
+        assert await self._rule(mock_cache, "000660", "KOSPI", naver) == PAYMENT_RULE_KR_STOCK
+
+    @pytest.mark.asyncio
+    async def test_domestic_etf_uses_etf_rule(self, mock_cache, override_settings):
+        from app.services.dividend.sync_sources import PAYMENT_RULE_KR_ETF
+
+        naver = {"dps": 100.0, "dividend_yield": 0.01, "dividend_months": [1, 4, 7, 10]}
+        assert await self._rule(mock_cache, "360200", "KOSPI", naver) == PAYMENT_RULE_KR_ETF
+
+    @pytest.mark.asyncio
+    async def test_us_uses_us_rule(self, mock_cache, override_settings):
+        from app.services.dividend.sync_sources import PAYMENT_RULE_US
+
+        assert await self._rule(mock_cache, "VOO", "NYSE", _EMPTY_NAVER) == PAYMENT_RULE_US
