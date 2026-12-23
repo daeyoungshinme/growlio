@@ -37,15 +37,26 @@ def _item(ticker: str, diff: float, *, market: str = "KOSPI", group_key: str | N
 class TestDriftSignature:
     def test_keys_by_market_ticker_and_group(self):
         sig = drift_signature([_item("005930", 6.123), _item("QQQ", -7.0, market="NASDAQ", group_key="NDX")])
-        assert sig == {"KOSPI:005930": 6.12, "group:NDX": -7.0}
+        assert sig == {"DOMESTIC:005930": 6.12, "group:NDX": -7.0}
 
     def test_item_without_group_attribute(self):
         item = SimpleNamespace(ticker="AAPL", market="NASDAQ", weight_diff_pct=5.5)
-        assert drift_signature([item]) == {"NASDAQ:AAPL": 5.5}
+        assert drift_signature([item]) == {"OVERSEAS:AAPL": 5.5}
 
     def test_encode_decode_roundtrip(self):
-        raw = encode_sent({"KOSPI:005930": 6.1}, TODAY)
-        assert decode_sent(raw) == (TODAY, {"KOSPI:005930": 6.1})
+        raw = encode_sent({"DOMESTIC:005930": 6.1}, TODAY)
+        assert decode_sent(raw) == (TODAY, {"DOMESTIC:005930": 6.1})
+
+    def test_market_name_flicker_same_key(self):
+        """키움 해외 보유가 거래소를 못 찾은 날 NASDAQ으로 바뀌어도 같은 종목(plans/251)."""
+        assert drift_signature([_item("SCHD", -6.0, market="NYSE")]) == drift_signature(
+            [_item("SCHD", -6.0, market="NASDAQ")]
+        )
+
+    def test_decode_normalizes_old_market_keys(self):
+        """248이 저장한 `KOSPI:…`·`NYSE:…` 키도 지금 형식으로 읽는다."""
+        raw = encode_sent({"KOSPI:005930": 6.0, "NYSE:SCHD": -6.0, "group:NDX": 5.0}, TODAY)
+        assert decode_sent(raw) == (TODAY, {"DOMESTIC:005930": 6.0, "OVERSEAS:SCHD": -6.0, "group:NDX": 5.0})
 
     @pytest.mark.parametrize("raw", [None, "", "1", "not json", '{"on": "x", "d": {}}', '{"d": {}}'])
     def test_decode_broken_is_none(self, raw):
@@ -53,35 +64,35 @@ class TestDriftSignature:
 
 
 class TestShouldResend:
-    prev = (date(2026, 12, 22), {"KOSPI:005930": 6.0, "KOSPI:000660": -5.5})
+    prev = (date(2026, 12, 22), {"DOMESTIC:005930": 6.0, "DOMESTIC:000660": -5.5})
 
     def test_first_time_sends(self):
-        assert should_resend_drift(None, {"KOSPI:005930": 6.0}, TODAY) is True
+        assert should_resend_drift(None, {"DOMESTIC:005930": 6.0}, TODAY) is True
 
     def test_same_drift_next_day_suppressed(self):
-        assert should_resend_drift(self.prev, {"KOSPI:005930": 6.5, "KOSPI:000660": -5.8}, TODAY) is False
+        assert should_resend_drift(self.prev, {"DOMESTIC:005930": 6.5, "DOMESTIC:000660": -5.8}, TODAY) is False
 
     def test_fewer_items_suppressed(self):
-        assert should_resend_drift(self.prev, {"KOSPI:005930": 6.0}, TODAY) is False
+        assert should_resend_drift(self.prev, {"DOMESTIC:005930": 6.0}, TODAY) is False
 
     def test_new_item_sends(self):
-        current = {"KOSPI:005930": 6.0, "KOSPI:000660": -5.5, "NASDAQ:QQQ": 5.1}
+        current = {"DOMESTIC:005930": 6.0, "DOMESTIC:000660": -5.5, "OVERSEAS:QQQ": 5.1}
         assert should_resend_drift(self.prev, current, TODAY) is True
 
     def test_growth_2pp_sends(self):
-        assert should_resend_drift(self.prev, {"KOSPI:005930": 8.0, "KOSPI:000660": -5.5}, TODAY) is True
+        assert should_resend_drift(self.prev, {"DOMESTIC:005930": 8.0, "DOMESTIC:000660": -5.5}, TODAY) is True
 
     def test_growth_below_2pp_suppressed(self):
-        assert should_resend_drift(self.prev, {"KOSPI:005930": 7.9, "KOSPI:000660": -5.5}, TODAY) is False
+        assert should_resend_drift(self.prev, {"DOMESTIC:005930": 7.9, "DOMESTIC:000660": -5.5}, TODAY) is False
 
     def test_direction_flip_sends(self):
-        assert should_resend_drift(self.prev, {"KOSPI:005930": -6.0}, TODAY) is True
+        assert should_resend_drift(self.prev, {"DOMESTIC:005930": -6.0}, TODAY) is True
 
     def test_weekly_reminder(self):
-        prev = (date(2026, 12, 16), {"KOSPI:005930": 6.0})
-        assert should_resend_drift(prev, {"KOSPI:005930": 6.0}, TODAY) is True
-        prev = (date(2026, 12, 17), {"KOSPI:005930": 6.0})
-        assert should_resend_drift(prev, {"KOSPI:005930": 6.0}, TODAY) is False
+        prev = (date(2026, 12, 16), {"DOMESTIC:005930": 6.0})
+        assert should_resend_drift(prev, {"DOMESTIC:005930": 6.0}, TODAY) is True
+        prev = (date(2026, 12, 17), {"DOMESTIC:005930": 6.0})
+        assert should_resend_drift(prev, {"DOMESTIC:005930": 6.0}, TODAY) is False
 
 
 async def _run(mock_db, alert, items, store, *, schedule_day=True):
@@ -143,30 +154,38 @@ class TestAlertCheckRepeat:
         store: dict[str, str] = {}
         email = await _run(mock_db, alert, [_item("005930", 6.0)], store)
         email.assert_called_once()
-        assert decode_sent(store[drift_alert_sent_key(alert.id)]) == (TODAY, {"KOSPI:005930": 6.0})
+        assert decode_sent(store[drift_alert_sent_key(alert.id)]) == (TODAY, {"DOMESTIC:005930": 6.0})
 
     async def test_same_drift_as_yesterday_suppressed(self, mock_db):
         """사용자 사례: 매일 09:30 같은 2개 종목 드리프트가 한 달 내내 왔다."""
         alert = _alert()
         key = drift_alert_sent_key(alert.id)
-        store = {key: encode_sent({"KOSPI:005930": 6.0, "KOSPI:000660": -5.5}, date(2026, 12, 22))}
+        store = {key: encode_sent({"DOMESTIC:005930": 6.0, "DOMESTIC:000660": -5.5}, date(2026, 12, 22))}
         email = await _run(mock_db, alert, [_item("005930", 6.3), _item("000660", -5.6)], store)
         email.assert_not_called()
         assert alert.last_triggered_at is None
         assert decode_sent(store[key])[0] == date(2026, 12, 22)  # 기록은 지난번 그대로(7일 재알림 기준)
 
+    async def test_old_format_record_still_suppresses(self, mock_db):
+        """248 배포분 기록(`KOSPI:…`)이 남아 있어도 같은 이탈이면 보내지 않는다(plans/251)."""
+        alert = _alert()
+        key = drift_alert_sent_key(alert.id)
+        store = {key: encode_sent({"KOSPI:005930": 6.0, "NYSE:SCHD": -6.0}, date(2026, 12, 22))}
+        email = await _run(mock_db, alert, [_item("005930", 6.0), _item("SCHD", -6.1, market="NASDAQ")], store)
+        email.assert_not_called()
+
     async def test_new_item_sends(self, mock_db):
         alert = _alert()
         key = drift_alert_sent_key(alert.id)
-        store = {key: encode_sent({"KOSPI:005930": 6.0}, date(2026, 12, 22))}
+        store = {key: encode_sent({"DOMESTIC:005930": 6.0}, date(2026, 12, 22))}
         email = await _run(mock_db, alert, [_item("005930", 6.0), _item("000660", -5.5)], store)
         email.assert_called_once()
-        assert decode_sent(store[key]) == (TODAY, {"KOSPI:005930": 6.0, "KOSPI:000660": -5.5})
+        assert decode_sent(store[key]) == (TODAY, {"DOMESTIC:005930": 6.0, "DOMESTIC:000660": -5.5})
 
     async def test_no_drift_clears_record(self, mock_db):
         alert = _alert()
         key = drift_alert_sent_key(alert.id)
-        store = {key: encode_sent({"KOSPI:005930": 6.0}, date(2026, 12, 22))}
+        store = {key: encode_sent({"DOMESTIC:005930": 6.0}, date(2026, 12, 22))}
         await _run(mock_db, alert, [_item("005930", 1.0)], store)
         assert key not in store
 
@@ -174,7 +193,7 @@ class TestAlertCheckRepeat:
         """주간 정기 보고일은 사용자가 고른 주기라 같은 이탈이어도 보낸다."""
         alert = _alert(schedule_type="WEEKLY")
         key = drift_alert_sent_key(alert.id)
-        store = {key: encode_sent({"KOSPI:005930": 6.0}, date(2026, 12, 22))}
+        store = {key: encode_sent({"DOMESTIC:005930": 6.0}, date(2026, 12, 22))}
         email = await _run(mock_db, alert, [_item("005930", 6.0)], store, schedule_day=True)
         email.assert_called_once()
         assert key in store
@@ -184,7 +203,7 @@ class TestAlertCheckRepeat:
         """BOTH + 주간 일정의 일정 밖 날짜도 매일 이탈을 확인하므로 같은 내용은 억제한다."""
         alert = _alert(schedule_type="WEEKLY")
         key = drift_alert_sent_key(alert.id)
-        store = {key: encode_sent({"KOSPI:005930": 6.0}, date(2026, 12, 22))}
+        store = {key: encode_sent({"DOMESTIC:005930": 6.0}, date(2026, 12, 22))}
         email = await _run(mock_db, alert, [_item("005930", 6.0)], store, schedule_day=False)
         email.assert_not_called()
 
@@ -193,7 +212,7 @@ class TestAlertCheckRepeat:
         alert = _alert()
         alert.trigger_condition = "SCHEDULE_ONLY"
         key = drift_alert_sent_key(alert.id)
-        store = {key: encode_sent({"KOSPI:005930": 6.0}, date(2026, 12, 22))}
+        store = {key: encode_sent({"DOMESTIC:005930": 6.0}, date(2026, 12, 22))}
         email = await _run(mock_db, alert, [_item("005930", 6.0)], store)
         email.assert_called_once()
         assert decode_sent(store[key])[0] == date(2026, 12, 22)
@@ -202,14 +221,14 @@ class TestAlertCheckRepeat:
         alert = _alert()
         alert.trigger_condition = "DRIFT_ONLY"
         key = drift_alert_sent_key(alert.id)
-        store = {key: encode_sent({"KOSPI:005930": 6.0}, date(2026, 12, 22))}
+        store = {key: encode_sent({"DOMESTIC:005930": 6.0}, date(2026, 12, 22))}
         email = await _run(mock_db, alert, [_item("005930", 6.0)], store)
         email.assert_not_called()
 
     async def test_auto_mode_untouched(self, mock_db):
         alert = _alert(mode="AUTO")
         key = drift_alert_sent_key(alert.id)
-        store = {key: encode_sent({"KOSPI:005930": 6.0}, date(2026, 12, 22))}
+        store = {key: encode_sent({"DOMESTIC:005930": 6.0}, date(2026, 12, 22))}
         with patch(
             "app.services.rebalancing.alert_check.is_alert_blocked_by_market_gate", new=AsyncMock(return_value=False)
         ):
