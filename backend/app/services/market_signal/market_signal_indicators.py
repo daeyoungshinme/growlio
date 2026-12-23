@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any
 
@@ -189,6 +190,29 @@ async def fetch_dollar_index_signal() -> dict[str, Any] | None:
         "level": level,
         "date": latest["date"],
         "sub_score": sub_score,
+    }
+
+
+async def fetch_us_kr_short_rate_gap() -> dict[str, Any] | None:
+    """미국 − 한국 3개월 금리(%p) — OECD 월간(FRED `IR3TIB01USM156N`·`IR3TIB01KRM156N`).
+
+    환전 판정의 **참고 줄 전용**(plans/253) — 점수에 쓰지 않는다. 한 쪽이라도 없으면 None.
+    """
+    us_obs, kr_obs = await asyncio.gather(
+        _fred_obs("IR3TIB01USM156N", 3, signal="us_short_rate"),
+        _fred_obs("IR3TIB01KRM156N", 3, signal="kr_short_rate"),
+    )
+    if not us_obs or not kr_obs:
+        return None
+    us = _parse_fred_obs(us_obs)
+    kr = _parse_fred_obs(kr_obs)
+    if not us or not kr:
+        return None
+    return {
+        "us_rate": us[-1]["value"],
+        "kr_rate": kr[-1]["value"],
+        "gap_pp": round(us[-1]["value"] - kr[-1]["value"], 2),
+        "date": min(us[-1]["date"], kr[-1]["date"]),
     }
 
 

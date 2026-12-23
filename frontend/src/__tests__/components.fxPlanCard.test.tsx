@@ -627,3 +627,67 @@ describe("FxPlanCard — 추가 환전 보관 달러 제외(plans/123 후속)", 
     expect(shown[1]).toHaveTextContent("메리츠 $700(직접 입력, 추가 환전 $500 제외)");
   });
 });
+
+describe("FxPlanCard 지금 환전 판정 (plans/253)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(fetchExchangeRateAlerts).mockResolvedValue([]);
+  });
+
+  it("판정 한 줄과 근거·참고 줄을 보여준다", async () => {
+    vi.mocked(fetchFxPlan).mockResolvedValue({
+      ...plan,
+      verdict: {
+        level: "WAIT",
+        reasons: [
+          { kind: "POSITION", text: "1년 중 중간 (하위 50%)", tone: "NEUTRAL" },
+          { kind: "POSITION", text: "5년 중 높은 편 (상위 10%)", tone: "BAD" },
+          {
+            kind: "MACRO",
+            text: "참고: 달러인덱스가 20일 평균보다 +1.8% — 달러 강세",
+            tone: "NEUTRAL",
+          },
+        ],
+        urgent_usd: 0,
+        urgent_reason: null,
+      },
+    });
+    renderWithProviders(<FxPlanCard />);
+    expect(await screen.findByText("급하지 않으면 기다려 보세요")).toBeInTheDocument();
+    expect(screen.getByText("5년 중 높은 편 (상위 10%)")).toBeInTheDocument();
+    expect(screen.getByText(/참고: 달러인덱스/)).toBeInTheDocument();
+    expect(
+      screen.getByText("과거 환율 위치로 본 참고 판정이며 예측이 아닙니다."),
+    ).toBeInTheDocument();
+  });
+
+  it("급한 금액은 판정 위에 따로 보이고 대기 매수 링크는 한 번만 나온다", async () => {
+    vi.mocked(fetchFxPlan).mockResolvedValue({
+      ...plan,
+      waiting_fx_usd: 350,
+      verdict: {
+        level: "GOOD",
+        reasons: [
+          { kind: "URGENT", text: "환전을 기다리는 적립 매수에 $350", tone: "NEUTRAL" },
+          { kind: "POSITION", text: "1년 중 낮은 편 (하위 20%)", tone: "GOOD" },
+        ],
+        urgent_usd: 350,
+        urgent_reason: "환전을 기다리는 적립 매수에 $350",
+      },
+    });
+    renderWithProviders(<FxPlanCard />);
+    expect(await screen.findByText(/환율과\s*상관없이 지금 환전하세요/)).toBeInTheDocument();
+    expect(screen.getByText("나머지는 — 지금 환전 괜찮아요")).toBeInTheDocument();
+    // 급한 사유는 배너에만 — 근거 목록에 다시 쓰지 않는다
+    expect(screen.getAllByText(/환전을 기다리는 적립 매수에 \$350/)).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "대기 중인 매수 보기" })).toHaveLength(1);
+    expect(screen.queryByText(/\$350를 지금/)).toBeNull();
+  });
+
+  it("판정이 없는 옛 응답은 판정 블록 없이 기존 대기 안내를 보인다", async () => {
+    vi.mocked(fetchFxPlan).mockResolvedValue({ ...plan, waiting_fx_usd: 350 });
+    renderWithProviders(<FxPlanCard />);
+    expect(await screen.findByText(/\$350를 지금/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "지금 환전 판정" })).toBeNull();
+  });
+});

@@ -5,6 +5,7 @@ plans/96.
 
 from __future__ import annotations
 
+import datetime as dt
 import math
 import uuid
 from types import SimpleNamespace
@@ -16,6 +17,20 @@ from fastapi.testclient import TestClient
 from app.exceptions import NotFoundError
 from app.services import fx_plan_alerts
 from app.services import fx_plan_service as svc
+
+_REAL_LOAD_FX_MACRO = svc.load_fx_macro
+
+
+@pytest.fixture(autouse=True)
+def _no_upcoming_dca_or_official_fx():
+    """기본값: 다가오는 정액 적립일 없음·공표 환율 없음 — 오늘 날짜·다른 테스트가 채운 모듈 상태에 흔들리지 않게.
+    판정 테스트는 필요한 것만 다시 patch한다(plans/253)."""
+    with (
+        patch.object(svc, "upcoming_run_date", return_value=None),
+        patch.object(svc, "merge_official_rows", return_value=[]),
+        patch.object(svc, "load_fx_macro", new=AsyncMock(return_value=svc.FxMacro())),
+    ):
+        yield
 
 
 def _closes(n=250, start=1300.0, step=0.4):
@@ -535,9 +550,10 @@ async def test_plan_cancels_rate_fetch_when_plan_fails():
         pytest.raises(NotFoundError),
     ):
         await svc.get_fx_plan(_db([_portfolio()]), None, uuid.uuid4(), uuid.uuid4(), 3)
-    assert len(tasks) == 1
+    assert len(tasks) == 2  # 환율 + 거시 참고값(plans/253)
     await asyncio.sleep(0)
     assert tasks[0].cancelled()
+    assert all(t.done() for t in tasks)
 
 
 async def test_load_fx_rate_context_fetches_rate_and_history_concurrently():
@@ -1029,3 +1045,236 @@ async def test_reserved_query_counts_only_upcoming_needs_with_account():
     assert "fx_extra_needs.reserved_account_id IS NOT NULL" in sql
     assert "fx_extra_needs.due_date >=" in sql
     assert date(2026, 11, 11) in stmt.compile().params.values()
+
+
+# ── plans/253 — 지금 환전해도 되나 판정 ─────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("p1", "p3", "p5", "z", "level"),
+    [
+        (20, None, None, 0.0, "GOOD"),
+        (50, None, None, 0.0, "PARTIAL"),
+        (80, None, None, 0.0, "WAIT"),
+        # 1년은 중간이지만 3·5년이 높으면 가중 평균이 67을 넘는다: 0.4×50 + 0.3×95 + 0.3×95 = 77
+        (50, 95, 95, 0.0, "WAIT"),
+        # 장기 하나만 있으면 남은 가중치로 다시 나눈다: (0.4×20 + 0.3×80) / 0.7 = 45.7
+        (20, None, 80, 0.0, "PARTIAL"),
+        (50, None, None, 1.0, "WAIT"),  # 급등 직후 → 기다리는 쪽 한 단계
+        (50, None, None, -1.0, "GOOD"),  # 급락 → 환전 쪽 한 단계
+        (80, None, None, 2.0, "WAIT"),  # 끝단은 그대로
+        (20, None, None, -2.0, "GOOD"),
+        (50, None, None, 0.99, "PARTIAL"),
+    ],
+)
+def test_verdict_level_weights_and_momentum(p1, p3, p5, z, level):
+    assert svc.verdict_level(p1, p3, p5, z) == level
+
+
+def _official_rows(today, years, rate_of):
+    """오늘부터 `years`년 전까지 평일마다 한 줄 — 날짜순."""
+    rows = []
+    d = today - dt.timedelta(days=365 * years)
+    i = 0
+    while d <= today:
+        if d.weekday() < 5:
+            rows.append((d.isoformat(), rate_of(i)))
+            i += 1
+        d += dt.timedelta(days=1)
+    return rows
+
+
+def test_long_percentiles_from_official_rows():
+    today = dt.date(2026, 12, 23)
+    rows = _official_rows(today, 6, lambda i: 1000.0 + i * 0.3)  # 계속 오른 시계열
+    long = svc.compute_long_percentiles(rows, 1400.0, today)
+    assert long[3] is not None
+    assert long[5] is not None
+    # 오르기만 한 시계열에서 짧은 창일수록 현재값이 상대적으로 낮다
+    assert long[3] < long[5]
+
+
+def test_long_percentiles_none_when_history_does_not_cover_window():
+    today = dt.date(2026, 12, 23)
+    rows = _official_rows(today, 4, lambda i: 1300.0)  # 4년치만
+    long = svc.compute_long_percentiles(rows, 1400.0, today)
+    assert long[3] == 100.0
+    assert long[5] is None
+    assert svc.compute_long_percentiles([], 1400.0, today) == {3: None, 5: None}
+
+
+def test_position_level_uses_long_percentiles():
+    """1년 기준 중간이어도 5년 내내 지금보다 낮았으면 기다리는 쪽 — "지금" 비중도 따라 줄어든다."""
+    today = dt.date(2026, 12, 23)
+    pos = svc.compute_fx_position(_closes(), 1400.0)
+    assert pos is not None
+    pos = svc.replace(pos, percentile_1y=50.0, momentum_z=0.0, level="PARTIAL")
+    rows = _official_rows(today, 6, lambda i: 1200.0)
+    long_pos = svc.with_long_percentiles(pos, rows, today)
+    assert (long_pos.percentile_3y, long_pos.percentile_5y) == (100.0, 100.0)
+    assert long_pos.level == "WAIT"
+    tranches = svc.compute_fx_plan(long_pos, 1000.0, 1400.0)
+    assert tranches[0].label == "지금"
+    assert tranches[0].usd == 200.0  # WAIT 20%
+    # 장기 기록이 없으면 1년 판정 그대로
+    assert svc.with_long_percentiles(pos, [], today) is pos
+
+
+@pytest.mark.parametrize(("level", "share"), [("GOOD", 500.0), ("PARTIAL", 340.0), ("WAIT", 200.0)])
+def test_now_share_follows_verdict_level_not_zone(level, share):
+    pos = svc.replace(_pos(zone="CHEAP"), level=level)
+    assert svc.compute_fx_plan(pos, 1000.0, 1400.0)[0].usd == share
+
+
+def test_verdict_reasons_position_divergence_momentum_and_macro():
+    pos = svc.replace(
+        _pos(),
+        percentile_1y=50.0,
+        percentile_3y=80.0,
+        percentile_5y=90.0,
+        momentum_z=1.2,
+        deviation_ma20_pct=2.5,
+        level="WAIT",
+    )
+    verdict = svc.compute_fx_verdict(pos, macro=svc.FxMacro(dollar_index_deviation_pct=1.8, us_kr_rate_gap_pp=1.3))
+    texts = [r.text for r in verdict.reasons]
+    assert verdict.level == "WAIT"
+    assert "1년 중 중간 (하위 50%)" in texts
+    assert "5년 중 높은 편 (상위 10%)" in texts
+    assert any("1년 기준은 중간이지만 5년 기준은 높은 편" in t for t in texts)
+    assert any(r.kind == "MOMENTUM" and r.tone == "BAD" and "+2.5%" in r.text for r in verdict.reasons)
+    macro = [r for r in verdict.reasons if r.kind == "MACRO"]
+    assert [r.tone for r in macro] == ["NEUTRAL", "NEUTRAL"]
+    assert "달러 강세" in macro[0].text
+    assert "미국 단기 금리가 한국보다 1.3%p 높아요" in macro[1].text
+    assert verdict.urgent_usd == 0.0
+    assert verdict.urgent_reason is None
+
+
+def test_verdict_urgent_goes_first_and_does_not_change_level():
+    pos = svc.replace(_pos(zone="EXPENSIVE"), percentile_1y=90.0, level="WAIT")
+    verdict = svc.compute_fx_verdict(pos, 120.0, "환전을 기다리는 적립 매수에 $120")
+    assert verdict.level == "WAIT"
+    assert verdict.reasons[0].kind == "URGENT"
+    assert verdict.urgent_usd == 120.0
+
+
+async def test_plan_includes_verdict_and_macro():
+    macro = svc.FxMacro(dollar_index_deviation_pct=-0.4, us_kr_rate_gap_pp=None)
+    with patch.object(svc, "load_fx_macro", new=AsyncMock(return_value=macro)):
+        result = await _plan(_db([_portfolio()], accounts=[]), closes=_closes())
+    verdict = result["verdict"]
+    assert verdict["level"] in {"GOOD", "PARTIAL", "WAIT"}
+    assert any(r["kind"] == "MACRO" and "평소 수준" in r["text"] for r in verdict["reasons"])
+    assert "_urgent_usd" not in result
+    assert "_urgent_reason" not in result
+
+
+async def test_plan_verdict_none_without_position():
+    result = await _plan(_db([_portfolio()], accounts=[]), closes=None)
+    assert result["position"] is None
+    assert result["verdict"] is None
+
+
+async def test_plan_verdict_survives_macro_failure():
+    with patch.object(svc, "load_fx_macro", new=AsyncMock(side_effect=RuntimeError("fred down"))):
+        result = await _plan(_db([_portfolio()], accounts=[]), closes=_closes())
+    assert result["verdict"] is not None
+    assert not any(r["kind"] == "MACRO" for r in result["verdict"]["reasons"])
+
+
+async def test_plan_early_status_still_has_verdict_without_urgency():
+    result = await _plan(_db([], accounts=[]), closes=_closes())
+    assert result["status"] == "NO_PORTFOLIO"
+    assert result["verdict"] is not None
+    assert result["verdict"]["urgent_usd"] == 0.0
+
+
+async def test_plan_upcoming_fixed_dca_shortfall_is_urgent():
+    """5일 뒤 정액 적립의 해외 몫(100만 × 60% / 1400 = 428.57달러)보다 보유 달러(100)가 적으면 부족분은 지금."""
+    acct = _acct(100.0)
+    today = dt.date(2026, 12, 23)
+    db = _db([_portfolio()], fixed=[(_fixed_alert(1_000_000), acct)], accounts=[acct])
+    with (
+        patch.object(svc, "today_kst", return_value=today),
+        patch.object(svc, "upcoming_run_date", return_value=today + dt.timedelta(days=5)),
+    ):
+        result = await _plan(db, closes=_closes())
+    short = round(1_000_000 * 0.6 / 1400 - 100, 2)
+    assert result["verdict"]["urgent_usd"] == short
+    assert result["verdict"]["urgent_reason"] == f"5일 뒤 적립에 ${short:,.0f} 부족"
+    assert result["tranches"][0]["label"] == "지금"
+    assert result["tranches"][0]["usd"] >= short
+
+
+async def test_plan_far_or_covered_dca_is_not_urgent():
+    today = dt.date(2026, 12, 23)
+    far = _acct(0.0)
+    with (
+        patch.object(svc, "today_kst", return_value=today),
+        patch.object(svc, "upcoming_run_date", return_value=today + dt.timedelta(days=8)),
+    ):
+        db = _db([_portfolio()], fixed=[(_fixed_alert(1_000_000), far)], accounts=[far])
+        result = await _plan(db, closes=_closes())
+    assert result["verdict"]["urgent_usd"] == 0.0
+
+    rich = _acct(1000.0)
+    with (
+        patch.object(svc, "today_kst", return_value=today),
+        patch.object(svc, "upcoming_run_date", return_value=today),
+    ):
+        result = await _plan(
+            _db([_portfolio()], fixed=[(_fixed_alert(1_000_000), rich)], accounts=[rich]), closes=_closes()
+        )
+    assert result["verdict"]["urgent_usd"] == 0.0
+
+
+async def test_load_fx_macro_caches_and_isolates_failures(mock_cache):
+    """한 쪽이 실패해도 다른 값은 쓰고, 덜 받은 결과는 짧게만 캐시한다."""
+    from app.utils.cache_keys import TTL_FX_MACRO_DEGRADED, fx_macro_key
+
+    store: dict[str, str] = {}
+
+    async def setex(key, ttl, value):
+        store[key] = value
+
+    mock_cache.setex = AsyncMock(side_effect=setex)
+    mock_cache.get = AsyncMock(side_effect=lambda key: store.get(key))
+    with (
+        patch(
+            "app.services.market_signal.market_signal_indicators.fetch_dollar_index_signal",
+            new=AsyncMock(return_value={"deviation_pct": 2.0}),
+        ),
+        patch(
+            "app.services.market_signal.market_signal_indicators.fetch_us_kr_short_rate_gap",
+            new=AsyncMock(side_effect=RuntimeError("boom")),
+        ),
+    ):
+        macro = await _REAL_LOAD_FX_MACRO(mock_cache)
+    assert macro == svc.FxMacro(dollar_index_deviation_pct=2.0, us_kr_rate_gap_pp=None)
+    assert mock_cache.setex.await_args.args[:2] == (fx_macro_key(), TTL_FX_MACRO_DEGRADED)
+    # 다음 조회는 캐시에서
+    with patch(
+        "app.services.market_signal.market_signal_indicators.fetch_dollar_index_signal",
+        new=AsyncMock(side_effect=AssertionError("캐시를 써야 한다")),
+    ):
+        assert await _REAL_LOAD_FX_MACRO(mock_cache) == macro
+
+
+async def test_us_kr_short_rate_gap_needs_both_series():
+    from app.services.market_signal import market_signal_indicators as ind
+
+    async def obs(series, limit, *, signal):
+        if series.startswith("IR3TIB01US"):
+            return [{"date": "2026-11-01", "value": "3.9"}, {"date": "2026-10-01", "value": "4.0"}]
+        return [{"date": "2026-11-01", "value": "2.6"}]
+
+    with patch.object(ind, "_fred_obs", new=obs):
+        gap = await ind.fetch_us_kr_short_rate_gap()
+    assert gap == {"us_rate": 3.9, "kr_rate": 2.6, "gap_pp": 1.3, "date": "2026-11-01"}
+
+    async def missing(series, limit, *, signal):
+        return None if series.startswith("IR3TIB01KR") else [{"date": "2026-11-01", "value": "3.9"}]
+
+    with patch.object(ind, "_fred_obs", new=missing):
+        assert await ind.fetch_us_kr_short_rate_gap() is None

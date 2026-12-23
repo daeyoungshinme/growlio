@@ -447,4 +447,4 @@ class TestShortfallUnknownCash:
         )
         today = date(2026, 11, 5)
         with patch("app.services.alerts.calculator.today_kst", return_value=today):
-            assert shortfall._upcoming_run_date(alert, today) == today
+            assert shortfall.upcoming_run_date(alert, today) == today

@@ -133,7 +133,30 @@ export interface FxPosition {
   sigma_1m: number;
   range_1m_low: number;
   range_1m_high: number;
+  /** 1년 백분위만으로 나눈 구간(배지) */
   zone: FxZone;
+  /** 연준 공표 환율 기준 3·5년 백분위(plans/253) — 기록을 못 받았거나 옛 persist 캐시면 없다 */
+  percentile_3y?: number | null;
+  percentile_5y?: number | null;
+}
+
+/** 지금 환전해도 되나(plans/253) — GOOD 지금 환전 괜찮음 / PARTIAL 나눠서 일부만 / WAIT 급하지 않으면 기다려 보기 */
+export type FxVerdictLevel = "GOOD" | "PARTIAL" | "WAIT";
+
+export interface FxVerdictReason {
+  /** MACRO는 참고 줄 — 판정 단계에 쓰지 않는다 */
+  kind: "POSITION" | "MOMENTUM" | "URGENT" | "MACRO";
+  text: string;
+  /** GOOD = 지금 환전에 유리한 근거 */
+  tone: "GOOD" | "NEUTRAL" | "BAD";
+}
+
+export interface FxVerdict {
+  level: FxVerdictLevel;
+  reasons: FxVerdictReason[];
+  /** 위치와 상관없이 지금 환전할 달러(환전 대기 매수·7일 안 정액 적립 부족분) */
+  urgent_usd: number;
+  urgent_reason: string | null;
 }
 
 export interface FxTranche {
@@ -186,6 +209,8 @@ export interface FxPlanData {
   reserved_usd?: number;
   /** 원화주문 계좌라 필요 달러에서 뺀 정액 적립 실행 계좌 이름 — 옛 persist 캐시엔 없을 수 있다 */
   krw_order_accounts?: string[];
+  /** 환율 위치를 모르면 null, 옛 persist 캐시엔 없다(plans/253) */
+  verdict?: FxVerdict | null;
 }
 
 export const fetchFxPlan = (months: number, portfolioId?: string | null) => {
