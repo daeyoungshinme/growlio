@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import statistics
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import requests
@@ -186,8 +186,60 @@ def sync_naver_etf_index_region(ticker: str) -> str | None:
         return None
 
 
-def sync_fetch_dividend_months(yahoo_symbol: str) -> list[int] | None:
-    """과거 2년 배당락일에서 지급월 추출. calendar로 ex-date/payment-date 오프셋 보정.
+# 배당락일 → 지급월 규칙(plans/246). Yahoo는 지급일 이력을 주지 않는다 —
+# calendar의 다음 지급일이 없으면 이 규칙으로 옮긴다
+PAYMENT_RULE_US = "us"  # 배당락 며칠 뒤 같은 달(VOO·SCHD·SPYG·DBC 실측). UIT 구조만 다음 달 말
+PAYMENT_RULE_KR_ETF = "kr_etf"  # 월말 기준일 → 다음 달 초 지급
+PAYMENT_RULE_KR_STOCK = "kr_stock"  # 결산 4월 · 분기 말 기준 약 50일 뒤 · 개편된 기준일은 다음 달
+PAYMENT_RULE_DEFAULT = PAYMENT_RULE_KR_ETF  # 종류를 모를 때(Naver 장애) — 예전 "배당락 + 1개월"과 같다
+# 분배가 배당락 다음 달 말인 신탁형(UIT) ETF — 나머지 미국 ETF는 같은 달에 준다
+_US_UIT_SYMBOLS = frozenset({"SPY", "DIA", "MDY", "QQQ"})
+_RECENT_SCHEDULE_DAYS = 350
+_US_MONTH_END_DAY = 29
+
+
+def _shift_month(month: int, months: int) -> int:
+    return (month - 1 + months) % 12 + 1
+
+
+def payment_months(
+    ex_dates: list[date], rule: str, *, symbol: str = "", calendar_offset: int | None = None
+) -> list[int]:
+    """배당락일 목록 → 지급월(순수). calendar에서 배당락·지급일 차이를 알면(미국 개별주) 그것을 쓴다.
+
+    국내 일반주: 12월 배당락은 결산 배당이라 4월, 3·6·9월은 분기 말 기준이라 약 50일 뒤(+2, 삼성전자 5·8·11월),
+    그 밖의 달은 배당 개편으로 기준일을 옮긴 경우라 다음 달(SK하이닉스 8/31 → 9/30). 연 1회이고 1~3월
+    배당락이면 주총 뒤 결산 배당이라 4월(대한항공 3/30).
+    """
+    if not ex_dates:
+        return []
+    # 최근 배당락일부터 1년 안만 — 2년을 합치면 기준일을 옮긴 종목(SK하이닉스 3·6·9·12월 → 2·5·8·11월)이
+    # 두 일정을 다 가져 7개월이 된다. 350일이라 작년 같은 회차는 빠진다
+    latest = max(ex_dates)
+    ex_dates = [d for d in ex_dates if d > latest - timedelta(days=_RECENT_SCHEDULE_DAYS)]
+    if calendar_offset is not None:
+        return sorted({_shift_month(d.month, calendar_offset) for d in ex_dates})
+    if rule == PAYMENT_RULE_US:
+        if symbol.split(".")[0].upper() in _US_UIT_SYMBOLS:
+            return sorted({_shift_month(d.month, 1) for d in ex_dates})
+        # 며칠 뒤 지급이라 월말 배당락은 다음 달로 넘어간다(JEPI 12/31 → 1월, VOO 2025-06-30 → 7/2)
+        return sorted({_shift_month(d.month, 1 if d.day >= _US_MONTH_END_DAY else 0) for d in ex_dates})
+    if rule != PAYMENT_RULE_KR_STOCK:
+        return sorted({_shift_month(d.month, 1) for d in ex_dates})
+    annual = len(ex_dates) <= 1
+    months: set[int] = set()
+    for d in ex_dates:
+        if d.month == 12 or (annual and d.month <= 3):
+            months.add(4)
+        elif d.month in (3, 6, 9):
+            months.add(_shift_month(d.month, 2))
+        else:
+            months.add(_shift_month(d.month, 1))
+    return sorted(months)
+
+
+def sync_fetch_dividend_months(yahoo_symbol: str, rule: str = PAYMENT_RULE_DEFAULT) -> list[int] | None:
+    """과거 2년 배당락일에서 지급월 추출 — calendar의 배당락·지급일 차이, 없으면 `rule`(`payment_months`).
 
     조회 실패(서킷 차단·예외)는 None — 빈 목록("배당 이력 없음")과 구분해야 호출부가 실패를 7일 동안
     굳히지 않는다(plans/243).
@@ -201,7 +253,7 @@ def sync_fetch_dividend_months(yahoo_symbol: str) -> list[int] | None:
     try:
         t = yf.Ticker(yahoo_symbol)
 
-        offset_months = 1  # 기본: 배당락일 + 1개월 ≈ 지급일
+        offset_months: int | None = None  # calendar에 배당락·지급일이 둘 다 있을 때만(미국 개별주)
         try:
             cal = t.calendar or {}
             ex_date = cal.get("Ex-Dividend Date")
@@ -228,13 +280,11 @@ def sync_fetch_dividend_months(yahoo_symbol: str) -> list[int] | None:
             yahoo_circuit.record_success()
             return []
         cutoff_year = today_kst().year - 2
-        months: set[int] = set()
-        for ts in divs.index:
-            if hasattr(ts, "year") and ts.year >= cutoff_year:
-                payment_month = ((int(ts.month) - 1 + offset_months) % 12) + 1
-                months.add(payment_month)
+        ex_dates = [
+            date(ts.year, ts.month, ts.day) for ts in divs.index if hasattr(ts, "year") and ts.year >= cutoff_year
+        ]
         yahoo_circuit.record_success()
-        return sorted(months)
+        return payment_months(ex_dates, rule, symbol=yahoo_symbol, calendar_offset=offset_months)
     except Exception as e:
         logger.warning("yfinance_dividend_months_failed", symbol=yahoo_symbol, error=str(e))
         yahoo_circuit.record_failure()

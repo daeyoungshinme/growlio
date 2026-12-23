@@ -22,6 +22,10 @@ from app.services.dividend.constants import (
     is_korean_etf,
 )
 from app.services.dividend.sync_sources import (
+    PAYMENT_RULE_DEFAULT,
+    PAYMENT_RULE_KR_ETF,
+    PAYMENT_RULE_KR_STOCK,
+    PAYMENT_RULE_US,
     sync_fetch_dividend_months,
     sync_naver_etf_dividend_info,
     sync_yahoo_dividend_info,
@@ -197,6 +201,7 @@ async def _fetch_from_network(
     fallback_failed = False
     etf_answered = False
     naver_failed = False
+    not_etf = False
     record_months: list[int] = []
 
     if is_korean:
@@ -231,7 +236,9 @@ async def _fetch_from_network(
 
     months_failed = False
     if need_months_fetch:
-        fetched = await run_yf_bounded(sync_fetch_dividend_months, yahoo_sym)
+        fetched = await run_yf_bounded(
+            sync_fetch_dividend_months, yahoo_sym, _payment_rule(is_korean, etf_answered=etf_answered, not_etf=not_etf)
+        )
         months = fetched or []
         if not months:
             # Naver는 올해 분배 **기준월**만 준다 — 지급은 다음 달. 연초엔 몇 달뿐이라 Yahoo 이력이 없을 때만 쓴다
@@ -239,6 +246,15 @@ async def _fetch_from_network(
         months_failed = fetched is None and not months
 
     return yield_decimal, dps, ex_dividend_date, months, months_failed, answered, fallback_failed
+
+
+def _payment_rule(is_korean: bool, *, etf_answered: bool, not_etf: bool) -> str:
+    """배당락 → 지급월 규칙. 국내는 Naver가 일반주라고 답했을 때만 일반주 규칙 — 장애로 모르면 예전 규칙(+1)."""
+    if not is_korean:
+        return PAYMENT_RULE_US
+    if not_etf and not etf_answered:
+        return PAYMENT_RULE_KR_STOCK
+    return PAYMENT_RULE_KR_ETF if etf_answered else PAYMENT_RULE_DEFAULT
 
 
 # ── 공개 API ────────────────────────────────────────────────────
