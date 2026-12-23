@@ -2,8 +2,11 @@ import { describe, it, expect } from "vitest";
 import {
   defaultOrderType,
   isOrderableMarket,
+  limitPriceDeviationPct,
+  limitPriceWarning,
   maxBuyQty,
   orderBlockReason,
+  outsideKrxPriceLimit,
   parseLimitPrice,
 } from "@/components/assets/order/directOrder";
 import { isTaxDeferredTaxType, usesMockTrading } from "@/utils/accounts";
@@ -120,5 +123,60 @@ describe("maxBuyQty (plans/212 D1)", () => {
 
   it("한 주도 못 사면 0", () => {
     expect(maxBuyQty(50, 100, "LIMIT")).toBe(0);
+  });
+});
+
+describe("지정가 확인 (plans/247)", () => {
+  const base = {
+    side: "SELL" as const,
+    stock: { ticker: "003490", name: "대한항공", market: "KOSPI" },
+    qty: 70,
+    heldQty: 70,
+    orderType: "LIMIT" as const,
+    taxType: null,
+  };
+
+  it("국내 지정가가 어떤 전일 종가로도 가격제한폭 밖이면 막는다 — 0을 하나 더 친 321,000원", () => {
+    expect(orderBlockReason({ ...base, limitPrice: 321000, referencePrice: 32100 })).toBe(
+      "지정가 321,000원이 현재가 32,100원 기준 가격제한폭(±30%)을 벗어나 증권사가 거부합니다. 자릿수를 확인해주세요.",
+    );
+    // 0을 하나 빠뜨린 매도
+    expect(orderBlockReason({ ...base, limitPrice: 3210, referencePrice: 32100 })).toMatch(
+      "가격제한폭",
+    );
+    // 현재가가 하한가 근처면 +40%도 상한 안일 수 있다 — 막지 않고 경고만
+    expect(orderBlockReason({ ...base, limitPrice: 45000, referencePrice: 32100 })).toBeNull();
+    expect(orderBlockReason({ ...base, limitPrice: 32100, referencePrice: 32100 })).toBeNull();
+  });
+
+  it("경계: 1.3/0.7배까지는 허용, 넘으면 막는다", () => {
+    expect(outsideKrxPriceLimit(18571, 10000)).toBe(false);
+    expect(outsideKrxPriceLimit(18572, 10000)).toBe(true);
+    expect(outsideKrxPriceLimit(5385, 10000)).toBe(false);
+    expect(outsideKrxPriceLimit(5384, 10000)).toBe(true);
+  });
+
+  it("현재가를 모르면 막지 않고, 해외는 가격제한폭이 없어 막지 않는다", () => {
+    expect(orderBlockReason({ ...base, limitPrice: 321000, referencePrice: null })).toBeNull();
+    expect(
+      orderBlockReason({
+        ...base,
+        stock: { ticker: "VOO", name: "VOO", market: "NYSE" },
+        limitPrice: 6000,
+        referencePrice: 600,
+      }),
+    ).toBeNull();
+  });
+
+  it("현재가와 10% 넘게 다르면 경고 문구", () => {
+    expect(limitPriceWarning(321000, 32100)).toBe(
+      "지정가가 현재가보다 10.0배 높습니다. 금액을 다시 확인해주세요.",
+    );
+    expect(limitPriceWarning(28000, 32100)).toBe(
+      "지정가가 현재가보다 13% 낮습니다. 금액을 다시 확인해주세요.",
+    );
+    expect(limitPriceWarning(35000, 32100)).toBeNull();
+    expect(limitPriceWarning(35000, null)).toBeNull();
+    expect(limitPriceDeviationPct(null, 100)).toBeNull();
   });
 });

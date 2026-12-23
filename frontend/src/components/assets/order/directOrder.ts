@@ -71,6 +71,46 @@ export function parseLimitPrice(raw: string, market: string): number | null {
   return isOverseasMarket(market) ? Math.round(n * 100) / 100 : Math.round(n);
 }
 
+/** KRX 가격제한폭(전일 종가 ±30%) */
+const KRX_PRICE_LIMIT = 0.3;
+/** 지정가가 현재가와 이 비율 넘게 다르면 경고한다(자릿수 실수 — 2026-12 321,000원/32,100원 사례, plans/247) */
+export const LIMIT_PRICE_WARN_PCT = 10;
+
+/** 지정가가 현재가에서 몇 % 떨어졌는지(부호 포함). 둘 중 하나라도 모르면 null */
+export function limitPriceDeviationPct(
+  limitPrice: number | null,
+  referencePrice: number | null | undefined,
+): number | null {
+  if (limitPrice == null || referencePrice == null || referencePrice <= 0) return null;
+  return (limitPrice / referencePrice - 1) * 100;
+}
+
+/** 국내 지정가가 어떤 전일 종가로도 가격제한폭 밖인지 — 현재가는 전일 종가의 0.7~1.3배 안이라
+ * 지정가가 현재가의 1.3/0.7배를 넘거나 0.7/1.3배 미만이면 증권사가 반드시 거부한다(상장 첫날 등 예외는 드물다) */
+export function outsideKrxPriceLimit(
+  limitPrice: number | null,
+  referencePrice: number | null | undefined,
+): boolean {
+  if (limitPrice == null || referencePrice == null || referencePrice <= 0) return false;
+  const ratio = limitPrice / referencePrice;
+  return (
+    ratio > (1 + KRX_PRICE_LIMIT) / (1 - KRX_PRICE_LIMIT) ||
+    ratio < (1 - KRX_PRICE_LIMIT) / (1 + KRX_PRICE_LIMIT)
+  );
+}
+
+/** 지정가 경고 문구 — 현재가와 `LIMIT_PRICE_WARN_PCT` 넘게 다를 때만 */
+export function limitPriceWarning(
+  limitPrice: number | null,
+  referencePrice: number | null | undefined,
+): string | null {
+  const pct = limitPriceDeviationPct(limitPrice, referencePrice);
+  if (pct == null || Math.abs(pct) <= LIMIT_PRICE_WARN_PCT) return null;
+  const amount =
+    Math.abs(pct) >= 100 ? `${(1 + pct / 100).toFixed(1)}배` : `${Math.abs(pct).toFixed(0)}%`;
+  return `지정가가 현재가보다 ${amount} ${pct > 0 ? "높습니다" : "낮습니다"}. 금액을 다시 확인해주세요.`;
+}
+
 /** 주문 전 막을 사유 — 없으면 null. 서버도 같은 경우 SKIPPED·거부하지만 화면에서 먼저 알린다 */
 export function orderBlockReason(input: {
   side: OrderSide;
@@ -80,7 +120,7 @@ export function orderBlockReason(input: {
   orderType: OrderType;
   limitPrice: number | null;
   taxType: string | null | undefined;
-  /** 시장 통화 현재가 — 실계좌 해외 시장가는 이 값으로 지정가를 만든다(없으면 서버가 SKIPPED) */
+  /** 시장 통화 현재가 — 실계좌 해외 시장가는 이 값으로 지정가를 만든다(없으면 서버가 SKIPPED). 국내 지정가 가격제한폭 검사에도 쓴다 */
   referencePrice?: number | null;
   /** 모의 여부 — 명시적으로 false일 때만 실계좌 규칙을 적용한다 */
   isMock?: boolean;
@@ -97,6 +137,12 @@ export function orderBlockReason(input: {
   if (side === "BUY" && isOverseasMarket(stock.market) && isTaxDeferredTaxType(taxType))
     return "ISA·연금 계좌는 해외 상장 종목을 살 수 없습니다.";
   if (orderType === "LIMIT" && limitPrice === null) return "지정가를 입력해주세요.";
+  if (
+    orderType === "LIMIT" &&
+    !isOverseasMarket(stock.market) &&
+    outsideKrxPriceLimit(limitPrice, referencePrice)
+  )
+    return `지정가 ${fmtKrwPrice(limitPrice ?? 0)}이 현재가 ${fmtKrwPrice(referencePrice ?? 0)} 기준 가격제한폭(±30%)을 벗어나 증권사가 거부합니다. 자릿수를 확인해주세요.`;
   if (
     orderType === "MARKET" &&
     isMock === false &&
