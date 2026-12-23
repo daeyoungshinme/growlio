@@ -634,59 +634,93 @@ describe("FxPlanCard 지금 환전 판정 (plans/253)", () => {
     vi.mocked(fetchExchangeRateAlerts).mockResolvedValue([]);
   });
 
-  it("판정 한 줄과 근거·참고 줄을 보여준다", async () => {
-    vi.mocked(fetchFxPlan).mockResolvedValue({
-      ...plan,
-      verdict: {
-        level: "WAIT",
-        reasons: [
-          { kind: "POSITION", text: "1년 중 중간 (하위 50%)", tone: "NEUTRAL" },
-          { kind: "POSITION", text: "5년 중 높은 편 (상위 10%)", tone: "BAD" },
-          {
-            kind: "MACRO",
-            text: "참고: 달러인덱스가 20일 평균보다 +1.8% — 달러 강세",
-            tone: "NEUTRAL",
-          },
-        ],
-        urgent_usd: 0,
-        urgent_reason: null,
-      },
-    });
+  const verdictPlan = (over: Partial<NonNullable<FxPlanData["verdict"]>> = {}): FxPlanData => ({
+    ...plan,
+    position: { ...position, percentile_1y: 14, percentile_3y: 16, percentile_5y: 43 },
+    verdict: {
+      level: "GOOD",
+      reasons: [
+        { kind: "POSITION", text: "1년 중 낮은 편 (하위 14%)", tone: "GOOD" },
+        { kind: "MOMENTUM", text: "최근 빠르게 내렸어요 (20일 평균보다 -2.1%)", tone: "GOOD" },
+        {
+          kind: "MACRO",
+          text: "참고: 달러인덱스가 20일 평균보다 +0.9% — 달러 평소 수준",
+          tone: "NEUTRAL",
+        },
+      ],
+      urgent_usd: 0,
+      urgent_reason: null,
+      ...over,
+    },
+  });
+
+  /** 판정 근거 접기는 localStorage에 남아 앞 테스트에서 연 채일 수 있다 */
+  async function verdictToggle() {
+    return screen.findByRole("button", { name: /판정 근거/ });
+  }
+
+  it("판정은 환율 옆 배지, 위치는 한 줄 요약으로 보이고 1년 zone 배지는 대신한다", async () => {
+    vi.mocked(fetchFxPlan).mockResolvedValue(verdictPlan());
     renderWithProviders(<FxPlanCard />);
-    expect(await screen.findByText("급하지 않으면 기다려 보세요")).toBeInTheDocument();
-    expect(screen.getByText("5년 중 높은 편 (상위 10%)")).toBeInTheDocument();
-    expect(screen.getByText(/참고: 달러인덱스/)).toBeInTheDocument();
+    expect(await screen.findByText("지금 환전 괜찮아요")).toBeInTheDocument();
+    expect(screen.getByText("1년 하위 14% · 3년 하위 16% · 5년 하위 43%")).toBeInTheDocument();
+    expect(screen.queryByText(/1년 중 낮은 편/)).toBeNull();
     // 고지는 위치 블록 한 곳에만
     expect(screen.getAllByText(/예측이 아닙니다/)).toHaveLength(1);
   });
 
-  it("급한 금액은 판정 위에 따로 보이고 대기 매수 링크는 한 번만 나온다", async () => {
+  it("판정 근거 접기는 처음엔 닫혀 있고 열면 급등락·참고 줄만 보인다", async () => {
+    vi.mocked(fetchFxPlan).mockResolvedValue(verdictPlan());
+    renderWithProviders(<FxPlanCard />);
+    const toggle = await verdictToggle();
+    if (toggle.getAttribute("aria-expanded") === "true") fireEvent.click(toggle);
+    expect(screen.queryByText(/최근 빠르게 내렸어요/)).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText(/최근 빠르게 내렸어요/)).toBeInTheDocument();
+    expect(screen.getByText(/참고: 달러인덱스/)).toBeInTheDocument();
+    // POSITION 줄은 요약 줄이 대신한다
+    expect(screen.queryByText("1년 중 낮은 편 (하위 14%)")).toBeNull();
+  });
+
+  it("장기 값이 없고 급등락·참고도 없으면 1년만 요약하고 접기를 숨긴다", async () => {
     vi.mocked(fetchFxPlan).mockResolvedValue({
-      ...plan,
-      waiting_fx_usd: 350,
-      verdict: {
-        level: "GOOD",
+      ...verdictPlan({
+        level: "PARTIAL",
+        reasons: [{ kind: "POSITION", text: "1년 중 중간 (하위 50%)", tone: "NEUTRAL" }],
+      }),
+      position,
+    });
+    renderWithProviders(<FxPlanCard />);
+    expect(await screen.findByText("나눠서 일부만")).toBeInTheDocument();
+    expect(screen.getByText("1년 하위 50%")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /판정 근거/ })).toBeNull();
+  });
+
+  it("급한 금액은 배너로 따로 보이고 대기 매수 링크는 한 번만 나온다", async () => {
+    vi.mocked(fetchFxPlan).mockResolvedValue({
+      ...verdictPlan({
         reasons: [
           { kind: "URGENT", text: "환전을 기다리는 적립 매수에 $350", tone: "NEUTRAL" },
-          { kind: "POSITION", text: "1년 중 낮은 편 (하위 20%)", tone: "GOOD" },
+          { kind: "POSITION", text: "1년 중 낮은 편 (하위 14%)", tone: "GOOD" },
         ],
         urgent_usd: 350,
         urgent_reason: "환전을 기다리는 적립 매수에 $350",
-      },
+      }),
+      waiting_fx_usd: 350,
     });
     renderWithProviders(<FxPlanCard />);
-    expect(await screen.findByText(/환율과\s*상관없이 지금 환전하세요/)).toBeInTheDocument();
-    expect(screen.getByText("나머지는 — 지금 환전 괜찮아요")).toBeInTheDocument();
-    // 급한 사유는 배너에만 — 근거 목록에 다시 쓰지 않는다
+    expect(await screen.findByText(/환율과\s*상관없이\s*지금 환전하세요/)).toBeInTheDocument();
+    expect(screen.getByText("지금 환전 괜찮아요")).toBeInTheDocument();
     expect(screen.getAllByText(/환전을 기다리는 적립 매수에 \$350/)).toHaveLength(1);
     expect(screen.getAllByRole("link", { name: "대기 중인 매수 보기" })).toHaveLength(1);
     expect(screen.queryByText(/\$350를 지금/)).toBeNull();
   });
 
-  it("판정이 없는 옛 응답은 판정 블록 없이 기존 대기 안내를 보인다", async () => {
+  it("판정이 없는 옛 응답은 1년 zone 배지와 기존 대기 안내를 보인다", async () => {
     vi.mocked(fetchFxPlan).mockResolvedValue({ ...plan, waiting_fx_usd: 350 });
     renderWithProviders(<FxPlanCard />);
     expect(await screen.findByText(/\$350를 지금/)).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "지금 환전 판정" })).toBeNull();
+    expect(screen.getByText(/1년 중 중간 · 하위 50%/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /판정 근거/ })).toBeNull();
   });
 });
