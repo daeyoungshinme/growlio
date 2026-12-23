@@ -25,6 +25,7 @@ from app.services.rebalancing.analysis_items import (
     _effective_price,
     _item_attr,
     _item_get,
+    align_current_map_to_targets,
 )
 from app.services.rebalancing.drift_rule import DEFAULT_DRIFT_THRESHOLD_PCT, is_drifting
 from app.utils.numbers import opt_float
@@ -381,7 +382,7 @@ def analyze_rebalancing(
     """현재 자산(overview)과 목표 포트폴리오를 비교해 리밸런싱 분석 결과를 반환한다."""
     base_krw = compute_base_value_krw(portfolio, overview)
 
-    current_map = _build_current_map(overview)
+    current_map = align_current_map_to_targets(_build_current_map(overview), list(portfolio.items))
     result_items, target_keys = _build_target_items(
         portfolio, base_krw, overview, current_map, dividend_map, returns_map
     )

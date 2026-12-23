@@ -1174,3 +1174,78 @@ class TestDriftSummaryMatchesAlertStandard:
         assert tickers == set()
         assert summary.needs_rebalancing is False
         assert summary.max_drift_pct == pytest.approx(5.0)
+
+
+def _pos(ticker: str, market: str, value: float, qty: float, price: float | None = 100_000) -> dict:
+    return {"ticker": ticker, "market": market, "name": ticker, "value_krw": value, "current_price": price, "qty": qty}
+
+
+class TestHoldingMarketAlignedToTarget:
+    """보유의 시장 이름이 목표와 달라도 같은 종목이면 한 행(plans/256).
+
+    키움 해외 종목은 거래소를 못 찾은 날 NASDAQ으로 저장된다 — 2026-12-21 SPYG(목표 NYSE)가 그랬다.
+    """
+
+    def test_flickered_market_matches_target(self):
+        """사용자 사례: 목표 SPYG(NYSE)·보유 SPYG(NASDAQ) → 전량 매수 + 전량 매도로 갈라지지 않는다."""
+        portfolio = _make_portfolio([{"ticker": "SPYG", "name": "SPYG", "market": "NYSE", "weight": 100}])
+        overview = _make_overview(total_stock_krw=1_000_000, all_positions=[_pos("SPYG", "NASDAQ", 1_000_000, 10)])
+        result = analyze_rebalancing(portfolio, overview)
+        assert [(i.ticker, i.market) for i in result.items] == [("SPYG", "NYSE")]
+        spyg = result.items[0]
+        assert spyg.current_weight_pct == 100.0
+        assert spyg.weight_diff_pct == 0.0
+        assert spyg.current_qty == 10
+
+    def test_merges_with_exact_key_holding(self):
+        """두 계좌 중 하나만 흔들린 날 — 같은 목표 행으로 합친다."""
+        portfolio = _make_portfolio([{"ticker": "SPYG", "name": "SPYG", "market": "NYSE", "weight": 100}])
+        overview = _make_overview(
+            total_stock_krw=1_000_000,
+            all_positions=[_pos("SPYG", "NYSE", 600_000, 6), _pos("SPYG", "NASDAQ", 400_000, 4)],
+        )
+        result = analyze_rebalancing(portfolio, overview)
+        assert len(result.items) == 1
+        assert result.items[0].current_qty == 10
+        assert result.items[0].current_value_krw == 1_000_000
+
+    def test_domestic_and_overseas_not_mixed(self):
+        """국내/해외가 다르면 같은 코드라도 맞추지 않는다."""
+        portfolio = _make_portfolio([{"ticker": "ABC", "name": "ABC", "market": "KOSPI", "weight": 100}])
+        overview = _make_overview(total_stock_krw=1_000_000, all_positions=[_pos("ABC", "NASDAQ", 1_000_000, 1)])
+        result = analyze_rebalancing(portfolio, overview)
+        assert {(i.ticker, i.market) for i in result.items} == {("ABC", "KOSPI"), ("ABC", "NASDAQ")}
+
+    def test_kospi_kosdaq_aligned(self):
+        """브로커 잔고는 국내를 전부 KOSPI로 채운다 — 목표가 KOSDAQ이어도 같은 종목."""
+        portfolio = _make_portfolio([{"ticker": "247540", "name": "에코프로비엠", "market": "KOSDAQ", "weight": 100}])
+        overview = _make_overview(total_stock_krw=1_000_000, all_positions=[_pos("247540", "KOSPI", 1_000_000, 5)])
+        result = analyze_rebalancing(portfolio, overview)
+        assert [(i.ticker, i.market, i.current_qty) for i in result.items] == [("247540", "KOSDAQ", 5)]
+
+    def test_ambiguous_target_markets_left_alone(self):
+        """목표에 같은 종목이 두 해외 시장으로 있으면 어느 쪽인지 모르니 그대로 둔다."""
+        portfolio = _make_portfolio(
+            [
+                {"ticker": "X", "name": "X", "market": "NYSE", "weight": 50},
+                {"ticker": "X", "name": "X", "market": "AMEX", "weight": 50},
+            ]
+        )
+        overview = _make_overview(total_stock_krw=1_000_000, all_positions=[_pos("X", "NASDAQ", 1_000_000, 1)])
+        result = analyze_rebalancing(portfolio, overview)
+        assert ("X", "NASDAQ") in {(i.ticker, i.market) for i in result.items}
+
+    def test_group_member_aligned(self):
+        """지수 그룹 멤버도 목표 키로 본다."""
+        from app.services.rebalancing.analysis_items import align_current_map_to_targets
+
+        item = {
+            "ticker": "QQQ",
+            "name": "QQQ",
+            "market": "NASDAQ",
+            "weight": 100,
+            "group_key": "NDX",
+            "members": [{"ticker": "QQQM", "market": "NASDAQ", "name": "QQQM", "role": "MEMBER", "leverage": 1.0}],
+        }
+        current = {("QQQM", "NYSE"): {"value_krw": 1.0, "current_price": 1.0, "name": "QQQM", "qty": 1.0}}
+        assert list(align_current_map_to_targets(current, [item])) == [("QQQM", "NASDAQ")]
