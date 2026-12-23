@@ -1,14 +1,18 @@
+import { useId } from "react";
 import { Link } from "react-router-dom";
+import { ChevronDown } from "lucide-react";
 import type { FxVerdict, FxVerdictLevel, FxVerdictReason } from "@/api/invest";
-import { TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
-import CollapsibleSection from "@/components/common/CollapsibleSection";
+import {
+  TOUCH_TARGET_COMPACT_MOBILE_ONLY,
+  TOUCH_TARGET_MIN_MOBILE_ONLY,
+} from "@/constants/uiSizes";
 import { useCollapsible } from "@/hooks/useCollapsible";
 import { fmtUsdWhole } from "@/utils/format";
 import { rebalancingUrl } from "@/utils/rebalancingUrl";
 
 /*
  * "지금 환전해도 되나" 판정(plans/253). 단계는 서버가 정한다(1·3·5년 위치 + 20일선 급등락).
- * 자리를 덜 차지하게 판정은 환율 옆 배지, 위치는 한 줄 요약, 급등락·참고는 접기로 나눠 보인다(253 후속).
+ * 자리를 덜 차지하게 판정은 환율 옆 배지, 위치는 한 줄 요약, 급등락·참고는 요약 줄 끝 "근거" 버튼으로 나눠 보인다(253 후속).
  * "예측이 아님" 고지는 위치 블록 아래에 한 번만 있다.
  */
 
@@ -73,36 +77,55 @@ export function FxUrgentBanner({
 }
 
 /**
- * 배지 아래 위치 요약 한 줄 + "판정 근거" 접기. POSITION 근거는 요약 줄이, URGENT는 배너가 대신하므로
- * 접기에는 급등락(MOMENTUM)·참고(MACRO)만 넣는다. 넣을 게 없으면 접기를 숨긴다.
+ * 배지 아래 위치 요약 한 줄 + 줄 끝 "근거" 버튼(열면 아래에 목록). POSITION 근거는 요약 줄이, URGENT는 배너가
+ * 대신하므로 목록에는 급등락(MOMENTUM)·참고(MACRO)만 넣는다. 넣을 게 없으면 버튼을 숨긴다.
+ * 별도 접기 줄을 두면 한 줄을 더 차지해 요약 줄 끝에 붙인다(253 후속).
  */
 export function FxVerdictDetails({ verdict, summary }: { verdict: FxVerdict; summary: string }) {
   const [open, toggle] = useCollapsible(false, "growlio:fxPlan:verdictOpen");
+  const listId = useId();
   const reasons = verdict.reasons.filter((r) => r.kind === "MOMENTUM" || r.kind === "MACRO");
   return (
-    <div className="space-y-1">
-      <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{summary}</p>
-      {reasons.length > 0 && (
-        <CollapsibleSection isOpen={open} onToggle={toggle} label="판정 근거">
-          <ul className="space-y-1 px-3">
-            {reasons.map((r) => (
-              <li
-                key={r.text}
-                className={`flex items-start gap-2 text-sm ${
-                  r.kind === "MACRO"
-                    ? "text-gray-500 dark:text-gray-400"
-                    : "text-gray-700 dark:text-gray-300"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${TONE_DOT[r.tone]}`}
-                />
-                <span>{r.text}</span>
-              </li>
-            ))}
-          </ul>
-        </CollapsibleSection>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-2 text-xs text-gray-500 dark:text-gray-400">
+        <span className="tabular-nums">{summary}</span>
+        {reasons.length > 0 && (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={open}
+            aria-controls={listId}
+            aria-label="판정 근거"
+            className={`${TOUCH_TARGET_COMPACT_MOBILE_ONLY} -my-2 gap-0.5 font-medium text-blue-600 dark:text-blue-400`}
+          >
+            근거
+            <ChevronDown
+              size={14}
+              aria-hidden="true"
+              className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+            />
+          </button>
+        )}
+      </div>
+      {open && reasons.length > 0 && (
+        <ul id={listId} className="space-y-1">
+          {reasons.map((r) => (
+            <li
+              key={r.text}
+              className={`flex items-start gap-2 text-sm ${
+                r.kind === "MACRO"
+                  ? "text-gray-500 dark:text-gray-400"
+                  : "text-gray-700 dark:text-gray-300"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${TONE_DOT[r.tone]}`}
+              />
+              <span>{r.text}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
