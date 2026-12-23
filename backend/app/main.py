@@ -84,7 +84,9 @@ async def lifespan(app: FastAPI):
         startup_cpu_ms=round(time.process_time() * 1000),
     )
     yield
-    scheduler.shutdown()
+    # SCHEDULER_SCOPE=off면 시작하지 않았다 — 그대로 shutdown하면 SchedulerNotRunningError로 종료가 깨진다
+    if scheduler.running:
+        scheduler.shutdown()
     await close_http_client()
     await close_cache_store()
     logger.info("app_stopped")

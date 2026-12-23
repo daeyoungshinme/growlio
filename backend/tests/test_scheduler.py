@@ -200,3 +200,27 @@ def test_scheduled_sync_sources_broker_scope_only_local_only_brokers(monkeypatch
     assert scheduled_sync_data_sources(BROKER_API_DATA_SOURCES) == {"KIWOOM_API"}
     monkeypatch.setattr(settings, "scheduler_scope", "all")
     assert scheduled_sync_data_sources(BROKER_API_DATA_SOURCES) == BROKER_API_DATA_SOURCES
+
+
+@pytest.mark.parametrize("running", [False, True])
+async def test_lifespan_shuts_down_scheduler_only_when_running(monkeypatch, running):
+    """SCHEDULER_SCOPE=off면 스케줄러를 시작하지 않는다 — 종료 때 shutdown을 부르면 SchedulerNotRunningError로
+    lifespan 종료가 깨졌다."""
+    from unittest.mock import MagicMock
+
+    from apscheduler.schedulers.base import STATE_RUNNING, STATE_STOPPED
+
+    from app import main
+
+    shutdown = MagicMock()
+    monkeypatch.setattr(scheduler_module.scheduler, "shutdown", shutdown)
+    monkeypatch.setattr(scheduler_module.scheduler, "state", STATE_RUNNING if running else STATE_STOPPED)
+    monkeypatch.setattr(main, "close_http_client", MagicMock(return_value=_done()))
+    monkeypatch.setattr(main, "close_cache_store", MagicMock(return_value=_done()))
+    async with main.lifespan(main.app):
+        pass
+    assert shutdown.called is running
+
+
+async def _done() -> None:
+    return None
