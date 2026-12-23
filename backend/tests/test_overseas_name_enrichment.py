@@ -109,7 +109,9 @@ class TestEnrichOverseasPositions:
         ):
             await enrich_overseas_positions([_position("XYZ", "x")], mock_cache)
 
-        logger.warning.assert_called_once_with("overseas_market_fallback", ticker="XYZ", fallback="NASDAQ")
+        logger.warning.assert_called_once_with(
+            "overseas_market_fallback", ticker="XYZ", fallback="NASDAQ", source="default"
+        )
 
     @pytest.mark.asyncio
     async def test_duplicate_tickers_looked_up_once(self, mock_cache):
@@ -123,3 +125,72 @@ class TestEnrichOverseasPositions:
 
         resolve_mock.assert_awaited_once_with("AAPL")
         assert [p["name"] for p in result] == ["Apple Inc.", "Apple Inc."]
+
+
+def _db_returning(rows: list[tuple[str, str]]) -> AsyncMock:
+    db = AsyncMock()
+    result = AsyncMock()
+    result.all = lambda: rows
+    db.execute = AsyncMock(return_value=result)
+    return db
+
+
+class TestStoredMarketFallback:
+    """조회 실패 시 NASDAQ보다 저장된 시장 먼저(plans/257) — 2026-12-21 SPYG(NYSE)가 하루 NASDAQ이 됐다."""
+
+    USER_ID = "00000000-0000-0000-0000-000000000001"
+
+    @pytest.mark.asyncio
+    async def test_lookup_failure_uses_stored_market(self, mock_cache):
+        mock_cache.get = AsyncMock(return_value=None)
+        db = _db_returning([("SPYG", "NYSE")])
+        with patch("app.providers._overseas_name_enrichment.resolve_ticker_meta", new=_meta_mock({})):
+            result = await enrich_overseas_positions(
+                [_position("SPYG", "SPYG")], mock_cache, db=db, user_id=self.USER_ID
+            )
+        assert result[0]["market"] == "NYSE"
+
+    @pytest.mark.asyncio
+    async def test_most_common_stored_market_wins(self, mock_cache):
+        mock_cache.get = AsyncMock(return_value=None)
+        db = _db_returning([("SPYG", "NYSE"), ("SPYG", "NYSE"), ("SPYG", "NASDAQ")])
+        with patch("app.providers._overseas_name_enrichment.resolve_ticker_meta", new=_meta_mock({})):
+            result = await enrich_overseas_positions(
+                [_position("SPYG", "SPYG")], mock_cache, db=db, user_id=self.USER_ID
+            )
+        assert result[0]["market"] == "NYSE"
+
+    @pytest.mark.asyncio
+    async def test_lookup_success_beats_stored(self, mock_cache):
+        """조회가 되면 저장값은 보지 않는다 — 틀린 저장값이 굳지 않게."""
+        mock_cache.get = AsyncMock(return_value=None)
+        db = _db_returning([("SPYG", "NASDAQ")])
+        with patch(
+            "app.providers._overseas_name_enrichment.resolve_ticker_meta",
+            new=_meta_mock({"SPYG": ("SPDR Portfolio S&P 500 Growth ETF", "NYSE")}),
+        ):
+            result = await enrich_overseas_positions(
+                [_position("SPYG", "SPYG")], mock_cache, db=db, user_id=self.USER_ID
+            )
+        assert result[0]["market"] == "NYSE"
+        db.execute.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_no_stored_market_falls_back_to_nasdaq(self, mock_cache):
+        mock_cache.get = AsyncMock(return_value=None)
+        db = _db_returning([])
+        with patch("app.providers._overseas_name_enrichment.resolve_ticker_meta", new=_meta_mock({})):
+            result = await enrich_overseas_positions([_position("NEW", "NEW")], mock_cache, db=db, user_id=self.USER_ID)
+        assert result[0]["market"] == "NASDAQ"
+
+    @pytest.mark.asyncio
+    async def test_stored_lookup_error_falls_back_to_nasdaq(self, mock_cache):
+        """저장값 조회가 실패해도 동기화는 계속된다."""
+        mock_cache.get = AsyncMock(return_value=None)
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=RuntimeError("db down"))
+        with patch("app.providers._overseas_name_enrichment.resolve_ticker_meta", new=_meta_mock({})):
+            result = await enrich_overseas_positions(
+                [_position("SPYG", "SPYG")], mock_cache, db=db, user_id=self.USER_ID
+            )
+        assert result[0]["market"] == "NASDAQ"

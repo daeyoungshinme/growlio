@@ -65,7 +65,7 @@ def _patches(domestic=None, overseas=None, token=None):
         patch("app.providers.meritz_provider.sync_usd_krw_rate", new=AsyncMock(return_value=1300.0)),
         patch(
             "app.providers.meritz_provider.enrich_overseas_positions",
-            new=AsyncMock(side_effect=lambda positions, cache: positions),
+            new=AsyncMock(side_effect=lambda positions, cache, **_: positions),
         ),
     )
 
