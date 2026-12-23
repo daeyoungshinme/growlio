@@ -34,6 +34,7 @@ interface Props {
 /**
  * "지금 환전해도 되나" 판정(plans/253). 단계는 서버가 정한다(1·3·5년 위치 + 20일선 급등락).
  * 급한 금액은 단계와 별개로 위에 따로 보인다. 거시 참고 줄은 단계에 쓰이지 않는다.
+ * "예측이 아님" 고지는 바로 아래 위치 블록에 있어 여기서 다시 쓰지 않는다.
  */
 export default function FxVerdictBlock({ verdict, waitingFxUsd }: Props) {
   const label = LEVEL_LABEL[verdict.level];
@@ -81,9 +82,6 @@ export default function FxVerdictBlock({ verdict, waitingFxUsd }: Props) {
           ))}
         </ul>
       )}
-      <p className="text-xs text-gray-400 dark:text-gray-500">
-        과거 환율 위치로 본 참고 판정이며 예측이 아닙니다.
-      </p>
     </section>
   );
 }

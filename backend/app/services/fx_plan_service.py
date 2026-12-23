@@ -560,16 +560,6 @@ def _position_reasons(position: FxPosition) -> list[FxVerdictReason]:
         reasons.append(
             FxVerdictReason("POSITION", f"{label} 중 {_ZONE_WORD[zone]} ({_percentile_label(pct)})", _ZONE_TONE[zone])
         )
-    if position.percentile_5y is not None:
-        short, long = _zone(position.percentile_1y), _zone(position.percentile_5y)
-        if short != long:
-            reasons.append(
-                FxVerdictReason(
-                    "POSITION",
-                    f"1년 기준은 {_ZONE_WORD[short]}이지만 5년 기준은 {_ZONE_WORD[long]}이라 둘을 함께 봤어요",
-                    _ZONE_TONE[long],
-                )
-            )
     return reasons
 
 

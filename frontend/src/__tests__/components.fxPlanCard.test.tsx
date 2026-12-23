@@ -656,9 +656,8 @@ describe("FxPlanCard 지금 환전 판정 (plans/253)", () => {
     expect(await screen.findByText("급하지 않으면 기다려 보세요")).toBeInTheDocument();
     expect(screen.getByText("5년 중 높은 편 (상위 10%)")).toBeInTheDocument();
     expect(screen.getByText(/참고: 달러인덱스/)).toBeInTheDocument();
-    expect(
-      screen.getByText("과거 환율 위치로 본 참고 판정이며 예측이 아닙니다."),
-    ).toBeInTheDocument();
+    // 고지는 위치 블록 한 곳에만
+    expect(screen.getAllByText(/예측이 아닙니다/)).toHaveLength(1);
   });
 
   it("급한 금액은 판정 위에 따로 보이고 대기 매수 링크는 한 번만 나온다", async () => {

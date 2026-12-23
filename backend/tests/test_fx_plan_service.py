@@ -1141,7 +1141,8 @@ def test_verdict_reasons_position_divergence_momentum_and_macro():
     assert verdict.level == "WAIT"
     assert "1년 중 중간 (하위 50%)" in texts
     assert "5년 중 높은 편 (상위 10%)" in texts
-    assert any("1년 기준은 중간이지만 5년 기준은 높은 편" in t for t in texts)
+    # 1년·5년 줄이 이미 있으니 엇갈림을 따로 쓰지 않는다
+    assert not any("함께 봤어요" in t for t in texts)
     assert any(r.kind == "MOMENTUM" and r.tone == "BAD" and "+2.5%" in r.text for r in verdict.reasons)
     macro = [r for r in verdict.reasons if r.kind == "MACRO"]
     assert [r.tone for r in macro] == ["NEUTRAL", "NEUTRAL"]
