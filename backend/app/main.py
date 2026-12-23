@@ -80,6 +80,7 @@ async def lifespan(app: FastAPI):
         "app_started",
         env=settings.app_env,
         scheduler_scope=settings.scheduler_scope,
+        kiwoom_api_enabled=settings.kiwoom_api_enabled,
         startup_cpu_ms=round(time.process_time() * 1000),
     )
     yield

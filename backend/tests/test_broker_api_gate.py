@@ -26,6 +26,33 @@ def paused(monkeypatch):
     monkeypatch.setattr(settings, "kiwoom_sync_enabled", False)
 
 
+@pytest.mark.parametrize(
+    ("explicit", "app_env", "expected"),
+    [
+        (None, "production", False),  # Render에 변수가 빠져도 운영은 키움을 부르지 않는다(plans/252)
+        (None, "development", True),  # 로컬 PC 서버
+        (None, "test", True),
+        (True, "production", True),  # 명시하면 그 값
+        (False, "development", False),
+    ],
+)
+def test_kiwoom_api_enabled_default_by_env(monkeypatch, explicit, app_env, expected):
+    monkeypatch.setattr(settings, "kiwoom_sync_enabled", explicit)
+    monkeypatch.setattr(settings, "app_env", app_env)
+    assert settings.kiwoom_api_enabled is expected
+    assert gate.is_data_source_paused("KIWOOM_API") is (not expected)
+
+
+def test_settings_reads_env_value(monkeypatch):
+    """`KIWOOM_SYNC_ENABLED=false` 문자열이 그대로 False로 읽힌다(비우면 None)."""
+    from app.core.config import Settings
+
+    monkeypatch.setenv("KIWOOM_SYNC_ENABLED", "false")
+    assert Settings(_env_file=None).kiwoom_sync_enabled is False
+    monkeypatch.delenv("KIWOOM_SYNC_ENABLED")
+    assert Settings(_env_file=None).kiwoom_sync_enabled is None
+
+
 def _leg(**overrides) -> SimpleNamespace:
     values = {
         "id": uuid.uuid4(),

@@ -27,7 +27,7 @@ LOCAL_ONLY_DATA_SOURCES = frozenset({"KIWOOM_API"})
 
 
 def _paused_data_sources() -> frozenset[str]:
-    return frozenset() if settings.kiwoom_sync_enabled else LOCAL_ONLY_DATA_SOURCES
+    return frozenset() if settings.kiwoom_api_enabled else LOCAL_ONLY_DATA_SOURCES
 
 
 def scheduled_sync_data_sources(sources: Iterable[str]) -> frozenset[str]:

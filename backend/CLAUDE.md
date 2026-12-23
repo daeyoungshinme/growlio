@@ -52,7 +52,7 @@ cd backend && uv run mypy app/
 키 목록은 `.env.example`, 튜닝값은 `app/core/config.py` `Settings`. 함정만:
 
 - `APP_ENV=development`여야 `/docs`가 열린다.
-- `KIWOOM_SYNC_ENABLED=false`(운영 `render.yaml`) — 키움은 등록 IP만 허용(8050)하는데 Render는 고정 IP가 없어 **키움은 로컬 PC 서버만 부른다**(동기화·주문·승인·취소·실시간 잔고·키 확인 전부). 판정은 `accounts/broker_api_gate`, 화면엔 계좌 응답 `sync_paused`. 로컬 서버도 같은 DB로 스케줄러를 돌리므로 **키움 AUTO leg와 운영에서 승인한 키움 leg(`APPROVED`)는 로컬 서버가 실행**한다 — 새로 키움을 부르는 경로도 게이트를 거칠 것
+- `KIWOOM_SYNC_ENABLED=false`(운영 `render.yaml`, **비우면 `APP_ENV=production`만 꺼진다** — 판정은 `settings.kiwoom_api_enabled`, 필드를 직접 읽지 말 것. 실제 값은 기동 로그 `app_started kiwoom_api_enabled`) — 키움은 등록 IP만 허용(8050)하는데 Render는 고정 IP가 없어 **키움은 로컬 PC 서버만 부른다**(동기화·주문·승인·취소·실시간 잔고·키 확인 전부). 판정은 `accounts/broker_api_gate`, 화면엔 계좌 응답 `sync_paused`. 로컬 서버도 같은 DB로 스케줄러를 돌리므로 **키움 AUTO leg와 운영에서 승인한 키움 leg(`APPROVED`)는 로컬 서버가 실행**한다 — 새로 키움을 부르는 경로도 게이트를 거칠 것
 - `SCHEDULER_SCOPE=broker` — **운영 DB를 가리키는 로컬 서버는 반드시**. 기본값 `all`이면 알림·리포트 잡까지 돌아 중복 발송된다(선점 키에 `APP_ENV` 접두사가 붙어 두 서버가 서로를 못 막는다). `broker`는 `scheduler.BROKER_SCOPE_JOB_IDS`만 등록하고 정기 동기화도 키움 계좌만
 - `DATABASE_URL` — Supabase면 **Transaction Pooler(6543)** 권장. Session Pooler(5432)는 프로젝트 전체 동시 연결 15개를 공유해 좀비 `uvicorn --reload` 하나로도 `EMAXCONNSESSION`
 - `MIGRATION_DATABASE_URL` — Supabase 마이그레이션용 (로컬 Docker는 `DATABASE_URL`과 동일)
