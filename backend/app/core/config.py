@@ -37,8 +37,9 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = 3600
     usd_krw_fallback_rate: float = 1300.0
     kis_rate_per_second: float = 0.9  # KIS 1s 제한 대비 11% 버퍼
-    # 키움은 등록한 IP에서만 호출된다(8050). 운영(Render)은 false — 같은 DB를 쓰는 로컬 PC가 동기화·주문한다
-    kiwoom_sync_enabled: bool = True
+    # 키움은 등록한 IP에서만 호출된다(8050). 운영(Render)은 false — 같은 DB를 쓰는 로컬 PC가 동기화·주문한다.
+    # 비워 두면 APP_ENV로 정한다(`kiwoom_api_enabled`) — Render 대시보드에 변수가 빠져도 운영은 키움을 부르지 않는다
+    kiwoom_sync_enabled: bool | None = None
     kiwoom_semaphore_limit: int = 5
     kiwoom_default_retries: int = 3
     kiwoom_rate_per_second: float = 4.0  # 관측된 유량=5/s(ust21070) 대비 20% 버퍼
@@ -107,6 +108,17 @@ class Settings(BaseSettings):
                 if not o.startswith("https://"):
                     raise ValueError(f"CORS origin must use HTTPS in production: {o}")
         return origins
+
+    @property
+    def kiwoom_api_enabled(self) -> bool:
+        """이 서버가 키움 API를 부르는지 — `KIWOOM_SYNC_ENABLED`가 있으면 그 값, 없으면 운영만 끈다(plans/252).
+
+        2026-12-23 운영 DB에서 로컬 서버가 동기화에 성공한 같은 초에 다른 IP의 8050 실패가 기록됐다 — render.yaml의
+        `false`가 운영에 적용되지 않은 채 운영이 키움을 부르고 있었다.
+        """
+        if self.kiwoom_sync_enabled is not None:
+            return self.kiwoom_sync_enabled
+        return self.app_env != "production"
 
     @model_validator(mode="after")
     def _validate_secrets(self) -> "Settings":
