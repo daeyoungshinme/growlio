@@ -35,6 +35,7 @@ import {
   avgPriceLabel,
   defaultOrderType,
   isOrderableMarket,
+  limitPriceWarning,
   maxBuyQty,
   orderBlockReason,
   orderHoldingKey,
@@ -187,6 +188,8 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
     stock && marketStatus ? (overseas ? !marketStatus.us_open : !marketStatus.kr_open) : false;
   const isMock = usesMockTrading(account);
 
+  const priceWarning = orderType === "LIMIT" ? limitPriceWarning(limitPrice, nativePrice) : null;
+
   const blockReason = orderBlockReason({
     side,
     stock,
@@ -290,8 +293,8 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
       : "";
   const confirmMessage = stock
     ? `${account.name}${isMock ? "(모의)" : ""}에서 ${stock.name} ${qtyNum.toLocaleString("ko-KR")}주를 ${priceText}로 ${sideLabel}합니다.${estimateText}${
-        isMock ? "" : " 실제 계좌 주문이며 체결되면 되돌릴 수 없습니다."
-      }`
+        priceWarning ? ` ${priceWarning}` : ""
+      }${isMock ? "" : " 실제 계좌 주문이며 체결되면 되돌릴 수 없습니다."}`
     : "";
 
   const filteredSuggestions = suggestions.filter((s) => isOrderableMarket(s.market));
@@ -540,6 +543,11 @@ export default function DirectOrderModal({ account, holdings, initial, onClose }
                     onChange={(e) => setLimitInput(e.target.value)}
                     className={`${INPUT_SM} w-full`}
                   />
+                  {priceWarning && (
+                    <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                      {priceWarning}
+                    </p>
+                  )}
                   {!overseas && (
                     <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
                       호가 단위에 맞게 보정돼 주문됩니다

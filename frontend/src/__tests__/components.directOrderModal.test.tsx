@@ -188,6 +188,36 @@ describe("DirectOrderModal", () => {
     expect(await screen.findByText("1건 성공")).toBeInTheDocument();
   });
 
+  it("국내 지정가가 가격제한폭 밖이면 주문을 막는다 — 자릿수 실수 (plans/247)", async () => {
+    renderModal();
+    await screen.findByText(/현재가 70,000원/);
+    fireEvent.click(screen.getByRole("button", { name: "지정가" }));
+    fireEvent.change(screen.getByLabelText("수량 (주)"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("지정가 (원)"), { target: { value: "700000" } });
+    expect(screen.getByText(/지정가가 현재가보다 10.0배 높습니다/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "매도 주문" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("가격제한폭(±30%)을 벗어나");
+    expect(screen.queryByText(/매도합니다/)).not.toBeInTheDocument();
+    expect(placeDirectOrder).not.toHaveBeenCalled();
+  });
+
+  it("현재가와 10% 넘게 다른 지정가는 경고를 확인 창에도 보이고 주문은 낼 수 있다", async () => {
+    renderModal();
+    await screen.findByText(/현재가 70,000원/);
+    fireEvent.click(screen.getByRole("button", { name: "지정가" }));
+    fireEvent.change(screen.getByLabelText("수량 (주)"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("지정가 (원)"), { target: { value: "84000" } });
+    fireEvent.click(screen.getByRole("button", { name: "매도 주문" }));
+
+    expect(
+      await screen.findByText(/매도합니다\..*지정가가 현재가보다 20% 높습니다/),
+    ).toBeInTheDocument();
+    clickConfirm("매도 주문");
+    await waitFor(() => expect(placeDirectOrder).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(placeDirectOrder).mock.calls[0]![0].order.limit_price).toBe(84000);
+  });
+
   it("보유 수량보다 많이 팔 수 없다", async () => {
     renderModal();
     fireEvent.change(screen.getByLabelText("수량 (주)"), { target: { value: "11" } });
