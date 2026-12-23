@@ -196,9 +196,9 @@ async def _kis(account, db, cache, *, run_checks: bool) -> dict[str, float | Non
     )
     print(f"  {present_currency_rows(present)}")
     _print_verdict(
-        f"USD 행의 외화예수금 {light}달러 — 앱이 이 값으로 달러를 확정한다"
+        f"달러 예수금 {light}달러로 확정(외화가 없으면 행이 오지 않아 0) — 동기화도 이 값을 쓴다"
         if light is not None
-        else "USD 행(또는 frcr_dncl_amt_2)이 없어 미확인 — 달러가 없는 계좌는 행이 안 오는 것인지 확인 필요"
+        else "output2 칸이 없거나 USD 행 값이 비어 미확인 — 응답 모양이 바뀌었는지 확인 필요"
     )
 
     print("\n[109] NYSE 종목 이중 집계")
