@@ -108,6 +108,11 @@ describe("FxExtraNeedsSection (plans/123)", () => {
     expect(await screen.findByText("도쿄 여행")).toBeInTheDocument();
     expect(screen.getByText("12월 20일 · D-39")).toBeInTheDocument();
     expect(screen.getByText("환전 $250 / $1,000")).toBeInTheDocument();
+    // D-39는 접혀 있어 요약만 보이고, 눌러야 구간이 펼쳐진다(plans/255)
+    const toggle = screen.getByRole("button", { name: "도쿄 여행 자세히" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("1,380원 이하")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
     expect(screen.getByText("1,380원 이하")).toBeInTheDocument();
 
     const button = await screen.findByRole("button", { name: "목표 환율 알림 등록" });
@@ -129,7 +134,18 @@ describe("FxExtraNeedsSection (plans/123)", () => {
       planAlert(1320, { id: "p", fx_need_id: null, portfolio_id: "p1" }),
     ]);
     renderWithProviders(<FxExtraNeedsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "도쿄 여행 자세히" }));
     expect(await screen.findByRole("button", { name: "목표 환율 알림 등록됨" })).toBeDisabled();
+  });
+
+  it("필요일이 2주 안인 항목은 처음부터 펼쳐 둔다 (plans/255)", async () => {
+    mockNeeds([need({ days_left: 10 })]);
+    renderWithProviders(<FxExtraNeedsSection />);
+    expect(await screen.findByRole("button", { name: "도쿄 여행 자세히" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.getByText("1,380원 이하")).toBeInTheDocument();
   });
 
   it("지난 항목은 구간 대신 삭제 안내, 남은 계획 알림은 해제만 할 수 있다", async () => {
@@ -148,6 +164,7 @@ describe("FxExtraNeedsSection (plans/123)", () => {
   it("다 바꾼 항목은 완료로 보여주고 알림 버튼이 없다", async () => {
     mockNeeds([need({ status: "DONE", exchanged_usd: 1000, remaining_usd: 0, tranches: [] })]);
     renderWithProviders(<FxExtraNeedsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "도쿄 여행 자세히" }));
     expect(await screen.findByText("필요한 달러를 모두 바꿨습니다.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /알림/ })).not.toBeInTheDocument();
   });
@@ -228,6 +245,8 @@ describe("FxExtraNeedsSection (plans/123)", () => {
     vi.mocked(updateFxExtraNeed).mockResolvedValue(need());
     renderWithProviders(<FxExtraNeedsSection />);
 
+    // 보관 계좌 줄은 펼친 영역에 있다(plans/255)
+    fireEvent.click(await screen.findByRole("button", { name: "도쿄 여행 자세히" }));
     expect(
       await screen.findByText("메리츠 달러 예수금 · 적립 환전 계획에서 제외"),
     ).toBeInTheDocument();
