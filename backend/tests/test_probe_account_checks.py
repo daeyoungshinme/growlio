@@ -44,11 +44,19 @@ def test_judge_delta_relative_tolerance_on_large_amounts():
 
 
 def test_deposit_match_verdict_missing_field_is_not_mismatch():
-    # KIS 해외잔고 output2에 frcr_dncl_amt_2가 없으면 경량 조회가 None — "다름"으로 오판하지 않는다
+    # 응답에 달러 칸이 없으면 경량 조회가 None — "다름"으로 오판하지 않는다
     assert probe.deposit_match_verdict(None, 0.0).startswith("응답에 달러 칸이 없어")
     assert probe.deposit_match_verdict(1.0, None).startswith("저장된 동기화 값이 없어")
     assert probe.deposit_match_verdict(332.86, 332.86) == "같음"
     assert probe.deposit_match_verdict(332.86, 300.0).startswith("다름")
+
+
+def test_present_currency_rows():
+    assert probe.present_currency_rows({"output2": []}) == "행: 없음"
+    assert probe.present_currency_rows({"output2": None}) == "행: 없음"
+    rows = {"output2": [{"crcy_cd": "USD", "frcr_dncl_amt_2": "1.5"}, {"crcy_cd": "HKD"}]}
+    assert probe.present_currency_rows(rows) == "행: USD=1.5, HKD=칸 없음"
+    assert probe.present_currency_rows({"output2": {"crcy_cd": "USD", "frcr_dncl_amt_2": "0"}}) == "행: USD=0"
 
 
 def test_nasd_overlap():
@@ -122,6 +130,8 @@ async def test_kis_runner_reads_overlap_and_profit_pages(capsys):
     }
 
     async def fake_kis(method, path, *, params, response_headers=None, **kw):
+        if "inquire-present-balance" in path:
+            return {"output2": [{"crcy_cd": "USD", "frcr_dncl_amt_2": "100"}]}
         if "inquire-balance" in path:
             return balance[params["OVRS_EXCG_CD"]]
         response_headers["tr_cont"] = "F" if not params["CTX_AREA_NK200"] else "D"
@@ -138,6 +148,7 @@ async def test_kis_runner_reads_overlap_and_profit_pages(capsys):
     out = capsys.readouterr().out
     assert snap == {"kis_frcr_dncl_amt_2": 100.0}
     assert "['KO']" in out  # NASD가 NYSE 종목을 다시 줬다
+    assert "행: USD=100" in out
     assert "2쪽" in out
     assert "마지막 쪽에 본문 연속키 없음" in out
 

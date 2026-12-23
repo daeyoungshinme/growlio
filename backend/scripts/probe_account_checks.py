@@ -129,19 +129,30 @@ _VERDICT_LABEL = {
 # ── 증권사별 조회 ──────────────────────────────────────────────────────────────
 
 
+def present_currency_rows(data: dict[str, Any]) -> str:
+    """체결기준현재잔고 output2의 통화별 (통화, 외화예수금) 요약 — 행이 없으면 그렇게 적는다."""
+    rows = data.get("output2") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    parts = [f"{r.get('crcy_cd') or '?'}={r.get('frcr_dncl_amt_2', '칸 없음')}" for r in rows if isinstance(r, dict)]
+    return "행: " + (", ".join(parts) if parts else "없음")
+
+
 def _print_verdict(text: str) -> None:
     print(f"  판정: {text}")
 
 
 async def _kis(account, db, cache, *, run_checks: bool) -> dict[str, float | None]:
     from app.kis.auth import get_access_token
-    from app.kis.balance import _parse_deposit_usd, get_overseas_deposit_usd
+    from app.kis.balance import get_overseas_deposit_usd
     from app.kis.client import auth_headers, kis_request, split_account_no
     from app.kis.constants import (
         OVERSEAS_MARKET_CODES,
         TR_OVERSEAS_BALANCE_MOCK,
         TR_OVERSEAS_BALANCE_REAL,
         TR_OVERSEAS_PERIOD_PROFIT_REAL,
+        TR_OVERSEAS_PRESENT_BALANCE_MOCK,
+        TR_OVERSEAS_PRESENT_BALANCE_REAL,
     )
     from app.services.accounts.credential_service import decrypt
     from app.utils.kst import today_kst
@@ -167,11 +178,33 @@ async def _kis(account, db, cache, *, run_checks: bool) -> dict[str, float | Non
     print(f"  경량 조회 {light} / 저장된 동기화 값 {account.deposit_usd} (확정 시각 {account.deposit_usd_synced_at})")
     _print_verdict(deposit_match_verdict(light, account.deposit_usd))
 
-    print("\n[109] NYSE 종목 이중 집계·frcr_dncl_amt_2 응답")
+    print("\n[250] 체결기준현재잔고(CTRP6504R) 통화별 행")
+    present_tr = TR_OVERSEAS_PRESENT_BALANCE_MOCK if account.is_mock_mode else TR_OVERSEAS_PRESENT_BALANCE_REAL
+    present = await kis_request(
+        "GET",
+        "/uapi/overseas-stock/v1/trading/inquire-present-balance",
+        is_mock=account.is_mock_mode,
+        headers=auth_headers(app_key, app_secret, token, present_tr),
+        params={
+            "CANO": cano,
+            "ACNT_PRDT_CD": prdt,
+            "WCRC_FRCR_DVSN_CD": "02",
+            "NATN_CD": "840",
+            "TR_MKET_CD": "00",
+            "INQR_DVSN_CD": "00",
+        },
+    )
+    print(f"  {present_currency_rows(present)}")
+    _print_verdict(
+        f"USD 행의 외화예수금 {light}달러 — 앱이 이 값으로 달러를 확정한다"
+        if light is not None
+        else "USD 행(또는 frcr_dncl_amt_2)이 없어 미확인 — 달러가 없는 계좌는 행이 안 오는 것인지 확인 필요"
+    )
+
+    print("\n[109] NYSE 종목 이중 집계")
     tr_id = TR_OVERSEAS_BALANCE_MOCK if account.is_mock_mode else TR_OVERSEAS_BALANCE_REAL
     headers = auth_headers(app_key, app_secret, token, tr_id)
     per_exchange: dict[str, list[str]] = {}
-    has_field: dict[str, bool] = {}
     for market in ("NYSE", "AMEX", "NASDAQ"):
         data = await kis_request(
             "GET",
@@ -188,16 +221,13 @@ async def _kis(account, db, cache, *, run_checks: bool) -> dict[str, float | Non
             },
         )
         per_exchange[market] = [str(r.get("ovrs_pdno")) for r in data.get("output1", []) if r.get("ovrs_pdno")]
-        has_field[market] = _parse_deposit_usd(data) is not None
-        print(f"  {market}: 종목 {per_exchange[market]} / frcr_dncl_amt_2 {'있음' if has_field[market] else '없음'}")
+        print(f"  {market}: 종목 {per_exchange[market]}")
     overlap = nasd_overlap(per_exchange)
     _print_verdict(
         f"NASD 응답에 NYSE·AMEX 종목이 다시 나옴 {overlap} — 앱은 종목으로 중복을 거르므로 이중 집계 없음"
         if overlap
         else "NASD 응답에 겹치는 종목 없음"
     )
-    if not any(has_field.values()):
-        _print_verdict("frcr_dncl_amt_2가 어느 거래소 응답에도 없음 — 달러 예수금이 계속 미확인으로 남는다")
 
     if account.is_mock_mode:
         print("\n[181] 해외 기간손익 연속키: 모의 계좌는 이 TR을 지원하지 않아 건너뜀")
