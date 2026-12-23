@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { syncFxPlanAlerts, type FxHeldUsdSource, type FxPlanData, type FxZone } from "@/api/invest";
+import {
+  syncFxPlanAlerts,
+  type FxHeldUsdSource,
+  type FxPlanData,
+  type FxPosition,
+  type FxVerdict,
+  type FxZone,
+} from "@/api/invest";
 import {
   accountsQuery,
   exchangeRateAlertsQuery,
@@ -23,7 +30,11 @@ import { useSyncAccounts } from "@/hooks/useSyncAccounts";
 import { planAlertState, syncButtonLabel, syncToastMessage } from "@/utils/fxPlanAlerts";
 import FxGainCard from "@/components/invest/FxGainCard";
 import FxTrancheList from "@/components/invest/FxTrancheList";
-import FxVerdictBlock from "@/components/invest/FxVerdictBlock";
+import {
+  FxUrgentBanner,
+  FxVerdictBadge,
+  FxVerdictDetails,
+} from "@/components/invest/FxVerdictBlock";
 import FxExtraNeedsSection from "@/components/invest/FxExtraNeedsSection";
 import { invalidateAlertData } from "@/utils/queryInvalidation";
 import { toast } from "@/utils/toast";
@@ -114,19 +125,46 @@ function percentileLabel(pct: number): string {
   return rounded > 50 ? `상위 ${Math.max(1, 100 - rounded)}%` : `하위 ${rounded}%`;
 }
 
-function PositionBlock({ position }: { position: NonNullable<FxPlanData["position"]> }) {
+/** "1년 하위 14% · 3년 하위 16% · 5년 하위 43%" — 장기 값이 없으면 뺀다(plans/253 후속) */
+function positionSummary(position: FxPosition): string {
+  const windows: [string, number | null | undefined][] = [
+    ["1년", position.percentile_1y],
+    ["3년", position.percentile_3y],
+    ["5년", position.percentile_5y],
+  ];
+  return windows
+    .filter((w): w is [string, number] => w[1] != null)
+    .map(([label, pct]) => `${label} ${percentileLabel(pct)}`)
+    .join(" · ");
+}
+
+function PositionBlock({
+  position,
+  verdict,
+}: {
+  position: FxPosition;
+  verdict?: FxVerdict | null;
+}) {
   const span = position.high_1y - position.low_1y;
   const markerPct = span > 0 ? clampPct(((position.rate - position.low_1y) / span) * 100) : 50;
   const zone = ZONE_LABEL[position.zone];
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-2xl font-bold text-gray-900 dark:text-gray-100 tabular-nums">
-          {fmtFxRate(position.rate)}
-        </p>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${zone.className}`}>
-          {zone.text} · {percentileLabel(position.percentile_1y)}
-        </span>
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-2xl font-bold text-gray-900 dark:text-gray-100 tabular-nums">
+            {fmtFxRate(position.rate)}
+          </p>
+          {/* 판정이 있으면 판정 배지가 1년 zone 배지를 대신한다 — 1년 위치는 아래 요약 줄에 있다 */}
+          {verdict ? (
+            <FxVerdictBadge level={verdict.level} />
+          ) : (
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${zone.className}`}>
+              {zone.text} · {percentileLabel(position.percentile_1y)}
+            </span>
+          )}
+        </div>
+        {verdict && <FxVerdictDetails verdict={verdict} summary={positionSummary(position)} />}
       </div>
       <div>
         <div
@@ -291,9 +329,9 @@ function FxPlanBody({ onEditGoal }: Props) {
       {data.position ? (
         <>
           {data.verdict && (
-            <FxVerdictBlock verdict={data.verdict} waitingFxUsd={data.waiting_fx_usd ?? 0} />
+            <FxUrgentBanner verdict={data.verdict} waitingFxUsd={data.waiting_fx_usd ?? 0} />
           )}
-          <PositionBlock position={data.position} />
+          <PositionBlock position={data.position} verdict={data.verdict} />
           {!data.rate_is_live && (
             <p className="text-xs text-amber-600 dark:text-amber-400">
               실시간 환율을 불러오지 못해 최근 종가 기준으로 계산했습니다.
@@ -417,7 +455,7 @@ function FxPlanBody({ onEditGoal }: Props) {
 
           <RefreshHeldUsdButton />
 
-          {/* 판정이 있으면 급한 금액 배너(`FxVerdictBlock`)가 대기 매수 안내를 대신한다 */}
+          {/* 판정이 있으면 급한 금액 배너(`FxUrgentBanner`)가 대기 매수 안내를 대신한다 */}
           {!data.verdict && (data.waiting_fx_usd ?? 0) > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
               <span>
