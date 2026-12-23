@@ -29,6 +29,7 @@ from app.services.alerts.calculator import (
 from app.services.rebalancing._alert_queries import alert_with_recipient_stmt
 from app.services.rebalancing.alert_scope import analyze_alert_overview, load_alert_overview
 from app.services.rebalancing.diagnosis_service import fetch_composite_signal
+from app.services.rebalancing.drift_repeat import decode_sent, drift_signature, encode_sent, should_resend_drift
 from app.services.rebalancing.drift_rule import alert_relative_threshold
 from app.services.rebalancing.order_builder import (
     build_alert_order_preview,
@@ -36,8 +37,13 @@ from app.services.rebalancing.order_builder import (
 )
 from app.services.rebalancing.service import filter_drifting_items
 from app.services.scheduler_health_service import EARLIEST_NOTIFY_TIME
-from app.utils.cache_keys import TTL_COMPOSITE_ALERT_SENT, composite_alert_sent_key
-from app.utils.durable_state import get_durable, set_durable
+from app.utils.cache_keys import (
+    TTL_COMPOSITE_ALERT_SENT,
+    TTL_DRIFT_ALERT_SENT,
+    composite_alert_sent_key,
+    drift_alert_sent_key,
+)
+from app.utils.durable_state import delete_durable, get_durable, set_durable
 from app.utils.kst import today_kst
 from app.utils.market_hours import is_alert_execution_time
 from app.utils.metrics import alert_trigger_count
@@ -230,6 +236,30 @@ def _should_skip_by_schedule(alert: RebalancingAlert, trigger_condition: str, is
     return False
 
 
+def _repeat_check_applies(alert: RebalancingAlert, drifting: list, is_scheduled_report: bool) -> bool:
+    """같은 내용 반복 억제를 적용할 발송인지 — 매일 확인하는 이탈 알림만(plans/248).
+
+    주간·월간 등 정기 보고는 사용자가 고른 주기라 그대로 보낸다.
+    AUTO는 실행 흐름(last_triggered_at)을 건드리지 않게 뺀다.
+    """
+    if alert.mode == "AUTO" or not drifting:
+        return False
+    return not is_scheduled_report or alert.schedule_type == "DAILY"
+
+
+async def _is_repeated_drift(alert: RebalancingAlert, drifting: list, db: AsyncSession) -> bool:
+    """지난번에 보낸 이탈과 같아 이번엔 보내지 않을지."""
+    previous = decode_sent(await get_durable(db, drift_alert_sent_key(alert.id)))
+    return not should_resend_drift(previous, drift_signature(drifting), today_kst())
+
+
+async def _forget_sent_drift(alert: RebalancingAlert, db: AsyncSession) -> None:
+    """이탈이 풀렸으면 기록을 지운다 — 다시 벗어나면 같은 종목이어도 바로 알린다."""
+    key = drift_alert_sent_key(alert.id)
+    if await get_durable(db, key) is not None:
+        await delete_durable(db, key)
+
+
 async def _analyze_alert_drift(alert: RebalancingAlert, portfolio: Portfolio, db: AsyncSession, cache: Any = None):
     """알림 대상 포트폴리오의 현재 배분을 조회·분석한다. 실패 시 None(호출부에서 skip)."""
     try:
@@ -314,6 +344,9 @@ async def _check_one_rebalancing_alert(row, composite_level, market_data_freshne
         alert, trigger_condition, is_schedule_day, drifting, effective_composite_enabled, db, _cache
     )
 
+    if not drifting and alert.mode != "AUTO":
+        await _forget_sent_drift(alert, db)
+
     selected = _select_items_to_show(trigger_condition, is_schedule_day, drifting, analysis.items, extra_trigger)
     if selected is None:
         logger.debug(
@@ -325,6 +358,11 @@ async def _check_one_rebalancing_alert(row, composite_level, market_data_freshne
         )
         return False
     items_to_show, is_scheduled_report, is_composite_triggered = selected
+
+    repeat_check = _repeat_check_applies(alert, drifting, is_scheduled_report)
+    if repeat_check and await _is_repeated_drift(alert, drifting, db):
+        logger.info("rebalancing_alert_repeat_suppressed", alert_id=str(alert.id), drifting_count=len(drifting))
+        return False
 
     automation_note = None
     if alert.mode == "AUTO" and await is_alert_blocked_by_market_gate(
@@ -376,6 +414,14 @@ async def _check_one_rebalancing_alert(row, composite_level, market_data_freshne
     # 여기서 갱신하면 already_fired_today()가 True → 당일 자동 실행 차단됨.
     if alert.mode != "AUTO":
         alert.last_triggered_at = datetime.now(tz=UTC)
+    if repeat_check:
+        await set_durable(
+            db,
+            drift_alert_sent_key(alert.id),
+            encode_sent(drift_signature(drifting), today_kst()),
+            ttl=TTL_DRIFT_ALERT_SENT,
+            commit=False,  # 아래 commit이 last_triggered_at과 함께 저장
+        )
     # 발송 직후 항목별 commit — 루프 끝 일괄 commit은 중간 DB 오류 시 이미 보낸 알림의
     # last_triggered_at까지 롤백해 다음 실행에 중복 발송한다(expire_on_commit=False라 안전).
     await db.commit()
