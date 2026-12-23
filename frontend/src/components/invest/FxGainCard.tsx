@@ -3,10 +3,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FxGainAccount } from "@/api/invest";
 import { fxGainQuery } from "@/api/queryOptions";
 import FxAvgRateSection from "@/components/assets/FxAvgRateSection";
+import CollapsibleSection from "@/components/common/CollapsibleSection";
 import EmptyState from "@/components/common/EmptyState";
 import InfoTip from "@/components/common/InfoTip";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import { TOUCH_TARGET_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
+import { useCollapsible } from "@/hooks/useCollapsible";
 import { pnlColor } from "@/utils/colors";
 import { fmtFxRate, fmtKrw, fmtPct, fmtSigned, fmtUsdWhole } from "@/utils/format";
 import { syncSharedUsdRate } from "@/utils/sharedUsdRate";
@@ -63,6 +65,35 @@ function AccountRow({ account }: { account: FxGainAccount }) {
         </div>
       )}
     </li>
+  );
+}
+
+const ACCOUNTS_OPEN_KEY = "growlio:fxGain:accountsOpen";
+
+/**
+ * 계좌별 행은 접어 둔다(plans/254). 직접 입력할 계좌가 있으면 처음엔 펼치고, 사용자가 고른 상태는 기억한다 —
+ * 훅이 데이터를 보고 처음 상태를 정하도록 데이터가 생긴 뒤에만 렌더한다
+ */
+function AccountList({
+  accounts,
+  initialOpen,
+}: {
+  accounts: FxGainAccount[];
+  initialOpen: boolean;
+}) {
+  const [open, toggle] = useCollapsible(initialOpen, ACCOUNTS_OPEN_KEY);
+  return (
+    <CollapsibleSection
+      isOpen={open}
+      onToggle={toggle}
+      label={`계좌별 보기 (${accounts.length}개)`}
+    >
+      <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+        {accounts.map((account) => (
+          <AccountRow key={account.account_id} account={account} />
+        ))}
+      </ul>
+    </CollapsibleSection>
   );
 }
 
@@ -148,11 +179,7 @@ export default function FxGainCard() {
         </p>
       )}
 
-      <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-        {data.accounts.map((account) => (
-          <AccountRow key={account.account_id} account={account} />
-        ))}
-      </ul>
+      <AccountList accounts={data.accounts} initialOpen={manualMissing} />
     </div>
   );
 }

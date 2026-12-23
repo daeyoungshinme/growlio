@@ -58,7 +58,10 @@ const gain: FxGainData = {
 };
 
 describe("FxGainCard (plans/228)", () => {
-  beforeEach(() => vi.mocked(updateFxAvgRate).mockReset());
+  beforeEach(() => {
+    vi.mocked(updateFxAvgRate).mockReset();
+    localStorage.clear(); // 계좌 목록 접힘 상태가 앞 테스트에서 남지 않게
+  });
 
   it("합계·예수금·주식 환차손익과 빠진 계좌를 보여 준다", async () => {
     vi.mocked(fetchFxGain).mockResolvedValue(gain);
@@ -110,6 +113,29 @@ describe("FxGainCard (plans/228)", () => {
     fireEvent.change(screen.getByLabelText("달러 평균 환전 환율"), { target: { value: "1380.5" } });
     fireEvent.click(screen.getByRole("button", { name: "환율 저장" }));
     await waitFor(() => expect(updateFxAvgRate).toHaveBeenCalledWith("k1", 1380.5));
+  });
+
+  it("직접 입력할 계좌가 없으면 계좌 목록을 접어 두고 누르면 펼친다 (plans/254)", async () => {
+    vi.mocked(fetchFxGain).mockResolvedValue({
+      ...gain,
+      accounts: [meritz, { ...kis, name: "키움", auto_supported: true }],
+    });
+    renderWithProviders(<FxGainCard />);
+    const toggle = await screen.findByRole("button", { name: /계좌별 보기 \(2개\)/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("메리츠")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByText("메리츠")).toBeInTheDocument();
+    expect(localStorage.getItem("growlio:fxGain:accountsOpen")).toBe("true");
+  });
+
+  it("직접 입력할 계좌가 있어도 사용자가 접어 둔 상태를 따른다", async () => {
+    localStorage.setItem("growlio:fxGain:accountsOpen", "false");
+    vi.mocked(fetchFxGain).mockResolvedValue(gain);
+    renderWithProviders(<FxGainCard />);
+    const toggle = await screen.findByRole("button", { name: /계좌별 보기/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "한투 평균 환율 입력" })).not.toBeInTheDocument();
   });
 
   it("실환율이 없으면 손익 대신 안내를 보여 준다", async () => {
