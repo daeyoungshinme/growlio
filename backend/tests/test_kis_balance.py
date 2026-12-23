@@ -181,11 +181,11 @@ class TestKisOverseasDepositUsd:
             ([{"crcy_cd": "USD", "frcr_dncl_amt_2": "0"}], 0.0),
             ({"crcy_cd": "USD", "frcr_dncl_amt_2": "7.5"}, 7.5),  # 단일 객체로 와도 읽는다
             ([{"crcy_cd": " usd ", "frcr_dncl_amt_2": "3"}], 3.0),
-            ([], None),  # USD 행 없음 — 미확인(0으로 확정하지 않는다)
-            ([{"crcy_cd": "HKD", "frcr_dncl_amt_2": "5"}], None),
+            ([], 0.0),  # 외화 없는 계좌는 빈 목록으로 온다(2026-12-23 실계좌 확인) — 0으로 확정
+            ([{"crcy_cd": "HKD", "frcr_dncl_amt_2": "5"}], 0.0),
             ([{"crcy_cd": "USD", "frcr_dncl_amt_2": ""}], None),
             ([{"crcy_cd": "USD"}], None),
-            (None, None),
+            (None, None),  # output2 칸 자체가 비정상 — 미확인
         ],
     )
     async def test_parse_cases(self, output2, expected):
@@ -193,6 +193,13 @@ class TestKisOverseasDepositUsd:
 
         with patch("app.kis.balance.kis_request", return_value={"output2": output2}):
             assert await get_overseas_deposit_usd("k", "s", "t", "12345678", is_mock=False) == expected
+
+    @pytest.mark.asyncio
+    async def test_missing_output2_key_is_unknown(self):
+        from app.kis.balance import get_overseas_deposit_usd
+
+        with patch("app.kis.balance.kis_request", return_value={"output3": {"frcr_use_psbl_amt": "0.00"}}):
+            assert await get_overseas_deposit_usd("k", "s", "t", "12345678", is_mock=False) is None
 
     @pytest.mark.asyncio
     async def test_error_propagates(self):
@@ -343,7 +350,7 @@ class TestKisOverseasRealAccountSemantics:
 
         async def _fake(*args, **kwargs):
             if _is_present_balance(kwargs):
-                return by_exchange.get("PRESENT", _present_response(None))
+                return by_exchange.get("PRESENT", {"output3": {}})
             return by_exchange[kwargs["params"]["OVRS_EXCG_CD"]]
 
         with patch("app.kis.balance.kis_request", new=AsyncMock(side_effect=_fake)):
