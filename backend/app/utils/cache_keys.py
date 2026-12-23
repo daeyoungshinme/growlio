@@ -82,6 +82,7 @@ TTL_COMPOSITE_ALERT_SENT = 86400  # 복합 리스크/시장 신호 알림 유저
 TTL_TAX_IMPACT_GATE_ALERT_SENT = 86400  # 세금영향 게이트로 AUTO 계획 생성이 보류됐다는 알림, 알림당 1일 1회 제한 플래그
 TTL_MARKET_SIGNAL_GATE_ALERT_SENT = 86400  # 시장신호 게이트로 AUTO 계획 생성 보류 알림, 알림당 1일 1회 제한 플래그
 TTL_STALE_SNAPSHOT_ALERT_SENT = 86400  # 동기화 끊김으로 AUTO 계획 생성 보류 알림, 알림당 1일 1회 제한 플래그
+TTL_DRIFT_ALERT_SENT = 30 * 86400  # 마지막으로 보낸 드리프트 내용(반복 억제, plans/248) — 7일 재알림보다 넉넉히
 TTL_DAILY_VALUE_CAP_ALERT_SENT = 86400  # 하루 합산 거래한도 게이트로 AUTO 계획 생성 보류 알림, 유저당 1일 1회
 TTL_MONTHLY_REPORT_SENT = 45 * 24 * 3600  # 월간 리포트 유저+대상월 1회 발송 플래그 (다음 달 실행 전까지 유지)
 TTL_ANNUAL_GOAL_ACHIEVED_SENT = 400 * 24 * 3600  # 연간 입금·배당 목표 달성 알림 연도별 1회 플래그
@@ -492,6 +493,11 @@ def composite_alert_sent_key(user_id: uuid.UUID, day: str) -> str:
     포트폴리오 알림을 갖고 있어도 하루 1건만 발송하도록 제한한다.
     """
     return f"{_env_prefix()}rebalancing:composite_sent:{user_id}:{day}"
+
+
+def drift_alert_sent_key(alert_id: uuid.UUID) -> str:
+    """리밸런싱 알림이 마지막으로 보낸 이탈 내용(종목별 비중 차이·발송일) — 같은 내용 반복 억제(plans/248)."""
+    return f"{_env_prefix()}rebalancing:drift_sent:{alert_id}"
 
 
 def rebalancing_execute_claim_key(user_id: uuid.UUID, idempotency_key: str) -> str:

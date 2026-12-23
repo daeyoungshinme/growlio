@@ -58,7 +58,7 @@ export const TRIGGER_CONDITION_OPTIONS: { value: TriggerCondition; label: string
     {
       value: "BOTH",
       label: "주기마다 + 비중 이탈 시",
-      desc: "정기 리포트 + 이탈 즉시 알림",
+      desc: "정기 리포트 + 이탈 즉시 알림 (같은 이탈은 7일마다 다시)",
     },
   ];
 
