@@ -193,6 +193,7 @@ def sync_fetch_dividend_months(yahoo_symbol: str) -> list[int] | None:
     굳히지 않는다(plans/243).
     """
     import yfinance as yf
+    from yfinance.exceptions import YFPricesMissingError
 
     if not yahoo_circuit.is_available():
         return None
@@ -212,7 +213,17 @@ def sync_fetch_dividend_months(yahoo_symbol: str) -> list[int] | None:
         except Exception as e:
             logger.warning("yfinance_calendar_parse_failed", symbol=yahoo_symbol, error=str(e))
 
-        divs = t.dividends
+        # `t.dividends`는 연결 실패·차단을 예외 없이 빈 이력으로 돌려준다(yfinance `raise_errors=False`) — 그러면
+        # 실패가 "배당 이력 없음"으로 7일 굳는다. 이력을 직접 받아 연결 실패는 예외로 받는다(plans/245)
+        try:
+            hist = t.history(period="5y", raise_errors=True)
+        except YFPricesMissingError:
+            # Yahoo가 응답했는데 시세가 없다(상장폐지·Yahoo에 없는 종목) — 장애가 아니니 "이력 없음"으로 길게 기억한다
+            return []
+        if hist is None or hist.empty:
+            return None  # 예외 없이 빈 응답 — 판단할 수 없어 실패로 둔다
+        divs = hist["Dividends"] if "Dividends" in hist.columns else None
+        divs = divs[divs != 0] if divs is not None else None
         if divs is None or len(divs) == 0:
             yahoo_circuit.record_success()
             return []

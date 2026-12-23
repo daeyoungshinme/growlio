@@ -352,6 +352,12 @@ class TestSyncNaverEtfIndexRegion:
 # ── sync_fetch_dividend_months ────────────────────────────────
 
 
+def _history(index, dividends):
+    import pandas as pd
+
+    return pd.DataFrame({"Close": [100.0] * len(index), "Dividends": dividends}, index=index)
+
+
 class TestSyncFetchDividendMonths:
     def test_returns_months_from_dividends(self, override_settings):
         """배당락일 이력에서 지급월 추출."""
@@ -364,7 +370,7 @@ class TestSyncFetchDividendMonths:
 
         y = today_kst().year - 1
         idx = pd.DatetimeIndex([f"{y}-03-15", f"{y}-06-14", f"{y}-09-13", f"{y}-12-13"])
-        mock_ticker.dividends = pd.Series([500.0, 500.0, 500.0, 500.0], index=idx)
+        mock_ticker.history.return_value = _history(idx, [500.0, 500.0, 500.0, 500.0])
 
         with patch("yfinance.Ticker", return_value=mock_ticker):
             from app.services.dividend.sync_sources import sync_fetch_dividend_months
@@ -380,7 +386,8 @@ class TestSyncFetchDividendMonths:
 
         mock_ticker = MagicMock()
         mock_ticker.calendar = {}
-        mock_ticker.dividends = pd.Series([], dtype=float)
+        # 시세는 있는데 배당이 0뿐 — 성장주
+        mock_ticker.history.return_value = _history(pd.DatetimeIndex(["2026-01-02", "2026-01-05"]), [0.0, 0.0])
 
         with patch("yfinance.Ticker", return_value=mock_ticker):
             from app.services.dividend.sync_sources import sync_fetch_dividend_months
@@ -388,6 +395,51 @@ class TestSyncFetchDividendMonths:
             result = sync_fetch_dividend_months("AAPL")
 
         assert result == []
+        assert mock_ticker.history.call_args.kwargs["raise_errors"] is True
+
+    def test_silent_empty_history_is_failure(self, override_settings):
+        """yfinance는 연결 실패를 예외 없이 빈 이력으로 줄 수 있다 — "이력 없음"으로 7일 굳히지 않는다(plans/245)."""
+        import pandas as pd
+
+        mock_ticker = MagicMock()
+        mock_ticker.calendar = {}
+        mock_ticker.history.return_value = pd.DataFrame()
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            from app.services.dividend.sync_sources import sync_fetch_dividend_months
+
+            assert sync_fetch_dividend_months("SCHD") is None
+
+    def test_connection_error_from_history_is_failure(self, override_settings):
+        from app.services.dividend import sync_sources
+
+        mock_ticker = MagicMock()
+        mock_ticker.calendar = {}
+        mock_ticker.history.side_effect = ConnectionError("Failed to connect to query1.finance.yahoo.com")
+
+        with (
+            patch("yfinance.Ticker", return_value=mock_ticker),
+            patch.object(sync_sources.yahoo_circuit, "record_failure") as failure,
+        ):
+            assert sync_sources.sync_fetch_dividend_months("SCHD") is None
+        failure.assert_called_once()
+
+    def test_prices_missing_means_no_history(self, override_settings):
+        """Yahoo가 응답했는데 시세가 없는 종목 — 장애가 아니라 "이력 없음"(10분마다 다시 묻지 않게)."""
+        from yfinance.exceptions import YFPricesMissingError
+
+        from app.services.dividend import sync_sources
+
+        mock_ticker = MagicMock()
+        mock_ticker.calendar = {}
+        mock_ticker.history.side_effect = YFPricesMissingError("XXXX", "")
+
+        with (
+            patch("yfinance.Ticker", return_value=mock_ticker),
+            patch.object(sync_sources.yahoo_circuit, "record_failure") as failure,
+        ):
+            assert sync_sources.sync_fetch_dividend_months("XXXX") == []
+        failure.assert_not_called()
 
     def test_exception_returns_none(self, override_settings):
         """예외는 "배당 이력 없음"([])이 아니라 실패(None) — 호출부가 7일 굳히지 않게(plans/243)."""
@@ -421,7 +473,7 @@ class TestSyncFetchDividendMonths:
             "Dividend Date": date(2024, 4, 15),
         }
         idx = pd.DatetimeIndex(["2024-03-15"])
-        mock_ticker.dividends = pd.Series([500.0], index=idx)
+        mock_ticker.history.return_value = _history(idx, [500.0])
 
         with patch("yfinance.Ticker", return_value=mock_ticker):
             from app.services.dividend.sync_sources import sync_fetch_dividend_months
