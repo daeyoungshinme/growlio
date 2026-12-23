@@ -239,10 +239,10 @@ def _should_skip_by_schedule(alert: RebalancingAlert, trigger_condition: str, is
 def _repeat_check_applies(alert: RebalancingAlert, drifting: list, is_scheduled_report: bool) -> bool:
     """같은 내용 반복 억제를 적용할 발송인지 — 매일 확인하는 이탈 알림만(plans/248).
 
-    주간·월간 등 정기 보고는 사용자가 고른 주기라 그대로 보낸다.
-    AUTO는 실행 흐름(last_triggered_at)을 건드리지 않게 뺀다.
+    주간·월간 등 정기 보고는 사용자가 고른 주기라 그대로 보낸다. "주기마다 항상"(SCHEDULE_ONLY)은 매일이어도
+    화면이 "무조건 리포트"라고 약속하므로 뺀다(plans/249). AUTO는 실행 흐름(last_triggered_at)을 건드리지 않게 뺀다.
     """
-    if alert.mode == "AUTO" or not drifting:
+    if alert.mode == "AUTO" or alert.trigger_condition == "SCHEDULE_ONLY" or not drifting:
         return False
     return not is_scheduled_report or alert.schedule_type == "DAILY"
 

@@ -49,7 +49,11 @@ export function relativeThresholdOptions(value: number | null): { value: string;
 
 export const TRIGGER_CONDITION_OPTIONS: { value: TriggerCondition; label: string; desc: string }[] =
   [
-    { value: "DRIFT_ONLY", label: "비중 이탈 시에만", desc: "이탈 종목이 있을 때만 동작합니다" },
+    {
+      value: "DRIFT_ONLY",
+      label: "비중 이탈 시에만",
+      desc: "이탈 종목이 있을 때만 동작합니다 (같은 이탈은 7일마다 다시)",
+    },
     {
       value: "SCHEDULE_ONLY",
       label: "주기마다 항상",

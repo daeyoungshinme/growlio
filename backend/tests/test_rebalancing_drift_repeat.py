@@ -188,6 +188,24 @@ class TestAlertCheckRepeat:
         email = await _run(mock_db, alert, [_item("005930", 6.0)], store, schedule_day=False)
         email.assert_not_called()
 
+    async def test_schedule_only_daily_report_not_suppressed(self, mock_db):
+        """'주기마다 항상'은 매일이어도 무조건 리포트라 같은 이탈이어도 보내고 기록하지 않는다(plans/249)."""
+        alert = _alert()
+        alert.trigger_condition = "SCHEDULE_ONLY"
+        key = drift_alert_sent_key(alert.id)
+        store = {key: encode_sent({"KOSPI:005930": 6.0}, date(2026, 12, 22))}
+        email = await _run(mock_db, alert, [_item("005930", 6.0)], store)
+        email.assert_called_once()
+        assert decode_sent(store[key])[0] == date(2026, 12, 22)
+
+    async def test_drift_only_daily_suppressed(self, mock_db):
+        alert = _alert()
+        alert.trigger_condition = "DRIFT_ONLY"
+        key = drift_alert_sent_key(alert.id)
+        store = {key: encode_sent({"KOSPI:005930": 6.0}, date(2026, 12, 22))}
+        email = await _run(mock_db, alert, [_item("005930", 6.0)], store)
+        email.assert_not_called()
+
     async def test_auto_mode_untouched(self, mock_db):
         alert = _alert(mode="AUTO")
         key = drift_alert_sent_key(alert.id)
