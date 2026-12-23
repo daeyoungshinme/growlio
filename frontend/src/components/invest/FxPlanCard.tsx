@@ -23,6 +23,7 @@ import { useSyncAccounts } from "@/hooks/useSyncAccounts";
 import { planAlertState, syncButtonLabel, syncToastMessage } from "@/utils/fxPlanAlerts";
 import FxGainCard from "@/components/invest/FxGainCard";
 import FxTrancheList from "@/components/invest/FxTrancheList";
+import FxVerdictBlock from "@/components/invest/FxVerdictBlock";
 import FxExtraNeedsSection from "@/components/invest/FxExtraNeedsSection";
 import { invalidateAlertData } from "@/utils/queryInvalidation";
 import { toast } from "@/utils/toast";
@@ -289,6 +290,9 @@ function FxPlanBody({ onEditGoal }: Props) {
     <div className="space-y-5">
       {data.position ? (
         <>
+          {data.verdict && (
+            <FxVerdictBlock verdict={data.verdict} waitingFxUsd={data.waiting_fx_usd ?? 0} />
+          )}
           <PositionBlock position={data.position} />
           {!data.rate_is_live && (
             <p className="text-xs text-amber-600 dark:text-amber-400">
@@ -413,7 +417,8 @@ function FxPlanBody({ onEditGoal }: Props) {
 
           <RefreshHeldUsdButton />
 
-          {(data.waiting_fx_usd ?? 0) > 0 && (
+          {/* 판정이 있으면 급한 금액 배너(`FxVerdictBlock`)가 대기 매수 안내를 대신한다 */}
+          {!data.verdict && (data.waiting_fx_usd ?? 0) > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
               <span>
                 환전을 기다리는 적립 매수가 있습니다. {fmtUsdWhole(data.waiting_fx_usd ?? 0)}를 지금

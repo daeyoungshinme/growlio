@@ -7,6 +7,9 @@
 - 계획 자체는 저장하지 않는다. 구간 목표 환율 알림은 `fx_plan_alerts.sync_fx_plan_alerts`가 FX_PLAN 출처로
   맞춘다(plans/121) —
   발동 메일·푸시에 구간 금액이 실리고, 다시 등록하면 옛 목표 알림이 교체된다.
+- 판정(plans/253): 1·3·5년 가중 백분위 + 20일선 급등락으로 GOOD/PARTIAL/WAIT를 내고 "지금" 구간 비중도 이것을
+  따른다. 대기 매수·7일 안 정액 적립의 달러 부족분은 단계와 별개로 "지금" 환전할 몫이다. 거시(달러인덱스·한미
+  금리차)는 근거 목록의 참고 줄일 뿐 단계를 바꾸지 않는다.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ import math
 import time
 import uuid
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, Literal
 
@@ -43,10 +46,19 @@ from app.models.portfolio import Portfolio
 from app.models.rebalancing_plan import RebalancingPlan, RebalancingPlanLeg
 from app.models.user import UserSettings
 from app.services.accounts._account_queries import active_accounts_stmt
-from app.services.dca_cash_shortfall_service import DCA_AUTO_BUY_PRESET, buy_market, fixed_amount_needs
+from app.services.dca_cash_shortfall_service import (
+    DCA_AUTO_BUY_PRESET,
+    buy_market,
+    fixed_amount_needs,
+    upcoming_run_date,
+)
+from app.services.market_data.fx_official import ensure_official_fx, merge_official_rows
 from app.utils.cache_keys import (
+    TTL_FX_MACRO,
+    TTL_FX_MACRO_DEGRADED,
     TTL_USD_KRW_HISTORY,
     CacheStoreType,
+    fx_macro_key,
     get_cached_json,
     set_cached_json,
     usd_krw_history_key,
@@ -60,10 +72,25 @@ _FX_SYMBOL = "USDKRW=X"
 _MIN_OBSERVATIONS = 60
 _TRADING_DAYS_PER_MONTH = 21
 _TARGET_RATE_STEP = 10
-_NOW_SHARE_BY_ZONE: dict[str, float] = {"CHEAP": 0.5, "NEUTRAL": 0.34, "EXPENSIVE": 0.2}
 _TARGET_SIGMA_MULTIPLIERS = (0.5, 1.0)
 
 FxZone = Literal["CHEAP", "NEUTRAL", "EXPENSIVE"]
+# 환전 판정(plans/253) — GOOD = 지금 환전 괜찮음, PARTIAL = 나눠서 일부만, WAIT = 급하지 않으면 기다려 보기
+FxVerdictLevel = Literal["GOOD", "PARTIAL", "WAIT"]
+_LEVELS: tuple[FxVerdictLevel, ...] = ("GOOD", "PARTIAL", "WAIT")
+_ZONE_LEVEL: dict[FxZone, FxVerdictLevel] = {"CHEAP": "GOOD", "NEUTRAL": "PARTIAL", "EXPENSIVE": "WAIT"}
+_NOW_SHARE_BY_LEVEL: dict[FxVerdictLevel, float] = {"GOOD": 0.5, "PARTIAL": 0.34, "WAIT": 0.2}
+# 위치 가중치 — 1년만 보면 몇 년째 높은 환율도 "중간"이 된다. 장기 값이 없으면 남은 가중치로 다시 나눈다
+_PERCENTILE_WEIGHTS = (0.4, 0.3, 0.3)  # 1년·3년·5년
+_LONG_WINDOW_YEARS = (3, 5)
+# 장기 창의 시작 근처(이 일수 안)부터 기록이 있어야 그 창의 백분위를 낸다 — 짧은 기록을 "5년"이라 부르지 않게
+_LONG_WINDOW_START_SLACK_DAYS = 45
+_LONG_MIN_OBS_PER_YEAR = 200
+# 20일선에서 1개월 σ만큼 벗어나면 급등·급락으로 보고 판정을 한 단계 옮긴다
+_MOMENTUM_Z = 1.0
+_DCA_URGENT_DAYS = 7  # 정액 적립 실행일이 이 안이면 그 회차 달러 부족분을 "지금" 환전으로 본다
+_OFFICIAL_FX_WAIT_SECONDS = 4.0  # 공표 환율 첫 로드를 기다리는 한도 — 넘으면 이번엔 1년만으로 판정(로드는 계속)
+_MACRO_WAIT_SECONDS = 3.0
 
 
 @dataclass(frozen=True)
@@ -79,7 +106,11 @@ class FxPosition:
     sigma_1m: float
     range_1m_low: float
     range_1m_high: float
-    zone: FxZone
+    zone: FxZone  # 1년 백분위만으로 나눈 구간(배지용)
+    percentile_3y: float | None = None  # 연준 공표 환율 기준 — 기록이 없으면 None
+    percentile_5y: float | None = None
+    momentum_z: float = 0.0  # (현재 − 20일선) / 1개월 σ
+    level: FxVerdictLevel | None = None  # 판정(위치 + 급등락) — "지금" 구간 비중을 정한다. None이면 zone으로
 
 
 @dataclass(frozen=True)
@@ -111,6 +142,7 @@ def compute_fx_position(closes: list[float], live_rate: float) -> FxPosition | N
     mean = sum(log_returns) / len(log_returns)
     daily_sd = math.sqrt(sum((r - mean) ** 2 for r in log_returns) / (len(log_returns) - 1))
     sigma_1m = daily_sd * math.sqrt(_TRADING_DAYS_PER_MONTH) * live_rate
+    momentum_z = (live_rate - ma20) / sigma_1m if sigma_1m > 0 else 0.0
 
     return FxPosition(
         rate=round(live_rate, 2),
@@ -125,6 +157,53 @@ def compute_fx_position(closes: list[float], live_rate: float) -> FxPosition | N
         range_1m_low=round(live_rate - sigma_1m, 2),
         range_1m_high=round(live_rate + sigma_1m, 2),
         zone=_zone(percentile),
+        momentum_z=round(momentum_z, 2),
+        level=verdict_level(percentile, None, None, momentum_z),
+    )
+
+
+def weighted_percentile(p1y: float, p3y: float | None, p5y: float | None) -> float:
+    """1년·3년·5년 백분위의 가중 평균 — 없는 장기 값은 빼고 남은 가중치로 다시 나눈다."""
+    pairs = [(p, w) for p, w in zip((p1y, p3y, p5y), _PERCENTILE_WEIGHTS, strict=True) if p is not None]
+    return sum(p * w for p, w in pairs) / sum(w for _, w in pairs)
+
+
+def verdict_level(p1y: float, p3y: float | None, p5y: float | None, momentum_z: float) -> FxVerdictLevel:
+    """가중 백분위로 33/67 경계를 나누고, 급등(z ≥ 1)이면 기다리는 쪽, 급락(z ≤ −1)이면 환전 쪽으로 한 단계."""
+    index = _LEVELS.index(_ZONE_LEVEL[_zone(weighted_percentile(p1y, p3y, p5y))])
+    if momentum_z >= _MOMENTUM_Z:
+        index = min(index + 1, len(_LEVELS) - 1)
+    elif momentum_z <= -_MOMENTUM_Z:
+        index = max(index - 1, 0)
+    return _LEVELS[index]
+
+
+def compute_long_percentiles(rows: list[tuple[str, float]], live_rate: float, today: date) -> dict[int, float | None]:
+    """{3: 3년 백분위, 5: 5년 백분위} — `rows`는 날짜순 [(YYYY-MM-DD, 환율)]. 기록이 창을 다 덮지 못하면 None."""
+    result: dict[int, float | None] = {}
+    for years in _LONG_WINDOW_YEARS:
+        start = today - timedelta(days=365 * years)
+        window = [r for d, r in rows if d >= start.isoformat() and r > 0 and math.isfinite(r)]
+        first = next((d for d, _ in rows if d >= start.isoformat()), None)
+        covered = first is not None and first <= (start + timedelta(days=_LONG_WINDOW_START_SLACK_DAYS)).isoformat()
+        if live_rate <= 0 or not covered or len(window) < _LONG_MIN_OBS_PER_YEAR * years:
+            result[years] = None
+            continue
+        result[years] = round(sum(1 for r in window if r < live_rate) / len(window) * 100, 1)
+    return result
+
+
+def with_long_percentiles(position: FxPosition, rows: list[tuple[str, float]], today: date) -> FxPosition:
+    """장기 백분위를 붙이고 판정 단계를 다시 낸다. 기록이 없으면 1년 기준 판정 그대로."""
+    long = compute_long_percentiles(rows, position.rate, today)
+    p3y, p5y = long.get(3), long.get(5)
+    if p3y is None and p5y is None:
+        return position
+    return replace(
+        position,
+        percentile_3y=p3y,
+        percentile_5y=p5y,
+        level=verdict_level(position.percentile_1y, p3y, p5y, position.momentum_z),
     )
 
 
@@ -133,8 +212,9 @@ def compute_fx_plan(
 ) -> list[FxTranche]:
     """필요 달러를 "지금" + 목표 환율 2구간으로 나눈다. 위치를 모르면 전액을 적립일 환전 1구간으로 둔다.
 
-    `urgent_usd`: 지금 바로 환전해야 하는 금액(환전 대기 중인 적립 매수의 부족분, plans/121 B) —
-    "지금" 구간을 최소 이만큼으로 늘린다(필요 달러를 넘지 않게).
+    "지금" 비중은 판정 단계(`position.level`, plans/253)를 따른다 — GOOD 50% / PARTIAL 34% / WAIT 20%.
+    `urgent_usd`: 지금 바로 환전해야 하는 금액(환전 대기 중인 적립 매수의 부족분 plans/121 B, 임박한 정액 적립의
+    달러 부족분 plans/253) — "지금" 구간을 최소 이만큼으로 늘린다(필요 달러를 넘지 않게).
     """
     if need_usd <= 0:
         return []
@@ -148,7 +228,8 @@ def compute_fx_plan(
             tranches.append(FxTranche("적립일에 환전", None, round(rest, 2), round(rest * live_rate)))
         return tranches
 
-    now_usd = max(need_usd * _NOW_SHARE_BY_ZONE[position.zone], urgent)
+    level = position.level or _ZONE_LEVEL[position.zone]
+    now_usd = max(need_usd * _NOW_SHARE_BY_LEVEL[level], urgent)
     rest_each = (need_usd - now_usd) / len(_TARGET_SIGMA_MULTIPLIERS)
     tranches = [FxTranche("지금", None, round(now_usd, 2), round(now_usd * live_rate))]
     if rest_each <= 0.005:
@@ -385,16 +466,202 @@ class FxRateContext:
     has_rate: bool
 
 
+async def _load_official_fx() -> None:
+    """연준 공표 환율(장기 백분위용)을 받아 두되 오래 기다리지 않는다 — 넘으면 로드는 뒤에서 계속되고 이번 응답은
+    1년 기준으로 판정한다. `ensure_official_fx`는 예외를 올리지 않고 하루 한 번만 실제로 부른다."""
+    task = asyncio.ensure_future(ensure_official_fx())
+    await asyncio.wait({task}, timeout=_OFFICIAL_FX_WAIT_SECONDS)
+
+
 async def load_fx_rate_context(cache: CacheStoreType) -> FxRateContext:
-    """현재 환율(실시간·캐시, 없으면 1년 일봉 마지막 종가)과 1년 위치. 적립 계획·추가 환전(plans/123)이 함께 쓴다."""
-    # 둘은 독립이다 — 캐시 미스면 각각 Yahoo를 기다리므로 함께 기다린다(plans/124 C)
-    (live_rate, rate_is_live), closes = await asyncio.gather(
-        get_live_or_cached_usd_krw(cache), fetch_usd_krw_closes(cache)
+    """현재 환율(실시간·캐시, 없으면 1년 일봉 마지막 종가)과 위치(1년 + 장기 백분위·판정 단계).
+    적립 계획·추가 환전(plans/123)이 함께 쓴다 — 두 화면의 "지금" 비중이 같은 판정을 따른다."""
+    # 셋은 독립이다 — 캐시 미스면 각각 외부를 기다리므로 함께 기다린다(plans/124 C)
+    (live_rate, rate_is_live), closes, _ = await asyncio.gather(
+        get_live_or_cached_usd_krw(cache), fetch_usd_krw_closes(cache), _load_official_fx()
     )
     if not rate_is_live and closes:
         live_rate = closes[-1]
     position = compute_fx_position(closes, live_rate) if closes else None
+    if position is not None:
+        position = with_long_percentiles(position, merge_official_rows([]), today_kst())
     return FxRateContext(live_rate, rate_is_live, position, has_rate=rate_is_live or bool(closes))
+
+
+# ── 판정(plans/253) ───────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class FxMacro:
+    """거시 참고값 — 판정 점수에 쓰지 않고 근거 목록에 "참고"로만 보인다(환율 방향 예측력이 약하다)."""
+
+    dollar_index_deviation_pct: float | None = None  # 달러인덱스(DTWEXBGS) 20일선 대비(%)
+    us_kr_rate_gap_pp: float | None = None  # 미국 − 한국 3개월 금리(%p)
+
+
+async def load_fx_macro(cache: CacheStoreType) -> FxMacro:
+    """달러인덱스 이격도·한미 단기 금리차(전역 캐시). 각자 실패하면 그 값만 None."""
+    cached = await get_cached_json(cache, fx_macro_key())
+    if isinstance(cached, dict):
+        return FxMacro(**cached)
+
+    from app.services.market_signal.market_signal_indicators import (
+        fetch_dollar_index_signal,
+        fetch_us_kr_short_rate_gap,
+    )
+
+    dollar, gap = await asyncio.gather(
+        fetch_dollar_index_signal(), fetch_us_kr_short_rate_gap(), return_exceptions=True
+    )
+    macro = FxMacro(
+        dollar_index_deviation_pct=dollar["deviation_pct"] if isinstance(dollar, dict) else None,
+        us_kr_rate_gap_pp=gap["gap_pp"] if isinstance(gap, dict) else None,
+    )
+    complete = macro.dollar_index_deviation_pct is not None and macro.us_kr_rate_gap_pp is not None
+    await set_cached_json(cache, fx_macro_key(), asdict(macro), TTL_FX_MACRO if complete else TTL_FX_MACRO_DEGRADED)
+    return macro
+
+
+FxReasonTone = Literal["GOOD", "NEUTRAL", "BAD"]  # GOOD = 지금 환전에 유리한 근거
+
+
+@dataclass(frozen=True)
+class FxVerdictReason:
+    kind: Literal["POSITION", "MOMENTUM", "URGENT", "MACRO"]
+    text: str
+    tone: FxReasonTone
+
+
+@dataclass(frozen=True)
+class FxVerdict:
+    level: FxVerdictLevel
+    reasons: list[FxVerdictReason]
+    urgent_usd: float = 0.0  # 위치와 상관없이 지금 환전할 달러(대기 매수·임박 적립 부족분)
+    urgent_reason: str | None = None
+
+
+_ZONE_WORD: dict[FxZone, str] = {"CHEAP": "낮은 편", "NEUTRAL": "중간", "EXPENSIVE": "높은 편"}
+_ZONE_TONE: dict[FxZone, FxReasonTone] = {"CHEAP": "GOOD", "NEUTRAL": "NEUTRAL", "EXPENSIVE": "BAD"}
+
+
+def _percentile_label(pct: float) -> str:
+    """높은 쪽을 "하위 83%"로 쓰면 낮다는 뜻으로 읽힌다 — 절반을 넘으면 "상위"로 센다(프론트 `percentileLabel`)."""
+    rounded = round(pct)
+    return f"상위 {max(1, 100 - rounded)}%" if rounded > 50 else f"하위 {rounded}%"
+
+
+def _position_reasons(position: FxPosition) -> list[FxVerdictReason]:
+    reasons = []
+    windows = (("1년", position.percentile_1y), ("3년", position.percentile_3y), ("5년", position.percentile_5y))
+    for label, pct in windows:
+        if pct is None:
+            continue
+        zone = _zone(pct)
+        reasons.append(
+            FxVerdictReason("POSITION", f"{label} 중 {_ZONE_WORD[zone]} ({_percentile_label(pct)})", _ZONE_TONE[zone])
+        )
+    if position.percentile_5y is not None:
+        short, long = _zone(position.percentile_1y), _zone(position.percentile_5y)
+        if short != long:
+            reasons.append(
+                FxVerdictReason(
+                    "POSITION",
+                    f"1년 기준은 {_ZONE_WORD[short]}이지만 5년 기준은 {_ZONE_WORD[long]}이라 둘을 함께 봤어요",
+                    _ZONE_TONE[long],
+                )
+            )
+    return reasons
+
+
+def _momentum_reason(position: FxPosition) -> FxVerdictReason | None:
+    dev = position.deviation_ma20_pct
+    if position.momentum_z >= _MOMENTUM_Z:
+        return FxVerdictReason(
+            "MOMENTUM", f"최근 빠르게 올랐어요 (20일 평균보다 {dev:+.1f}%) — 한 단계 신중하게 봤어요", "BAD"
+        )
+    if position.momentum_z <= -_MOMENTUM_Z:
+        return FxVerdictReason(
+            "MOMENTUM", f"최근 빠르게 내렸어요 (20일 평균보다 {dev:+.1f}%) — 한 단계 적극적으로 봤어요", "GOOD"
+        )
+    return None
+
+
+def _macro_reasons(macro: FxMacro | None) -> list[FxVerdictReason]:
+    if macro is None:
+        return []
+    reasons = []
+    dev = macro.dollar_index_deviation_pct
+    if dev is not None:
+        trend = "강세" if dev > 1 else "약세" if dev < -1 else "평소 수준"
+        reasons.append(
+            FxVerdictReason("MACRO", f"참고: 달러인덱스가 20일 평균보다 {dev:+.1f}% — 달러 {trend}", "NEUTRAL")
+        )
+    gap = macro.us_kr_rate_gap_pp
+    if gap is not None:
+        side = "높아요" if gap > 0 else "낮아요"
+        text = (
+            "참고: 한미 단기 금리가 비슷해요"
+            if abs(gap) < 0.05
+            else f"참고: 미국 단기 금리가 한국보다 {abs(gap):.1f}%p {side}"
+        )
+        reasons.append(FxVerdictReason("MACRO", text, "NEUTRAL"))
+    return reasons
+
+
+def compute_fx_verdict(
+    position: FxPosition,
+    urgent_usd: float = 0.0,
+    urgent_reason: str | None = None,
+    macro: FxMacro | None = None,
+) -> FxVerdict:
+    """판정 한 줄의 단계와 근거 목록. 단계는 `position.level`(위치 + 급등락) 그대로 — 급함은 단계를 바꾸지 않고
+    "필요한 만큼은 지금"으로 따로 보인다. 거시 참고는 단계에 쓰지 않는다."""
+    reasons = _position_reasons(position)
+    momentum = _momentum_reason(position)
+    if momentum:
+        reasons.append(momentum)
+    urgent = round(max(urgent_usd, 0.0), 2)
+    if urgent > 0 and urgent_reason:
+        reasons.insert(0, FxVerdictReason("URGENT", urgent_reason, "NEUTRAL"))
+    reasons.extend(_macro_reasons(macro))
+    return FxVerdict(
+        level=position.level or _ZONE_LEVEL[position.zone],
+        reasons=reasons,
+        urgent_usd=urgent,
+        urgent_reason=urgent_reason if urgent > 0 else None,
+    )
+
+
+def _upcoming_dca_usd(
+    fixed: list[tuple[RebalancingAlert, AssetAccount]], portfolio: Portfolio, live_rate: float, today: date
+) -> tuple[float, int | None]:
+    """(실행일이 `_DCA_URGENT_DAYS` 안인 정액 적립 1회분 해외 몫 달러 합, 가장 가까운 실행일까지 일수).
+    원화주문 계좌는 증권사가 원화로 결제하므로 뺀다."""
+    total = 0.0
+    nearest: int | None = None
+    for alert, account in fixed:
+        if uses_krw_overseas_order(account):
+            continue
+        run = upcoming_run_date(alert, today)
+        if run is None or (run - today).days > _DCA_URGENT_DAYS:
+            continue
+        usd = fixed_amount_needs(float(alert.dca_amount_krw or 0), account, portfolio, live_rate)[1]
+        if usd <= 0:
+            continue
+        total += usd
+        days = (run - today).days
+        nearest = days if nearest is None else min(nearest, days)
+    return total, nearest
+
+
+def _urgent_reason(waiting_usd: float, dca_short_usd: float, dca_days: int | None) -> str | None:
+    parts = []
+    if waiting_usd > 0:
+        parts.append(f"환전을 기다리는 적립 매수에 ${waiting_usd:,.0f}")
+    if dca_short_usd > 0 and dca_days is not None:
+        when = "오늘" if dca_days == 0 else f"{dca_days}일 뒤"
+        parts.append(f"{when} 적립에 ${dca_short_usd:,.0f} 부족")
+    return " · ".join(parts) or None
 
 
 async def get_fx_plan(
@@ -407,15 +674,32 @@ async def get_fx_plan(
     started = time.perf_counter()
     # 환율(캐시 미스면 Yahoo)은 DB 읽기와 독립이다 — 먼저 출발시켜 두고 필요한 시점에 기다린다(plans/127)
     rate_task = asyncio.create_task(load_fx_rate_context(cache))
+    # 거시 참고값(FRED)도 독립 — 함께 출발시키고 환율을 받은 뒤 잠깐만 더 기다린다(못 받으면 그 줄만 빠진다)
+    macro_task = asyncio.create_task(load_fx_macro(cache))
     try:
         result = await _build_fx_plan(db, user_id, portfolio_id, months, rate_task)
-        # 조기 반환한 상태(NO_PORTFOLIO 등)도 환율 위치는 보여 준다
+        # 조기 반환한 상태(NO_PORTFOLIO 등)도 환율 위치·판정은 보여 준다
         await release_read_connection(db)
         ctx = await rate_task
+        macro: FxMacro | None = None
+        if ctx.position is not None:
+            await asyncio.wait({macro_task}, timeout=_MACRO_WAIT_SECONDS)
+            if macro_task.done() and not macro_task.cancelled() and macro_task.exception() is None:
+                macro = macro_task.result()
+            elif macro_task.done() and not macro_task.cancelled():
+                logger.warning("fx_macro_failed", error=type(macro_task.exception()).__name__)
     finally:
-        if not rate_task.done():
-            rate_task.cancel()
-    result.update(position=asdict(ctx.position) if ctx.position else None, rate_is_live=ctx.rate_is_live)
+        for task in (rate_task, macro_task):
+            if not task.done():
+                task.cancel()
+    urgent_usd = result.pop("_urgent_usd", 0.0)
+    urgent_reason = result.pop("_urgent_reason", None)
+    verdict = compute_fx_verdict(ctx.position, urgent_usd, urgent_reason, macro) if ctx.position else None
+    result.update(
+        position=asdict(ctx.position) if ctx.position else None,
+        rate_is_live=ctx.rate_is_live,
+        verdict=asdict(verdict) if verdict else None,
+    )
     logger.info(
         "fx_plan_timing",
         status=result["status"],
@@ -519,7 +803,11 @@ async def _build_fx_plan(
     held_usd = sum(h.usd for h in pool)
     # 대기 중인 매수는 그 실행 계좌의 달러로 먼저 채운다 — 남는 부족분만 "지금" 환전해야 매수가 다시 진행된다
     waiting_fx_usd = _waiting_fx_shortfall(waiting_required, held)
-    need_usd = max(0.0, monthly_need_usd * months - held_usd, waiting_fx_usd)
+    # 정액 적립 실행일이 가까운데 보유 달러가 그 회차 해외 몫보다 적으면 부족분도 지금 환전할 몫이다(plans/253)
+    upcoming_usd, upcoming_days = _upcoming_dca_usd(fixed, portfolio, live_rate, today_kst()) if fixed else (0.0, None)
+    dca_short_usd = max(0.0, upcoming_usd - held_usd)
+    urgent_usd = waiting_fx_usd + dca_short_usd
+    need_usd = max(0.0, monthly_need_usd * months - held_usd, urgent_usd)
     result.update(
         deposit_source="DCA_AMOUNT" if fixed else "MONTHLY_GOAL",
         monthly_deposit_krw=monthly_deposit,
@@ -542,8 +830,10 @@ async def _build_fx_plan(
         reserved_usd=round(sum(h.reserved_usd for h in pool), 2),
         waiting_fx_usd=round(waiting_fx_usd, 2),
         need_usd=round(need_usd, 2),
-        tranches=[asdict(t) for t in compute_fx_plan(ctx.position, need_usd, live_rate, waiting_fx_usd)],
+        tranches=[asdict(t) for t in compute_fx_plan(ctx.position, need_usd, live_rate, urgent_usd)],
         status="OK" if need_usd > 0 else "SUFFICIENT",
         _accounts=len(held),
+        _urgent_usd=round(urgent_usd, 2),
+        _urgent_reason=_urgent_reason(waiting_fx_usd, dca_short_usd, upcoming_days),
     )
     return result

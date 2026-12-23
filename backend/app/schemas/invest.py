@@ -90,7 +90,25 @@ class FxPositionResponse(BaseModel):
     sigma_1m: float  # 일간 로그수익률 표준편차 × √21 × 현재 환율(원)
     range_1m_low: float
     range_1m_high: float
-    zone: Literal["CHEAP", "NEUTRAL", "EXPENSIVE"]
+    zone: Literal["CHEAP", "NEUTRAL", "EXPENSIVE"]  # 1년 백분위만으로 나눈 구간
+    # 연준 공표 환율 기준 3·5년 백분위(plans/253) — 기록을 못 받았으면 None
+    percentile_3y: float | None = None
+    percentile_5y: float | None = None
+
+
+class FxVerdictReasonResponse(BaseModel):
+    kind: Literal["POSITION", "MOMENTUM", "URGENT", "MACRO"]  # MACRO는 참고 — 판정 단계에 쓰지 않는다
+    text: str
+    tone: Literal["GOOD", "NEUTRAL", "BAD"]  # GOOD = 지금 환전에 유리한 근거
+
+
+class FxVerdictResponse(BaseModel):
+    """지금 환전해도 되나(plans/253) — 과거 위치·급등락으로 본 참고 판정이며 예측이 아니다."""
+
+    level: Literal["GOOD", "PARTIAL", "WAIT"]  # 지금 환전 괜찮음 / 나눠서 일부만 / 급하지 않으면 기다려 보기
+    reasons: list[FxVerdictReasonResponse]
+    urgent_usd: float = 0.0  # 위치와 상관없이 지금 환전할 달러(환전 대기 매수·7일 안 정액 적립 부족분)
+    urgent_reason: str | None = None
 
 
 class FxTrancheResponse(BaseModel):
@@ -138,6 +156,7 @@ class FxPlanResponse(BaseModel):
     krw_order_accounts: list[str] = []  # 원화주문 계좌라 필요 달러에서 뺀 정액 적립 실행 계좌 이름
     waiting_fx_usd: float = 0.0  # 환전 대기 중인 적립 매수를 진행하려면 지금 더 필요한 달러
     reserved_usd: float = 0.0  # 추가 환전 항목(여행 등)이 증권 계좌에 둔 달러 — held_usd에서 뺐다
+    verdict: FxVerdictResponse | None = None  # 환율 위치를 모르면 None
 
 
 class FxGainAccount(BaseModel):

@@ -168,7 +168,7 @@ def _cash_is_unknown(account: AssetAccount, portfolio: Portfolio, usd_krw: float
     return bool(account.deposit_usd) and not usd_krw and _buys_overseas(account, portfolio)
 
 
-def _upcoming_run_date(alert: RebalancingAlert, today: date) -> date | None:
+def upcoming_run_date(alert: RebalancingAlert, today: date) -> date | None:
     """다음 실행일 — 오늘이 실행일이고 아직 안 돌았으면 오늘. 예전에는 당일 아침에도 다음 달 날짜를 보여줬다."""
     if is_auto_schedule_day(alert, today) and not already_fired_today(alert):
         return today
@@ -295,7 +295,7 @@ async def find_dca_cash_shortfalls(
     fixed: list[DcaShortfall] = []
     for alert, portfolio, account, user, settings_row in rows:
         try:
-            run_date = _upcoming_run_date(alert, today)
+            run_date = upcoming_run_date(alert, today)
             if run_date is None:
                 continue
             is_fixed = bool(getattr(alert, "dca_amount_krw", None))
