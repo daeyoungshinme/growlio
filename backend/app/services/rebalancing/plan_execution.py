@@ -55,6 +55,12 @@ def leg_executed_message(label: str, execution_id: uuid.UUID | None) -> str:
     return f"{label} 주문이 실행되었습니다"
 
 
+def _plan_push_data(plan: RebalancingPlan | None) -> dict[str, str] | None:
+    """계획 이력의 링크 재료 — 수신함에서 누르면 푸시처럼 리밸런싱 › 이력을 연다(plans/264)."""
+    portfolio_id = getattr(plan, "portfolio_id", None)
+    return {"portfolio_id": str(portfolio_id)} if portfolio_id is not None else None
+
+
 async def get_plan_leg_by_token(
     raw_token: str, expected_side: Literal["BUY", "SELL"] | None, db: AsyncSession
 ) -> RebalancingPlanLeg | None:
@@ -127,7 +133,14 @@ async def _decline_leg(
     _decide_leg(locked, new_status, decided_by)
     plan = await db.get(RebalancingPlan, locked.plan_id)
     if plan:
-        await save_alert_history(db, plan.user_id, "REBALANCING", history_message)
+        await save_alert_history(
+            db,
+            plan.user_id,
+            "REBALANCING",
+            history_message,
+            push_type="REBALANCING_PLAN_PENDING",
+            push_data=_plan_push_data(plan),
+        )
     await db.commit()
 
 
@@ -181,7 +194,14 @@ async def cancel_pending_buy_legs(
         if locked is None or locked.status not in _OPEN_BUY_STATUSES or locked.token_consumed_at is not None:
             continue
         _decide_leg(locked, "CANCELED", AUTOMATION_OFF_DECIDED_BY)
-        await save_alert_history(db, user_id, "REBALANCING", "리밸런싱 자동화 해제로 대기 중이던 매수 취소")
+        await save_alert_history(
+            db,
+            user_id,
+            "REBALANCING",
+            "리밸런싱 자동화 해제로 대기 중이던 매수 취소",
+            push_type="REBALANCING_PLAN_PENDING",
+            push_data=None,
+        )
         canceled += 1
     return canceled
 
@@ -261,7 +281,12 @@ async def _fail_leg_without_fills(
     locked.execution_id = execution_id
     locked.error_message = reason
     await save_alert_history(
-        db, plan.user_id, "REBALANCING", f"리밸런싱 자동화 {'매수' if locked.side == 'BUY' else '매도'} 실행 실패"
+        db,
+        plan.user_id,
+        "REBALANCING",
+        f"리밸런싱 자동화 {'매수' if locked.side == 'BUY' else '매도'} 실행 실패",
+        push_type="REBALANCING_PLAN_EXECUTION_FAILED",
+        push_data=_plan_push_data(plan),
     )
     await db.commit()
     await _notify_leg_execution_failed(plan, locked.side, reason, db, outcome_unknown=outcome_unknown)
@@ -312,7 +337,12 @@ async def _execute_leg(
         _decide_leg(locked, "FAILED", decided_by)
         locked.error_message = reason
         await save_alert_history(
-            db, plan.user_id, "REBALANCING", f"리밸런싱 자동화 {'매수' if locked.side == 'BUY' else '매도'} 실행 실패"
+            db,
+            plan.user_id,
+            "REBALANCING",
+            f"리밸런싱 자동화 {'매수' if locked.side == 'BUY' else '매도'} 실행 실패",
+            push_type="REBALANCING_PLAN_EXECUTION_FAILED",
+            push_data=_plan_push_data(plan),
         )
         await db.commit()
         await _notify_leg_execution_failed(plan, locked.side, reason, db)
@@ -372,7 +402,14 @@ async def _checked_plan_for_approval(
     # 기한이 지났으면 실행하지 않고 만료로 마감한다(plans/62 A4). 매수 deadline_at은 실행 예정 시각이라 해당 없음.
     if locked.side == "SELL" and is_leg_past_deadline(locked):
         _decide_leg(locked, "EXPIRED", "SYSTEM_EXPIRY")
-        await save_alert_history(db, plan.user_id, "REBALANCING", "리밸런싱 자동화 매도 승인 만료 (장마감 미응답)")
+        await save_alert_history(
+            db,
+            plan.user_id,
+            "REBALANCING",
+            "리밸런싱 자동화 매도 승인 만료 (장마감 미응답)",
+            push_type="REBALANCING_PLAN_EXPIRED",
+            push_data=_plan_push_data(plan),
+        )
         await db.commit()
         raise ConflictError(detail="승인 기한(장마감)이 지나 만료된 계획입니다")
     return plan
@@ -390,7 +427,12 @@ async def _record_local_approval(
     plan = await _checked_plan_for_approval(locked, db, expected_side)
     _decide_leg(locked, APPROVED_STATUS, decided_by)
     await save_alert_history(
-        db, plan.user_id, "REBALANCING", f"리밸런싱 자동화 {_side_label(locked.side)} 승인 — 로컬 PC 서버 실행 대기"
+        db,
+        plan.user_id,
+        "REBALANCING",
+        f"리밸런싱 자동화 {_side_label(locked.side)} 승인 — 로컬 PC 서버 실행 대기",
+        push_type="REBALANCING_PLAN_PENDING",
+        push_data=_plan_push_data(plan),
     )
     await db.commit()
 
@@ -485,7 +527,12 @@ async def _run_due_buy_leg(
         expired_plan = await db.get(RebalancingPlan, locked.plan_id)
         if expired_plan is not None:
             await save_alert_history(
-                db, expired_plan.user_id, "REBALANCING", "리밸런싱 자동화 매수 만료 (실행 시점에 장이 닫혀 있음)"
+                db,
+                expired_plan.user_id,
+                "REBALANCING",
+                "리밸런싱 자동화 매수 만료 (실행 시점에 장이 닫혀 있음)",
+                push_type="REBALANCING_PLAN_EXPIRED",
+                push_data=_plan_push_data(expired_plan),
             )
         await db.commit()
         # 조용히 사라지면 "매월 적립"이 빠진 줄도 모른다 — 만료를 알린다(이월은 하지 않는다)
@@ -587,7 +634,12 @@ async def _run_approved_leg(leg_id: uuid.UUID, db: AsyncSession, cache) -> bool:
         _decide_leg(locked, "EXPIRED", "SYSTEM_EXPIRY")
         locked.error_message = APPROVED_EXPIRED_MESSAGE
         await save_alert_history(
-            db, plan.user_id, "REBALANCING", f"리밸런싱 자동화 {_side_label(side)} 승인 건 만료 (로컬 실행 안 됨)"
+            db,
+            plan.user_id,
+            "REBALANCING",
+            f"리밸런싱 자동화 {_side_label(side)} 승인 건 만료 (로컬 실행 안 됨)",
+            push_type="REBALANCING_PLAN_EXPIRED",
+            push_data=_plan_push_data(plan),
         )
         await db.commit()
         await _notify_approved_leg_expired(plan, side, db)
@@ -647,7 +699,14 @@ async def _enter_fx_wait(
     # 재시도로 다시 PENDING이 됐다가 또 부족하면 처음 기한을 유지한다 — 기한이 계속 밀리면 영영 안 끝난다
     if first_wait:
         locked.fx_retry_until = us_market_close_after_weekdays(FX_WAIT_WEEKDAYS).astimezone(UTC)
-        await save_alert_history(db, plan.user_id, "REBALANCING", "적립 해외 매수 대기 — 달러 환전 필요")
+        await save_alert_history(
+            db,
+            plan.user_id,
+            "REBALANCING",
+            "적립 해외 매수 대기 — 달러 환전 필요",
+            push_type="DCA_FX_REQUIRED",
+            push_data=_plan_push_data(plan),
+        )
     retry_until = locked.fx_retry_until
     await db.commit()
     # 재개 → 또 부족은 30분마다 반복될 수 있다 — 이미 받은 환전 안내를 다시 보내지 않는다(plans/122 B1)
@@ -676,7 +735,14 @@ async def _expire_fx_waiting_leg(locked: RebalancingPlanLeg, plan: RebalancingPl
     _decide_leg(locked, "EXPIRED", "SYSTEM_EXPIRY")
     locked.error_message = FX_WAIT_EXPIRED_MESSAGE
     if plan is not None:
-        await save_alert_history(db, plan.user_id, "REBALANCING", "적립 해외 매수 만료 (환전 대기 기한 경과)")
+        await save_alert_history(
+            db,
+            plan.user_id,
+            "REBALANCING",
+            "적립 해외 매수 만료 (환전 대기 기한 경과)",
+            push_type="REBALANCING_PLAN_EXPIRED",
+            push_data=_plan_push_data(plan),
+        )
     await db.commit()
     if plan is not None:
         await notify_dca_fx_wait_expired(plan, db)

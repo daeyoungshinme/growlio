@@ -128,6 +128,8 @@ async def notify_plan_generated(
             + (f", 매도 승인대기 {sell_count}건" if sell_count else "")
             + f" [시장신호: {composite_level}{history_note}]"
         ),
+        push_type="REBALANCING_PLAN_PENDING",
+        push_data={"portfolio_id": str(portfolio.id)},
     )
     return email_sent
 
