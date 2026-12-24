@@ -1,5 +1,5 @@
 """nestlio 연동 강화용 외부 API — POST /external/transactions 멱등(external_ref), GET /external/net-deposits,
-GET /external/net-worth-history, GET /external/account-performance, 그리고 계좌 범위 XIRR 현금흐름."""
+GET /external/account-performance, 그리고 계좌 범위 XIRR 현금흐름."""
 
 from __future__ import annotations
 
@@ -247,25 +247,6 @@ class TestNetDeposits:
                 "/api/v1/external/net-deposits", params={"account_ids": [str(uuid.uuid4())], "start_month": "2026-13"}
             )
         assert resp.status_code == 422
-
-
-class TestNetWorthHistory:
-    def test_returns_monthly_totals_as_year_month(self, override_settings):
-        app = setup_app(_make_user(), _make_mock_db())
-        trend = [{"month": "2026-09-01", "total_krw": 1_000_000.0}, {"month": "2026-10-01", "total_krw": 1_200_000.0}]
-
-        with (
-            patch("app.api.v1.external.get_cache_store", AsyncMock(return_value=None)),
-            patch("app.api.v1.external.get_monthly_trend", AsyncMock(return_value=trend)),
-            TestClient(app, raise_server_exceptions=False) as client,
-        ):
-            resp = client.get("/api/v1/external/net-worth-history")
-
-        assert resp.status_code == 200
-        assert resp.json() == [
-            {"month": "2026-09", "total_krw": 1_000_000.0},
-            {"month": "2026-10", "total_krw": 1_200_000.0},
-        ]
 
 
 class TestAccountPerformance:
