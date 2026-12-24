@@ -10,6 +10,9 @@
     uv run python scripts/probe_broker_transactions.py <UUID> --meritz-params '{"from":"20261101","to":"20261107"}'
     # 메리츠 환전 내역과 평균 환전 환율(plans/228) — 앱의 "1달러 환율"은 현재 평가환율이라 비교 대상이 아니다
     uv run python scripts/probe_broker_transactions.py <UUID> --meritz-fx
+    # 증권사가 평균 환율·원화 매입금액을 직접 주는지(plans/260) — 환전 내역 계산값과 나란히 본다
+    uv run python scripts/probe_broker_transactions.py <키움 UUID> --kiwoom-fx-fields
+    uv run python scripts/probe_broker_transactions.py <메리츠 UUID> --meritz-fx-fields
 
 `backend/.env`의 DATABASE_URL에서 계좌를 읽는다. 토큰이 만료됐으면 새로 받아 DB에 저장한다(평소 동기화와 같음).
 키움 계좌는 등록된 IP(로컬 PC)에서만 부를 수 있다.
@@ -47,15 +50,27 @@ def _report(title: str, data: dict[str, Any]) -> None:
                 print("   ", json.dumps(_mask(row), ensure_ascii=False))
         elif isinstance(value, dict):
             print(f"- {key}:", json.dumps(_mask(value), ensure_ascii=False)[:500])
+        else:
+            print(f"- {key}:", "***" if any(h in key.lower() for h in _MASK_HINTS) else value)
 
 
-async def _kiwoom(account, db, cache, start, end) -> None:
+def _num(value: Any) -> float:
+    try:
+        return float(str(value).replace(",", "").strip() or 0)
+    except ValueError:
+        return 0.0
+
+
+def _ratio(krw: Any, usd: Any) -> float | None:
+    """원화 ÷ 달러 — 원화 금액이면 환율 범위(수백~수천)가 나온다."""
+    return round(abs(_num(krw)) / abs(_num(usd)), 4) if _num(usd) else None
+
+
+async def _kiwoom_token(account, db, cache) -> str:
     from app.kiwoom.auth import get_access_token
-    from app.kiwoom.client import KiwoomApiError, auth_headers, kiwoom_request
-    from app.kiwoom.history import API_ID_DOMESTIC_TRANSACTIONS, API_ID_OVERSEAS_TRANSACTIONS, get_cash_rows
     from app.services.accounts.credential_service import decrypt
 
-    token = await get_access_token(
+    return await get_access_token(
         decrypt(account.kiwoom_app_key),
         decrypt(account.kiwoom_app_secret),
         is_mock=account.is_mock_mode,
@@ -64,6 +79,81 @@ async def _kiwoom(account, db, cache, start, end) -> None:
         user_id=str(account.user_id),
         account_id=str(account.id),
     )
+
+
+async def _kiwoom_fx_fields(account, db, cache, end) -> None:
+    """키움 평가금액·잔고 TR의 환율·원화 금액 필드와 환전 내역 이동평균을 나란히 출력한다(plans/260)."""
+    from app.kiwoom.client import KiwoomApiError, auth_headers, kiwoom_request
+    from app.kiwoom.forex import get_conversions
+    from app.providers._fx_history import FIRST_DAY
+    from app.services.fx_gain_service import UnmatchedCancellationError, average_rate
+
+    if account.is_mock_mode:
+        raise SystemExit("모의 계좌는 미국 TR을 부를 수 없습니다")
+    token = await _kiwoom_token(account, db, cache)
+
+    async def call(api_id: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        await asyncio.sleep(1.0)  # 연달아 부르면 429
+        try:
+            return await kiwoom_request(
+                "POST", "/api/us/acnt", is_mock=False, headers=auth_headers(token, api_id), json=body
+            )
+        except KiwoomApiError as exc:
+            print(f"\n=== {api_id} {body} 오류: {exc}")
+            return None
+
+    deposit = await call("ust21110", {})
+    if deposit:
+        _report("ust21110 해외주식 예수금", deposit)
+        for row in deposit.get("result_list") or []:
+            if row.get("crnc_code") == "USD":
+                # 외화장부금액(원) ÷ 외화예수금 — 산식 불명(2026-12-24 실측 1,327.49 vs 이동평균 1,291.78)
+                print("fc_booka ÷ fc_entra:", _ratio(row.get("fc_booka"), row.get("fc_entra")))
+
+    # ust21121의 chg_evlt_amt·chg_profit_amt는 계좌 전체(주식+예수금)의 원화 환산 평가액·평가손익이다(환차손익 아님)
+    for exrt_tp, label in (("0", "기준환율"), ("1", "계좌적용환율")):
+        data = await call("ust21121", {"exrt_tp": exrt_tp})
+        if data:
+            _report(f"ust21121 원장 평가금액 exrt_tp={exrt_tp}({label})", data)
+
+    data = await call("ust21120", {"exrt_tp": "0"})
+    if data:
+        _report("ust21120 통화별 예수금·평가금 exrt_tp=0", data)
+
+    data = await call("ust21070", {})
+    if data:
+        _report("ust21070 원장잔고", data)
+        print("\n종목별 매입금액(원) ÷ 매입금액(USD) — 실측상 매수일 환율이 아니라 현재 exch_rate:")
+        for row in data.get("result_list") or []:
+            print(
+                "   ",
+                row.get("stk_cd"),
+                f"book_amt={row.get('frgn_stk_book_amt')}",
+                f"book_amt_krw={row.get('frgn_stk_book_amt_krw')}",
+                f"exch_rate={row.get('exch_rate')}",
+                "→",
+                _ratio(row.get("frgn_stk_book_amt_krw"), row.get("frgn_stk_book_amt")),
+            )
+        print(
+            "합계:",
+            _ratio(
+                data.get("tot_prch_amt_krw"),
+                sum(_num(r.get("frgn_stk_book_amt")) for r in data.get("result_list") or []),
+            ),
+        )
+
+    conversions = [c for _, c in await get_conversions(token, FIRST_DAY, end)]
+    try:
+        print("\n환전 내역 이동평균(앱 계산값):", average_rate(conversions), f"({len(conversions)}건)")
+    except UnmatchedCancellationError as exc:
+        print("\n환전 내역 이동평균: 계산 불가 -", exc)
+
+
+async def _kiwoom(account, db, cache, start, end) -> None:
+    from app.kiwoom.client import KiwoomApiError, auth_headers, kiwoom_request
+    from app.kiwoom.history import API_ID_DOMESTIC_TRANSACTIONS, API_ID_OVERSEAS_TRANSACTIONS, get_cash_rows
+
+    token = await _kiwoom_token(account, db, cache)
     s, e = start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
     body = {"strt_dt": s, "end_dt": e, "tp": "1", "stk_cd": "", "crnc_cd": "", "gds_tp": "0"}
     body |= {"frgn_stex_code": "", "dmst_stex_tp": "%"}
@@ -125,7 +215,46 @@ async def _meritz_fx(token: str, end) -> None:
     print("전체 매수 가중평균(취소 반영 안 함):", round(sum(c.krw for c in bought) / usd, 4) if usd else None)
 
 
-async def _meritz(account, db, cache, start, end, params_json: str | None, fx: bool) -> None:
+async def _meritz_fx_fields(token: str) -> None:
+    """메리츠 통합 보유의 해외 행(J) 매입금액이 원화인지, 해외 잔고 매수금액과 나란히 본다(plans/260)."""
+    from app.meritz.balance import fetch_all_pages
+    from app.meritz.constants import (
+        MERITZ_HOLDINGS_PATH,
+        MERITZ_OVERSEAS_CURRENCIES_PATH,
+        MERITZ_OVERSEAS_HOLDINGS_PATH,
+        OVERSEAS_ROW_FLAG,
+    )
+
+    integrated = await fetch_all_pages(token, MERITZ_HOLDINGS_PATH, {"nthn_rmnd_incu_yn": "N"})
+    overseas = await fetch_all_pages(token, MERITZ_OVERSEAS_HOLDINGS_PATH)
+    currencies = await fetch_all_pages(token, MERITZ_OVERSEAS_CURRENCIES_PATH)
+    print("\n=== 외화잔고 ===")
+    for row in currencies:
+        print("   ", json.dumps(_mask(row), ensure_ascii=False))
+    byov = {str(r.get("ovrs_stck_symb_iscd") or "").strip(): r for r in overseas}
+    print("\n=== 해외 행(J): 통합 byng_amt vs 해외 byov_camt ===")
+    for row in integrated:
+        if str(row.get("pros_trgt_cls_code") or "").strip() != OVERSEAS_ROW_FLAG:
+            continue
+        symbol = str(row.get("iscd") or "").split(".")[0].strip()
+        other = byov.get(symbol, {})
+        print(
+            "   ",
+            symbol,
+            f"byng_amt={row.get('byng_amt')}",
+            f"vltn_amt={row.get('vltn_amt')}",
+            f"byov_camt={other.get('byov_camt')}",
+            f"avrg_unpr={other.get('avrg_unpr')}",
+            f"rmnd_dqty={other.get('rmnd_dqty')}",
+            f"exrt={other.get('exrt')}",
+            "→ byng_amt÷byov_camt:",
+            _ratio(row.get("byng_amt"), other.get("byov_camt")),
+        )
+    if overseas:
+        print("해외 잔고 첫 행 전체:", json.dumps(_mask(overseas[0]), ensure_ascii=False))
+
+
+async def _meritz(account, db, cache, start, end, params_json: str | None, fx: bool, fx_fields: bool = False) -> None:
     from app.meritz.auth import get_access_token
     from app.meritz.client import meritz_request
     from app.services.accounts.credential_service import decrypt
@@ -140,6 +269,9 @@ async def _meritz(account, db, cache, start, end, params_json: str | None, fx: b
     )
     if fx:
         await _meritz_fx(token, end)
+        return
+    if fx_fields:
+        await _meritz_fx_fields(token)
         return
     if params_json:
         params = json.loads(params_json)
@@ -204,6 +336,8 @@ async def main() -> None:
     parser.add_argument("--kis-tr")
     parser.add_argument("--meritz-params")
     parser.add_argument("--meritz-fx", action="store_true", help="환전 내역과 평균 환전 환율")
+    parser.add_argument("--kiwoom-fx-fields", action="store_true", help="키움 환율·원화 매입금액 필드(plans/260)")
+    parser.add_argument("--meritz-fx-fields", action="store_true", help="메리츠 해외 행 매입금액 통화(plans/260)")
     parser.add_argument("--kis-params", help='추가 쿼리 JSON, 예: {"INQR_DVSN":"03"}')
     args = parser.parse_args()
 
@@ -220,10 +354,12 @@ async def main() -> None:
         if account is None:
             raise SystemExit("계좌를 찾을 수 없습니다")
         print(f"계좌: {account.name} ({account.data_source}) 기간 {start} ~ {end}")
-        if account.data_source == "KIWOOM_API":
+        if account.data_source == "KIWOOM_API" and args.kiwoom_fx_fields:
+            await _kiwoom_fx_fields(account, db, cache, end)
+        elif account.data_source == "KIWOOM_API":
             await _kiwoom(account, db, cache, start, end)
         elif account.data_source == "MERITZ_API":
-            await _meritz(account, db, cache, start, end, args.meritz_params, args.meritz_fx)
+            await _meritz(account, db, cache, start, end, args.meritz_params, args.meritz_fx, args.meritz_fx_fields)
         elif account.data_source == "KIS_API":
             await _kis(account, db, cache, start, end, args.kis_path, args.kis_tr, args.kis_params)
         else:
