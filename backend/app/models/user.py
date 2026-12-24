@@ -98,5 +98,7 @@ class UserSettings(Base):
     # 절세 액션 플랜의 연금 세액공제율 분기(IncomeBracket: UNDER_55M/OVER_55M) — NULL이면 13.2% 하한값으로 추정
     income_bracket: Mapped[str | None] = mapped_column(String(20), nullable=True)
     fcm_token: Mapped[str | None] = mapped_column(String(512))
+    # 알림 수신함을 마지막으로 연 시각 — 이보다 늦은 발송 이력이 "새 알림"(plans/261 D). 행마다 읽음을 두지 않는다
+    alerts_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="settings")

@@ -179,7 +179,7 @@ async def _notify_goal(
         return
 
     msg = f"{spec.label} 달성 {pct:.1f}% — {current:,.0f}원 / {goal:,.0f}원"
-    db.add(AlertHistory(user_id=user.id, alert_type=spec.alert_type, message=msg))
+    db.add(AlertHistory(user_id=user.id, alert_type=spec.alert_type, message=msg, push_type=spec.alert_type))
     await set_durable(db, sent_key, "1", ttl=sent_ttl, commit=False)
     await db.commit()
     logger.info(f"{spec.log_prefix}_sent", user_id=str(user.id), pct=pct)

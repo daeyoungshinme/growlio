@@ -9,8 +9,8 @@ from app.api.deps import get_current_user, get_db
 from app.api.v1 import exchange_rate_alerts, rebalancing_alerts, stock_price_alerts
 from app.limiter import limiter
 from app.models.user import User
-from app.schemas.alert import AlertHistoryItem
-from app.services.alerts.alert_service import list_alert_history as _list_alert_history
+from app.schemas.alert import AlertHistoryItem, AlertSeenResponse, AlertUnreadCount
+from app.services.alerts.alert_inbox_service import count_unread, list_inbox, mark_seen
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
 
@@ -29,5 +29,27 @@ async def list_alert_history(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """알림 발송 이력 조회 (최신순). `alert_type`을 주면 그 유형만."""
-    return await _list_alert_history(current_user.id, db, skip=skip, limit=limit, alert_type=alert_type)
+    """알림 발송 이력 조회 (최신순). `alert_type`을 주면 그 유형만. 행마다 `unread`(마지막 확인 뒤에 온 알림)."""
+    return await list_inbox(current_user.id, db, skip=skip, limit=limit, alert_type=alert_type)
+
+
+@router.get("/unread-count", response_model=AlertUnreadCount)
+@limiter.limit("30/minute")
+async def get_unread_count(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """새 알림 수(배지용, 최대 100)."""
+    return {"count": await count_unread(current_user.id, db)}
+
+
+@router.post("/seen", response_model=AlertSeenResponse)
+@limiter.limit("30/minute")
+async def mark_alerts_seen(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """수신함을 열었다 — 지금까지 온 알림을 모두 확인한 것으로."""
+    return {"seen_at": await mark_seen(current_user.id, db)}
