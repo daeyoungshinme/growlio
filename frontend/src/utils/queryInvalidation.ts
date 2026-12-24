@@ -211,6 +211,11 @@ export function invalidateDartKeyData(qc: QueryClient) {
   ]);
 }
 
+/** 알림 수신함을 열어 확인 처리한 뒤 — 배지(새 알림 수)만. 보던 목록의 "새" 표시는 다시 받기 전까지 둔다 */
+export function invalidateAlertInboxData(qc: QueryClient) {
+  return invalidateKeys(qc, [QUERY_KEYS.alertUnreadCount]);
+}
+
 /** settings 단일 재조회 — 다른 화면 데이터에 영향이 없는 설정 저장 후, 또는 백엔드가 설정을 바꿨을 수 있을 때 */
 export function invalidateSettingsData(qc: QueryClient) {
   return invalidateKeys(qc, [QUERY_KEYS.settings]);

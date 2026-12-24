@@ -13,6 +13,7 @@ import {
   ChevronRight,
   KeyRound,
   Coins,
+  Inbox,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { isNativePlatform } from "@/utils/platform";
@@ -41,8 +42,14 @@ import { TOUCH_HEIGHT_MIN, TOUCH_TARGET_ROW } from "@/constants/uiSizes";
 import { invalidateDartKeyData } from "@/utils/queryInvalidation";
 import { rebalancingUrl } from "@/utils/rebalancingUrl";
 import { fmtKrwShort } from "@/utils/format";
-import { accountsQuery, compositeSignalStatusQuery, settingsQuery } from "@/api/queryOptions";
-import { assetManagementUrl, investPlanUrl } from "@/utils/tabUrl";
+import {
+  accountsQuery,
+  alertUnreadCountQuery,
+  compositeSignalStatusQuery,
+  settingsQuery,
+} from "@/api/queryOptions";
+import { alertUnreadLabel } from "@/hooks/useNavBadges";
+import { assetManagementUrl, investPlanUrl, notificationSettingsUrl } from "@/utils/tabUrl";
 
 const RISK_TOLERANCE_LABELS: Record<string, string> = {
   CONSERVATIVE: "보수적",
@@ -182,6 +189,13 @@ export default function SettingsPage() {
         Boolean(current.market_signal_daily_digest_enabled),
       ])
     : 0;
+  const { data: unreadAlerts } = useQuery(alertUnreadCountQuery);
+  const inboxSummary =
+    unreadAlerts == null
+      ? ""
+      : unreadAlerts > 0
+        ? `새 알림 ${alertUnreadLabel(unreadAlerts)}`
+        : "새 알림 없음";
   const notificationSummary = !current
     ? pendingLabel
     : // 그룹별 3분할 요약은 390px에서 말줄임으로 잘렸다 — 합계 한 줄로 (docs/plans/67)
@@ -247,6 +261,13 @@ export default function SettingsPage() {
           icon={<Bell size={18} className="text-gray-400 dark:text-gray-500" />}
           label="알림 설정"
           status={notificationSummary}
+        />
+        <SettingsLinkRow
+          to={notificationSettingsUrl("발송 이력")}
+          icon={<Inbox size={18} className="text-gray-400 dark:text-gray-500" />}
+          label="알림 수신함"
+          status={inboxSummary}
+          statusClassName={unreadAlerts ? "text-red-600 dark:text-red-400 font-medium" : undefined}
         />
       </SectionCard>
 

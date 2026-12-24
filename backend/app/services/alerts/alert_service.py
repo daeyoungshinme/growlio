@@ -29,8 +29,16 @@ async def save_alert_history(
     user_id: uuid.UUID,
     alert_type: str,
     message: str,
+    *,
+    push_type: str | None = None,
+    push_data: dict[str, str] | None = None,
 ) -> None:
-    db.add(AlertHistory(user_id=user_id, alert_type=alert_type, message=message))
+    """발송 이력 한 행. `push_type`·`push_data`는 푸시 data 그대로 — 수신함에서 누를 때 같은 화면을 연다."""
+    db.add(
+        AlertHistory(
+            user_id=user_id, alert_type=alert_type, message=message, push_type=push_type, push_data=push_data or None
+        )
+    )
 
 
 async def already_sent_alert_today(db: AsyncSession, user_id: uuid.UUID, alert_type: str) -> bool:
@@ -52,13 +60,18 @@ async def apply_alert_trigger(
     alert: Any,
     alert_type: str,
     history_message: str,
+    push_data: dict[str, str] | None = None,
 ) -> None:
-    """알림 발동 후 상태 갱신(trigger_count, triggered_at, is_active) 및 이력 저장."""
+    """알림 발동 후 상태 갱신(trigger_count, triggered_at, is_active) 및 이력 저장.
+
+    `push_data`는 보낸 푸시 data(`type` 포함) — 수신함 링크 재료로 이력에 남긴다."""
     alert.trigger_count += 1
     alert.triggered_at = datetime.now(tz=UTC)
     if alert.trigger_count >= alert.max_trigger_count:
         alert.is_active = False
-    await save_alert_history(db, alert.user_id, alert_type, history_message)
+    data = dict(push_data or {})
+    push_type = data.pop("type", None)
+    await save_alert_history(db, alert.user_id, alert_type, history_message, push_type=push_type, push_data=data)
 
 
 async def notify_and_record_trigger(
@@ -97,7 +110,7 @@ async def notify_and_record_trigger(
     )
     if not (email_sent or push_sent):
         return False
-    await apply_alert_trigger(db, alert, history_alert_type, history_message)
+    await apply_alert_trigger(db, alert, history_alert_type, history_message, push_data)
     # 발송 직후 항목별로 commit한다 — 루프 끝에서 한 번만 commit하면 중간 DB 오류 시 이미 보낸 알림의
     # trigger 갱신까지 롤백돼 다음 실행(5~10분 뒤)에 같은 메일이 다시 간다. expire_on_commit=False라
     # 루프가 이미 읽어 둔 다른 알림 객체는 그대로 쓸 수 있다.
@@ -146,23 +159,3 @@ async def finalize_alert_batch(
         return
     alert_trigger_count.labels(alert_type=metric_alert_type).inc(triggered_count)
     logger.info(f"{metric_alert_type}_alerts_triggered", count=triggered_count, **log_kwargs)
-
-
-async def list_alert_history(
-    user_id: uuid.UUID,
-    db: AsyncSession,
-    skip: int = 0,
-    limit: int = 50,
-    alert_type: str | None = None,
-):
-    result = await db.execute(
-        select(AlertHistory)
-        .where(
-            AlertHistory.user_id == user_id,
-            *([AlertHistory.alert_type == alert_type] if alert_type else []),
-        )
-        .order_by(AlertHistory.created_at.desc())
-        .offset(skip)
-        .limit(limit)
-    )
-    return result.scalars().all()

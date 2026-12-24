@@ -114,6 +114,8 @@ export const QUERY_KEYS = {
     ["allocation-history", months, accountId ?? "all"] as const,
   /** useInfiniteQuery 전용 — 예전 단일 조회 캐시(배열)와 데이터 모양이 달라 키를 분리한다(plans/90 B1) */
   alertHistoryPages: ["alert-history", "pages"] as const,
+  /** 새 알림 수(수신함 배지, plans/261 D) */
+  alertUnreadCount: ["alert-history", "unread-count"] as const,
   /** 유형 필터별 발송 이력 — 무효화는 `alertHistoryPages` 프리픽스로 */
   alertHistoryPagesFor: (alertType: string | null) =>
     ["alert-history", "pages", alertType ?? "ALL"] as const,

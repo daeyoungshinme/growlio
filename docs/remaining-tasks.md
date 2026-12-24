@@ -39,6 +39,7 @@
 
 ### 운영
 
+- [ ] **마이그레이션 `ah1_alert_inbox` 운영 적용** (261 D) — 코드 배포 **전에** `alert_history.push_type`·`push_data`, `user_settings.alerts_seen_at` 추가(전부 nullable). 안 하면 알림 발송·이력 조회가 컬럼 없음으로 실패한다
 - [x] **마이그레이션 `rl1_retirement_living_plan` 운영 적용** (224) — 2026-12-14 적용됨(`alembic current` = head, `alembic check` 차이 없음) (225)
 - [x] **마이그레이션 `rl2_retirement_amount_dates` 운영 적용** (226) — 2026-12-14 머지 전에 적용됨(`alembic current` = head, `alembic check` 차이 없음)
 - [ ] **은퇴 생활비 계획 실데이터 확인** (224) — 계획 › 적립 계획 › 은퇴 생활비 계획에 생활비를 저장하고 "지금 속도로 모을 금액"의 투자자산이 실제와 맞는지

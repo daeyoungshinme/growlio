@@ -228,6 +228,7 @@ vi.mock("@/components/settings/shared", () => ({
 vi.mock("@/api/alerts", () => ({
   fetchAlertHistory: vi.fn().mockResolvedValue([]),
   fetchRebalancingAlerts: vi.fn().mockResolvedValue([]),
+  markAlertsSeen: vi.fn().mockResolvedValue({ seen_at: "2026-12-24T13:00:00Z" }),
 }));
 
 vi.mock("@/api/settings", () => ({

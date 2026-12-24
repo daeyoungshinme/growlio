@@ -3,7 +3,11 @@ import { QUERY_KEYS } from "@/constants/queryKeys";
 import { REFETCH_INTERVAL, STALE_TIME } from "@/constants/queryConfig";
 import { fetchAccounts, fetchExchangeRate } from "@/api/assets";
 import { fetchDipBuyStatus } from "@/api/dipBuy";
-import { fetchExchangeRateAlerts, fetchRebalancingAlerts } from "@/api/alerts";
+import {
+  fetchAlertUnreadCount,
+  fetchExchangeRateAlerts,
+  fetchRebalancingAlerts,
+} from "@/api/alerts";
 import {
   fetchDailyChanges,
   fetchPortfolioOverview,
@@ -227,4 +231,12 @@ export const dipBuyQuery = queryOptions({
   queryKey: QUERY_KEYS.dipBuy,
   queryFn: fetchDipBuyStatus,
   staleTime: STALE_TIME.FIVE_MINUTES,
+});
+
+/** 새 알림 수 — 내비 "설정" 점·설정 화면 "알림 수신함" 행이 같은 키로 본다(plans/261 D) */
+export const alertUnreadCountQuery = queryOptions({
+  queryKey: QUERY_KEYS.alertUnreadCount,
+  // 감싸서 부른다 — 이 함수가 없는 테스트 mock도 모듈을 불러올 수 있게(조회할 때만 접근)
+  queryFn: () => fetchAlertUnreadCount(),
+  staleTime: STALE_TIME.MEDIUM,
 });

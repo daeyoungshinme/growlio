@@ -30,6 +30,7 @@ vi.mock("@/api/client", () => {
 vi.mock("@/api/alerts", () => ({
   fetchAlertHistory: vi.fn().mockResolvedValue([]),
   fetchRebalancingAlerts: vi.fn().mockResolvedValue([]),
+  markAlertsSeen: vi.fn().mockResolvedValue({ seen_at: "2026-12-24T13:00:00Z" }),
 }));
 
 vi.mock("@/utils/toast", () => ({
@@ -68,7 +69,7 @@ vi.mock("@/components/settings/NotificationEmailSection", () => ({
 
 import NotificationSettingsPage from "@/pages/NotificationSettingsPage";
 import { api } from "@/api/client";
-import { fetchAlertHistory } from "@/api/alerts";
+import { fetchAlertHistory, markAlertsSeen } from "@/api/alerts";
 
 const mockSettings = {
   has_kis: false,
@@ -282,6 +283,36 @@ describe("NotificationSettingsPage", () => {
     });
     expect(screen.getAllByText("환율 알림").length).toBeGreaterThan(0);
     expect(screen.getAllByText("리밸런싱 알림").length).toBeGreaterThan(0);
+  });
+
+  it("수신함 — 열면 확인 처리하고, 새 알림 표시·링크 있는 행은 그 화면으로 (plans/261 D)", async () => {
+    vi.mocked(fetchAlertHistory).mockResolvedValue([
+      {
+        id: "h-1",
+        alert_type: "DCA_MISSED",
+        message: "빠진 적립",
+        created_at: "2026-12-24T10:00:00Z",
+        push_type: "DCA_MISSED",
+        push_data: { portfolio_id: "p1" },
+        unread: true,
+      },
+      {
+        id: "h-2",
+        alert_type: "MONTHLY_REPORT",
+        message: "12월 리포트 발송",
+        created_at: "2026-12-01T10:00:00Z",
+        unread: false,
+      },
+    ] as never);
+    renderNotificationSettings();
+    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
+    await waitFor(() => expect(screen.getByText("빠진 적립")).toBeInTheDocument());
+    expect(vi.mocked(markAlertsSeen)).toHaveBeenCalled();
+    expect(screen.getAllByText("새 알림")).toHaveLength(1);
+    const link = screen.getByText("빠진 적립").closest("a");
+    expect(link?.getAttribute("href")).toContain("portfolioId=p1");
+    // 링크 재료도 알려진 유형도 없는 옛 행은 누를 수 없다
+    expect(screen.getByText("12월 리포트 발송").closest("a")).toBeNull();
   });
 
   it("알림 타입 레이블 매핑에 없는 알림 타입이면 원래 타입을 표시한다", async () => {
