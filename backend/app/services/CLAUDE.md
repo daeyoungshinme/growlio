@@ -63,6 +63,7 @@
 
 **알림 (`alerts/`)**
 - `alert_service.py` — 공통 저장·조회·격리 루프(rollback 뒤 행 객체는 refresh 후 사용), `already_sent_alert_today`. 한 채널이라도 성공해야 발동 기록. 주가 알림 목표가는 `currency`대로 — 미국 종목 새 알림은 **USD**(원시가 `fetch_prices_batch`, 환율 무관), 국내·옛 해외 알림은 KRW(해외는 `fetch_prices_batch_krw(require_live_rate=True)`, 실환율 없으면 판정 건너뜀). 통화를 안 보내는 구버전 앱은 KRW. 체크 함수 re-export 없음
+- `alert_inbox_service.py` — 수신함 조회·새 알림 수·확인 처리. 새 알림 = `UserSettings.alerts_seen_at` 뒤 이력(없으면 최근 7일). **새 발송 경로는 `save_alert_history`에 푸시 `push_type`·`push_data`를 넘길 것** — 안 넘기면 수신함에서 눌러도 `alert_type`으로만 해석된다
 - `exchange_rate_service.py` · `stock_price_service.py` · `calculator.py`(조건 판단)
 - `market_signal_alert_service.py` — 등급 전환 즉시 알림 + 08:30 요약. `check_composite_signal`을 alert_check·diagnosis와 공유
 - `_dispatch.py` — 이메일+푸시 2채널, 하나라도 성공하면 AlertHistory 저장. 단독 푸시는 `send_push_safely`(예외 로깅 후 삼킴). 발송 전 `claim_durable`로 선점하는 잡은 `commit=False` + `commit_after_send` — 커밋 실패가 예외로 올라가면 "안 보냄"으로 보고 선점을 풀어 재발송된다

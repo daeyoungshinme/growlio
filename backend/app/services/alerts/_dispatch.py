@@ -98,7 +98,7 @@ async def dispatch_dual_channel_alert(
     if not (email_sent or push_sent):
         return False
 
-    await save_alert_history(db, user_id, alert_type, history_message)
+    await save_alert_history(db, user_id, alert_type, history_message, push_type=push_type, push_data=push_data)
     if after_sent is not None:
         await after_sent()
     if commit:

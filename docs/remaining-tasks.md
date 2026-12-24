@@ -39,6 +39,7 @@
 
 ### 운영
 
+- [ ] **마이그레이션 `ah1_alert_inbox` 운영 적용** (261 D) — 코드 배포 **전에** `alert_history.push_type`·`push_data`, `user_settings.alerts_seen_at` 추가(전부 nullable). 안 하면 알림 발송·이력 조회가 컬럼 없음으로 실패한다
 - [ ] **연간 결산 화면 확인** (261 E) — 자산 › 계좌관리 › 내역 › "연간 투자 결산 보기"에서 올해 기초·기말이 홈 월별 추이의 전년 12월·이번 달 값과 맞는지, 순입금이 입출금 내역 합계와 맞는지(금액은 문서에 쓰지 않는다)
 - [x] **마이그레이션 `rl1_retirement_living_plan` 운영 적용** (224) — 2026-12-14 적용됨(`alembic current` = head, `alembic check` 차이 없음) (225)
 - [x] **마이그레이션 `rl2_retirement_amount_dates` 운영 적용** (226) — 2026-12-14 머지 전에 적용됨(`alembic current` = head, `alembic check` 차이 없음)

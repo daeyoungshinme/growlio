@@ -121,5 +121,17 @@ class AlertHistoryItem(BaseModel):
     alert_type: str
     message: str
     created_at: datetime
+    # 수신함(plans/261 D) — 누를 때 열 화면의 재료(푸시 data 그대로), 마지막 확인 뒤에 온 알림인지
+    push_type: str | None = None
+    push_data: dict[str, str] | None = None
+    unread: bool = False
 
     model_config = {"from_attributes": True}
+
+
+class AlertUnreadCount(BaseModel):
+    count: int
+
+
+class AlertSeenResponse(BaseModel):
+    seen_at: datetime

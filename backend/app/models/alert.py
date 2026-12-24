@@ -14,7 +14,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
 from app.core.database import Base
@@ -187,6 +187,10 @@ class AlertHistory(Base):
     # (프론트 NotificationSettingsPage 라벨 맵 참고). 20자였을 때 21자 타입이 저장 실패했다(plans/61 A1).
     alert_type: Mapped[str] = mapped_column(String(ALERT_TYPE_MAX_LEN), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
+    # 알림 수신함에서 누를 때 열 화면(plans/261 D) — 푸시 data의 `type`과 나머지 값 그대로. 프론트
+    # `resolvePushDeepLink`가 푸시와 같은 규칙으로 해석한다. 옛 행·푸시 없는 기록은 NULL(프론트가 alert_type으로 대신)
+    push_type: Mapped[str | None] = mapped_column(String(ALERT_TYPE_MAX_LEN), nullable=True)
+    push_data: Mapped[dict[str, str] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (Index("idx_alert_history_user_created", "user_id", "created_at"),)

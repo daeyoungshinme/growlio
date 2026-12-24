@@ -211,6 +211,11 @@ export interface AlertHistoryItem {
   alert_type: string;
   message: string;
   created_at: string;
+  /** 수신함(plans/261 D) — 누를 때 열 화면 재료(푸시 data 그대로). 옛 행은 null — `alert_type`으로 대신 해석 */
+  push_type?: string | null;
+  push_data?: Record<string, string> | null;
+  /** 마지막으로 수신함을 연 뒤에 온 알림 */
+  unread?: boolean;
 }
 
 export const fetchAlertHistory = (params?: {
@@ -218,3 +223,10 @@ export const fetchAlertHistory = (params?: {
   limit?: number;
   alert_type?: string;
 }) => apiGet<AlertHistoryItem[]>("/alerts/history", { params });
+
+/** 새 알림 수(배지용, 최대 100) */
+export const fetchAlertUnreadCount = () =>
+  apiGet<{ count: number }>("/alerts/unread-count").then((r) => r.count);
+
+/** 수신함을 열었다 — 지금까지 온 알림을 확인한 것으로 */
+export const markAlertsSeen = () => apiPost<{ seen_at: string }>("/alerts/seen");

@@ -156,6 +156,7 @@ api/client.ts (axios + Supabase access token 첨부 + 401 시 refreshSession 후
 | 대기 플랜 취소/승인 | `invalidateRebalancingPlanData(qc, { executed })` — 응답 `EXECUTED`면 `executed: true` |
 | 복합신호 설정 / 추천 후보 변경 | `invalidateCompositeSignalData` / `invalidateGoalRecommendationData` |
 | 다른 화면 영향 없는 설정 | `invalidateSettingsData` (옵트인 토글 기본값) |
+| 알림 수신함 확인 처리(`POST /alerts/seen`) | `invalidateAlertInboxData` (배지만 — 보던 목록의 "새 알림" 표시는 둔다) |
 
 - 당겨서 새로고침은 `refetchActiveData`(화면에 붙은 쿼리만) — sync 무효화를 쓰면 화면 밖 무거운 쿼리까지 stale이 된다. 자기 쿼리 하나만 다시 받을 땐 그 `useQuery`의 `refetch`.
 - 헬퍼의 무효화는 같은 틱 안에서 모아 키마다 1회(상위 프리픽스에 덮이는 키 생략)로 보낸다 — 헬퍼를 연달아 불러도 중복 요청이 나가지 않는다. 새 헬퍼도 `invalidateKeys`를 거칠 것.

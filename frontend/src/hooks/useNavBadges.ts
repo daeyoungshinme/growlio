@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useChallengeNudge } from "@/hooks/useChallengeNudge";
-import { actionItemsQuery, driftSummaryQuery } from "@/api/queryOptions";
+import { actionItemsQuery, alertUnreadCountQuery, driftSummaryQuery } from "@/api/queryOptions";
 
 /**
  * 리밸런싱 배지 — 직접 drift-summary를 부르지 않는다. 이 내비는 모든 화면에 떠 있어 예전엔 부팅마다(포트폴리오 조회를
@@ -36,13 +36,17 @@ export interface NavBadges {
   rebalancingNeedsCount: number;
   /** 이번 달 적립 챌린지 미완료 */
   challengeNeedsAttention: boolean;
+  /** 알림 수신함을 연 뒤 새로 온 알림 수(plans/261 D) */
+  alertsUnreadCount: number;
 }
 
 /** 하단 내비(모바일)·사이드바(데스크톱) 공용 빨간 점 판정 — 두 내비가 같은 기준을 쓰도록 한곳에서(plans/150 A4) */
 export function useNavBadges(): NavBadges {
   const rebalancingNeedsCount = useRebalancingNeedsCount();
   const challengeNeedsAttention = useChallengeNudge();
-  return { rebalancingNeedsCount, challengeNeedsAttention };
+  // 가벼운 count 하나 — 실패하면 점을 안 띄울 뿐이다
+  const { data: alertsUnreadCount = 0 } = useQuery(alertUnreadCountQuery);
+  return { rebalancingNeedsCount, challengeNeedsAttention, alertsUnreadCount };
 }
 
 /** 배지 접근성 라벨 — 내비 항목 경로별. 배지가 없으면 null */
@@ -50,5 +54,12 @@ export function navBadgeLabel(to: string, badges: NavBadges): string | null {
   if (to === "/rebalancing" && badges.rebalancingNeedsCount > 0)
     return `리밸런싱 필요 ${badges.rebalancingNeedsCount}개`;
   if (to === "/invest-plan" && badges.challengeNeedsAttention) return "이번 달 적립 챌린지 미완료";
+  if (to === "/settings" && badges.alertsUnreadCount > 0)
+    return `새 알림 ${alertUnreadLabel(badges.alertsUnreadCount)}`;
   return null;
+}
+
+/** 새 알림 수 표기 — 서버가 100까지만 센다 */
+export function alertUnreadLabel(count: number): string {
+  return count >= 100 ? "99개 이상" : `${count}개`;
 }

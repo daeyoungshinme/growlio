@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, Bell, Mail, Activity } from "lucide-react";
+import { ArrowLeft, Bell, ChevronRight, Mail, Activity } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchAlertHistory, type AlertHistoryItem } from "@/api/alerts";
+import { fetchAlertHistory, markAlertsSeen, type AlertHistoryItem } from "@/api/alerts";
+import { resolvePushDeepLink } from "@/hooks/usePushNotifications";
 import { useSwipeTabs } from "@/hooks/useSwipeNavigation";
 import { useCollapsible } from "@/hooks/useCollapsible";
 import { useGoalAchievementAlertsToggle } from "@/hooks/useGoalAchievementAlertsToggle";
@@ -27,7 +28,7 @@ import { QUERY_KEYS } from "@/constants/queryKeys";
 import { STALE_TIME } from "@/constants/queryConfig";
 import { TOUCH_HEIGHT_MIN, TOUCH_TARGET_ROW } from "@/constants/uiSizes";
 import { LABEL_SM, SELECT_SM } from "@/constants/inputStyles";
-import { invalidateSettingsData } from "@/utils/queryInvalidation";
+import { invalidateAlertInboxData, invalidateSettingsData } from "@/utils/queryInvalidation";
 import { rebalancingUrl } from "@/utils/rebalancingUrl";
 import { investPlanUrl } from "@/utils/tabUrl";
 import { settingsQuery } from "@/api/queryOptions";
@@ -56,8 +57,47 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
 
 const ALERT_HISTORY_PAGE_SIZE = 50;
 
+/** 이력 행을 누르면 열 화면 — 푸시를 누를 때와 같은 규칙. 옛 행(링크 재료 없음)은 알림 유형으로 대신 해석 */
+function alertHistoryLink(item: AlertHistoryItem): string | null {
+  return resolvePushDeepLink({
+    ...(item.push_data ?? {}),
+    type: item.push_type ?? item.alert_type,
+  });
+}
+
+/** 이력 한 행 — 열 화면이 있으면 링크로 */
+function AlertHistoryRow({
+  item,
+  children,
+}: {
+  item: AlertHistoryItem;
+  children: React.ReactNode;
+}) {
+  const link = alertHistoryLink(item);
+  const className = `flex items-start gap-2.5 p-2.5 rounded-lg ${
+    item.unread ? "bg-blue-50/60 dark:bg-blue-950/30" : "bg-gray-50 dark:bg-gray-800/50"
+  }`;
+  if (!link) return <div className={className}>{children}</div>;
+  return (
+    <Link
+      to={link}
+      className={`${className} hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors`}
+    >
+      {children}
+      <ChevronRight size={14} className="mt-0.5 shrink-0 text-gray-300 dark:text-gray-600" />
+    </Link>
+  );
+}
+
 function AlertHistorySection() {
   const typeSelectId = useId();
+  const qc = useQueryClient();
+  // 수신함을 열었다 — 지금까지 온 알림을 확인한 것으로(내비 점·설정 행이 꺼진다). 보던 목록의 "새" 점은 그대로 둔다
+  useEffect(() => {
+    markAlertsSeen()
+      .then(() => invalidateAlertInboxData(qc))
+      .catch(() => {});
+  }, [qc]);
   const [alertType, setAlertType] = useState<string | null>(null);
   // skip으로 다음 페이지를 이어 붙인다 — limit을 키우면 백엔드 상한(200)을 넘는 순간 422로 섹션 전체가 오류가 됐다(plans/90 B1)
   const { data, isLoading, isFetchingNextPage, isError, refetch, hasNextPage, fetchNextPage } =
@@ -115,16 +155,18 @@ function AlertHistorySection() {
           {/* 페이지 스크롤 안의 중첩 스크롤(max-h-64) 제거 — 개수는 아래 "더 보기"가 제한 (docs/plans/67 P1-17) */}
           <div className="space-y-2">
             {history.map((item: AlertHistoryItem) => (
-              <div
-                key={item.id}
-                className="flex items-start gap-2.5 p-2.5 bg-gray-50 dark:bg-gray-800/50 rounded-lg"
-              >
+              <AlertHistoryRow key={item.id} item={item}>
                 <Bell size={13} className="text-blue-400 mt-0.5 shrink-0" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
                       {ALERT_TYPE_LABELS[item.alert_type] ?? item.alert_type}
                     </span>
+                    {item.unread && (
+                      <span className="rounded-full bg-red-50 px-1.5 text-xs font-medium text-red-600 dark:bg-red-950/40 dark:text-red-400">
+                        새 알림
+                      </span>
+                    )}
                     <span className="text-xs text-gray-400 dark:text-gray-500">
                       {new Date(item.created_at).toLocaleString("ko-KR", {
                         month: "numeric",
@@ -138,7 +180,7 @@ function AlertHistorySection() {
                     {item.message}
                   </p>
                 </div>
-              </div>
+              </AlertHistoryRow>
             ))}
           </div>
           {hasNextPage && (
