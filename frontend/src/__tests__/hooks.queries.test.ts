@@ -79,10 +79,10 @@ describe("useInsights", () => {
   it("fetchInsights를 호출하고 데이터를 반환한다", async () => {
     const mockInsights = [
       {
-        type: "CONCENTRATION" as const,
-        severity: "WARNING" as const,
-        title: "집중 투자 위험",
-        detail: "포트폴리오가 특정 종목에 집중되어 있습니다.",
+        type: "TAX_LOSS_HARVEST" as const,
+        severity: "INFO" as const,
+        title: "절세 기회",
+        detail: "손실 종목 매도 시 절세할 수 있습니다.",
         action_label: null,
         action_url: null,
         metric_value: null,

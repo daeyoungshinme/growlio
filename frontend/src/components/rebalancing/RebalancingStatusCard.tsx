@@ -91,27 +91,6 @@ function PortfolioDriftRow({
   );
 }
 
-function DiagnosticGauge({ value }: { value: number }) {
-  const pct = Math.min(value, 100);
-  const color = value >= 40 ? "#EF4444" : value >= 30 ? "#F59E0B" : "#22C55E";
-  return (
-    <div>
-      <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mb-1">
-        {/* 같은 진단 탭의 위험 지표 "최대 종목 비중"(단일 종목)과 다른 값 — 주식·예금 등 가장 큰 자산 유형의
-            비중임을 라벨로 구분한다(plans/63 P2-1) */}
-        <span>자산 유형 집중도 (가장 큰 유형 비중)</span>
-        <span className="font-medium">{value.toFixed(1)}%</span>
-      </div>
-      <div className="h-2.5 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
-        <div
-          className="h-full rounded-full transition-all"
-          style={{ width: `${pct}%`, backgroundColor: color }}
-        />
-      </div>
-    </div>
-  );
-}
-
 function InsightRow({ insight }: { insight: Insight }) {
   const navigate = useNavigate();
   const actionUrl = insight.action_url;
@@ -153,8 +132,9 @@ interface Props {
   emptyStateCta: () => void;
 }
 
-// 리밸런싱 기회는 이 카드의 포트폴리오 이탈 행(drift-summary)이 따로 보여 주므로 뺀다
-const ALL_INSIGHT_TYPES: InsightType[] = ["CONCENTRATION", "TAX_LOSS_HARVEST"];
+// 리밸런싱 기회는 이 카드의 포트폴리오 이탈 행(drift-summary)이 따로 보여 주므로 뺀다. 자산 유형 집중도
+// 게이지는 계좌 유형(증권사)별 비중이라 지웠다 — 종목·지수 집중은 위험 지표 카드(plans/261 A3)
+const ALL_INSIGHT_TYPES: InsightType[] = ["TAX_LOSS_HARVEST"];
 const SEVERITY_ORDER: Record<InsightSeverity, number> = { ALERT: 0, WARNING: 1, INFO: 2 };
 
 /** 카드 안 한 영역의 조회 실패 — 영역을 통째로 숨기면 "이탈 없음"·"진단 없음"으로 읽힌다 */
@@ -197,8 +177,7 @@ export default function RebalancingStatusCard({ onPortfolioSelect, emptyStateCta
       .filter((i) => ALL_INSIGHT_TYPES.includes(i.type))
       .sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 3) - (SEVERITY_ORDER[b.severity] ?? 3));
   }, [allInsights]);
-  const concentrationInsight = diagInsights.find((i) => i.type === "CONCENTRATION");
-  const otherInsights = diagInsights.filter((i) => i.type !== "CONCENTRATION");
+  const otherInsights = diagInsights;
   const hasDiagnosis = diagInsights.length > 0;
 
   const sortedDriftSummaries = useMemo(
@@ -327,12 +306,6 @@ export default function RebalancingStatusCard({ onPortfolioSelect, emptyStateCta
         <div className="space-y-2 border-t border-gray-100 dark:border-gray-700 pt-3">
           {/* 전체 자산 기준(insights API) — 포트폴리오 탭의 "이 포트폴리오 진단"과 구분(plans/64 S4) */}
           <p className="text-xs font-medium text-gray-400 dark:text-gray-500">전체 자산 진단</p>
-          {concentrationInsight?.metric_value != null && (
-            <DiagnosticGauge value={concentrationInsight.metric_value} />
-          )}
-          {concentrationInsight && concentrationInsight.metric_value == null && (
-            <InsightRow insight={concentrationInsight} />
-          )}
           {(showAllOtherInsights
             ? otherInsights
             : otherInsights.slice(0, OTHER_INSIGHTS_VISIBLE_LIMIT)

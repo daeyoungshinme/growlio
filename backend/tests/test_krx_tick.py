@@ -56,6 +56,14 @@ def test_etf_uses_five_won_grid():
     assert round_to_tick(51_233, "SELL", is_etf=True) == 51_235
 
 
+def test_etf_below_two_thousand_uses_one_won_grid():
+    # 2023-12 개편: 2천원 미만 ETF·ETN은 1원 — 5원으로 깎으면 매수 지정가가 최대 4원 낮아져 체결이 늦어진다
+    assert round_to_tick(1_998, "BUY", is_etf=True) == 1_998
+    assert round_to_tick(1_998.4, "SELL", is_etf=True) == 1_999
+    assert round_to_tick(1_999.5, "SELL", is_etf=True) == 2_000  # 경계 올림도 5원 격자 위
+    assert round_to_tick(2_003, "BUY", is_etf=True) == 2_000
+
+
 def test_never_rounds_to_zero():
     assert round_to_tick(0.5, "BUY", is_etf=False) == 1
 

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PortfolioItem } from "@/api/portfolios";
 import {
   getPortfolioItemsError,
+  holdingsToPortfolioItems,
   submittablePortfolioItems,
   usePortfolioItemsEditor,
 } from "@/hooks/usePortfolioItemsEditor";
@@ -56,5 +57,45 @@ describe("usePortfolioItemsEditor removeItem", () => {
 
     expect(result.current.editingRows.size).toBe(0);
     expect(result.current.activeRow).toBeNull();
+  });
+});
+
+describe("holdingsToPortfolioItems", () => {
+  const pos = (ticker: string, market: string, value_krw: number, name = ticker) => ({
+    ticker,
+    name,
+    market,
+    value_krw,
+  });
+
+  it("같은 종목이 해외 시장 이름만 다르면 한 행으로 묶고 평가액이 큰 쪽 시장을 쓴다", () => {
+    const items = holdingsToPortfolioItems([
+      pos("SPYG", "NYSE", 700_000),
+      pos("SPYG", "NASDAQ", 300_000),
+      pos("005930", "KOSPI", 1_000_000, "삼성전자"),
+    ]);
+    expect(items).toEqual([
+      { ticker: "SPYG", name: "SPYG", market: "NYSE", weight: 50 },
+      { ticker: "005930", name: "삼성전자", market: "KOSPI", weight: 50 },
+    ]);
+  });
+
+  it("국내와 해외의 같은 코드는 따로 둔다", () => {
+    const items = holdingsToPortfolioItems([pos("A", "KOSPI", 1), pos("A", "NASDAQ", 1)]);
+    expect(items).toHaveLength(2);
+  });
+
+  it("반올림 보정 뒤에도 비중이 소수 1자리이고 합계가 100이다", () => {
+    const items = holdingsToPortfolioItems([
+      pos("A", "KOSPI", 1),
+      pos("B", "KOSPI", 1),
+      pos("C", "KOSPI", 1),
+    ]);
+    expect(items.map((i) => i.weight)).toEqual([33.3, 33.3, 33.4]);
+    expect(items.every((i) => Math.round(i.weight * 10) / 10 === i.weight)).toBe(true);
+  });
+
+  it("평가액 0·빈 종목은 뺀다", () => {
+    expect(holdingsToPortfolioItems([pos("", "KOSPI", 5), pos("A", "KOSPI", 0)])).toEqual([]);
   });
 });
