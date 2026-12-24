@@ -33,6 +33,7 @@ const InvestPlanPage = lazy(() => import("./pages/InvestPlanPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const NotificationSettingsPage = lazy(() => import("./pages/NotificationSettingsPage"));
 const RebalancingPage = lazy(() => import("./pages/RebalancingPage"));
+const AnnualReportPage = lazy(() => import("./pages/AnnualReportPage"));
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -99,6 +100,7 @@ function AppRoutes() {
             element={<LazyRoute Component={NotificationSettingsPage} />}
           />
           <Route path="rebalancing" element={<LazyRoute Component={RebalancingPage} />} />
+          <Route path="annual-report" element={<LazyRoute Component={AnnualReportPage} />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/login" replace />} />

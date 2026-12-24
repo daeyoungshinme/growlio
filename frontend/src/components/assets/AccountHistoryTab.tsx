@@ -1,10 +1,12 @@
 import { lazy, Suspense, useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { CalendarRange, ChevronRight } from "lucide-react";
 import SegmentedControl from "@/components/common/SegmentedControl";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import TransactionHistoryTab from "@/components/assets/TransactionHistoryTab";
 import type { AssetAccount } from "@/api/assets";
 import { ACCOUNT_HISTORY_SEGMENTS, type AccountHistorySegment } from "@/constants/tabs";
+import { TOUCH_HEIGHT_MIN } from "@/constants/uiSizes";
 
 const PeriodPurchasesTab = lazy(() => import("@/components/assets/PeriodPurchasesTab"));
 
@@ -34,6 +36,17 @@ export default function AccountHistoryTab({ accounts }: { accounts: AssetAccount
 
   return (
     <div className="space-y-4">
+      {/* 연간 결산(plans/261 E) — 입출금·매도 기록을 1년 단위로 묶어 본다 */}
+      <Link
+        to="/annual-report"
+        className={`${TOUCH_HEIGHT_MIN} flex items-center justify-between gap-2 rounded-lg bg-gray-50 dark:bg-gray-800/60 px-3 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800`}
+      >
+        <span className="inline-flex items-center gap-2">
+          <CalendarRange size={16} className="text-blue-500" aria-hidden="true" />
+          연간 투자 결산 보기
+        </span>
+        <ChevronRight size={16} className="text-gray-400" aria-hidden="true" />
+      </Link>
       {/* 탭 위계 3단(페이지 pill → 계좌관리 underline → 이 화면) — segmented (docs/plans/67) */}
       <SegmentedControl
         ariaLabel="내역 종류"
