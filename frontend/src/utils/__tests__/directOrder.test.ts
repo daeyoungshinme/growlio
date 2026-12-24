@@ -1,11 +1,14 @@
 import { describe, it, expect } from "vitest";
 import {
+  acceptedSellQty,
+  availableNativeAmount,
   defaultOrderType,
   isOrderableMarket,
   limitPriceDeviationPct,
   limitPriceWarning,
   maxBuyQty,
   orderBlockReason,
+  orderConfirmMessage,
   outsideKrxPriceLimit,
   parseLimitPrice,
 } from "@/components/assets/order/directOrder";
@@ -178,5 +181,79 @@ describe("지정가 확인 (plans/247)", () => {
     expect(limitPriceWarning(35000, 32100)).toBeNull();
     expect(limitPriceWarning(35000, null)).toBeNull();
     expect(limitPriceDeviationPct(null, 100)).toBeNull();
+  });
+});
+
+describe("주문가능 금액·접수 매도·확인 문구 (plans/261 C1)", () => {
+  const balance = { orderable_krw: 1_030_000, deposit_krw: 2_000_000, deposit_usd: 100 };
+
+  it("국내는 원화 주문가능, 없으면 예수금", () => {
+    const args = { overseas: false, krwOverseasOrder: false, usdRate: 1400 };
+    expect(availableNativeAmount({ ...args, balance })).toBe(1_030_000);
+    expect(availableNativeAmount({ ...args, balance: { ...balance, orderable_krw: null } })).toBe(
+      2_000_000,
+    );
+    expect(availableNativeAmount({ ...args, balance: null })).toBeNull();
+  });
+
+  it("해외는 달러 예수금, 원화주문 계좌만 원화 여력을 환율×1.03으로 나눠 더한다", () => {
+    expect(
+      availableNativeAmount({ balance, overseas: true, krwOverseasOrder: false, usdRate: 1000 }),
+    ).toBe(100);
+    expect(
+      availableNativeAmount({ balance, overseas: true, krwOverseasOrder: true, usdRate: 1000 }),
+    ).toBeCloseTo(100 + 1_030_000 / 1030);
+    expect(
+      availableNativeAmount({
+        balance: { ...balance, deposit_usd: null },
+        overseas: true,
+        krwOverseasOrder: false,
+        usdRate: 1000,
+      }),
+    ).toBeNull();
+  });
+
+  it("접수된(SUCCESS) 같은 종목 매도 수량만 더한다", () => {
+    const order = (side: string, status: string, ticker: string, quantity: number) => ({
+      ticker,
+      name: ticker,
+      market: "KOSPI",
+      side,
+      status,
+      quantity,
+    });
+    const results = [
+      {
+        orders: [
+          order("SELL", "SUCCESS", "005930", 3),
+          order("SELL", "FAILED", "005930", 5),
+          order("BUY", "SUCCESS", "005930", 7),
+          order("SELL", "SUCCESS", "000660", 2),
+        ],
+      },
+      { orders: [order("SELL", "SUCCESS", "005930", 1)] },
+    ] as unknown as Parameters<typeof acceptedSellQty>[0];
+    expect(acceptedSellQty(results, "005930-KOSPI")).toBe(4);
+  });
+
+  it("확인 문구 — 실계좌 해외 시장가는 지정가 전환을, 모의는 (모의)를 붙인다", () => {
+    const base = {
+      accountName: "키움",
+      stock: { ticker: "VOO", name: "VOO", market: "NYSE" },
+      side: "BUY" as const,
+      qty: 2,
+      orderType: "MARKET" as const,
+      limitPrice: null,
+      estimateKrw: 1_400_000,
+      overseasUnitPrice: 500,
+      priceWarning: null,
+    };
+    const real = orderConfirmMessage({ ...base, isMock: false, convertedMarket: true });
+    expect(real).toContain("시장가(현재가 +2% 지정가)로 매수합니다");
+    expect(real).toContain("$1,000");
+    expect(real).toContain("되돌릴 수 없습니다");
+    const mock = orderConfirmMessage({ ...base, isMock: true, convertedMarket: false });
+    expect(mock.startsWith("키움(모의)에서 VOO 2주를 시장가로 매수합니다.")).toBe(true);
+    expect(mock).not.toContain("되돌릴 수 없습니다");
   });
 });

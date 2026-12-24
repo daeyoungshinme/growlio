@@ -30,7 +30,7 @@ _리밸런싱/추천_
 
 - `useSelectedPortfolio` — "지금 보는 포트폴리오"(URL → 기준 → 첫 번째). `{ preferTactical: true }`면 전술 켠 포트폴리오 우선. 기본값은 URL에 쓰지 않고 파생만
 - `useRebalancingUrlState` — rtab·gmode·portfolioId. 탭은 state로 복사하지 않고 URL에서 파생
-- `useRebalancingExecution` — **공개 진입점(barrel)**. 구현은 `rebalancingExecution/` 패키지지만 직접 import 금지
+- `useRebalancingExecution` — **공개 진입점(barrel)**. 구현은 `rebalancingExecution/` 패키지지만 직접 import 금지(주문 조립·현금 계산 순수 함수는 그 안 `cash.ts`, 행·가격은 `rows.ts`)
 - `useAnalysisState` — 분석(기본은 동기화 기준 예수금, 결과 5분 재사용). 실시간 예수금은 "실시간 잔고로 다시 분석"(`live: true`)에서만 — 합계가 아니라 **원화 예수금 변화분**(`deposit_krw_delta`)만 보낸다(합계로 바꾸면 달러·수기 계좌 예수금이 빠진다)
 - `useDirectOrder` — 계좌별 직접 주문(`POST /orders/direct`) 상태. 멱등 키 규칙은 리밸런싱 실행과 같다(409 중 응답 `code=ORDER_ALREADY_ACCEPTED`만 접수 불명으로 키 유지 — 운영 서버 키움 차단 409는 주문이 안 나간 거라 새 키). 키·접수 불명은 **계좌별 모듈 상태**라 모달을 닫았다 열어도 유지되고 `acknowledgeUncertain`으로만 풀린다
 - `useRebalancingBalances` · `useRebalancingPrices` · `useAllocationHistory` · `useOptimizationSuggestions` · `useBacktestDateRange` · `useGoalSettings`

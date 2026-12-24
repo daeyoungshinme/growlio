@@ -4,7 +4,6 @@ import type { AssetAccount } from "@/api/assets";
 import { extractErrorMessage, getHttpStatus } from "@/utils/error";
 import { invalidateRebalancingHistoryData, invalidateSyncData } from "@/utils/queryInvalidation";
 import { isOrderExecutableAccount } from "@/utils/accounts";
-import { isOverseasMarket } from "@/constants/markets";
 import { toast } from "@/utils/toast";
 import { triggerHaptic } from "../useHaptic";
 import {
@@ -34,17 +33,18 @@ import { randomId } from "@/utils/platform";
 import { executionReducer } from "./reducer";
 import { computeInitialBuyAndSelected } from "./initialSelection";
 import {
+  buildExecutionOrders,
+  computeCashAnalysis,
+  computeGlobalCashSummary,
+  type ExecutionSelection,
+} from "./cash";
+import {
   buyRowItem,
-  effectiveQty,
   getAccountQuantity as getAccountQuantityOf,
   getBuyRows,
   getEstimateKrw as getEstimateKrwOf,
   getLimitPriceNative as getLimitPriceNativeOf,
   getSellRows,
-  KRW_ORDER_FX_MARGIN,
-  referencePriceNative,
-  sumSelectedEstimates,
-  sumSelectedOverseasBuyUsd,
   type PriceInput,
   type TradeRow,
   type TradeRowsInput,
@@ -175,6 +175,18 @@ export function useRebalancingExecution({
   }, [rowsInput, tradableAccounts, buyAccounts]);
 
   /** 여러 계좌에 나눠 사는 종목의 배분 합계 — 국내 대체 행 수량은 원래 종목 주수로 환산해 더한다. */
+  const selection: ExecutionSelection = useMemo(
+    () => ({
+      tradableAccounts,
+      prices,
+      sellRowsByAccount,
+      buyRowsByAccount,
+      selected,
+      qtyOverrides,
+    }),
+    [tradableAccounts, prices, sellRowsByAccount, buyRowsByAccount, selected, qtyOverrides],
+  );
+
   function getBuyTotalInfo(ticker: string): { allocated: number; needed: number } {
     const item = actionableItems.find((i) => i.ticker === ticker);
     const needed = Math.abs(Math.round(item?.shares_to_trade ?? 0));
@@ -209,212 +221,31 @@ export function useRebalancingExecution({
   }
 
   function buildOrders(): ExecutionOrderItem[] {
-    const orders: ExecutionOrderItem[] = [];
-    tradableAccounts.forEach((acc) => {
-      (sellRowsByAccount[acc.id] ?? []).forEach((row) => {
-        const { item } = row;
-        const key = orderKey("sell", item.ticker, acc.id);
-        if (!selected.has(key)) return;
-        const qty = effectiveQty("sell", row, qtyOverrides[key]);
-        if (qty > 0)
-          orders.push({
-            ticker: item.ticker,
-            name: item.name,
-            market: item.market,
-            side: "SELL",
-            quantity: qty,
-            account_id: acc.id,
-            order_type: orderType,
-            limit_price:
-              orderType === "LIMIT"
-                ? getLimitPriceNativeOf(prices, key, item.ticker, item.market) || null
-                : null,
-            reference_price: referencePriceNative(prices, item.ticker, item.market),
-          });
-      });
-      (buyRowsByAccount[acc.id] ?? []).forEach((row) => {
-        const { item } = row;
-        const key = orderKey("buy", item.ticker, acc.id);
-        if (!selected.has(key)) return;
-        const qty = effectiveQty("buy", row, qtyOverrides[key]);
-        if (qty > 0)
-          orders.push({
-            ticker: item.ticker,
-            name: item.name,
-            market: item.market,
-            side: "BUY",
-            quantity: qty,
-            account_id: acc.id,
-            order_type: orderType,
-            limit_price:
-              orderType === "LIMIT"
-                ? getLimitPriceNativeOf(prices, key, item.ticker, item.market) || null
-                : null,
-            reference_price: referencePriceNative(prices, item.ticker, item.market),
-          });
-      });
-    });
-    return orders;
+    return buildExecutionOrders(selection, orderType);
   }
 
   function getCashAnalysis(accountId: string): CashAnalysis {
-    const isOrderableKnown = accountId in state.orderableKrw;
-    const krwCash = isOrderableKnown
-      ? (state.orderableKrw[accountId] ?? null)
-      : (state.depositKrw[accountId] ?? null);
-    const account = tradableAccounts.find((a) => a.id === accountId);
-    const krwOverseasOrder =
-      account?.asset_type === "STOCK_KIWOOM" && account.krw_overseas_order === true;
-    const depositUsd = state.depositUsd[accountId] ?? null;
-    const sum = (side: "sell" | "buy", filter?: (market: string) => boolean) =>
-      sumSelectedEstimates(
-        prices,
-        (side === "sell" ? sellRowsByAccount : buyRowsByAccount)[accountId] ?? [],
-        side,
-        accountId,
-        selected,
-        qtyOverrides,
-        filter,
-      );
-    const isDomestic = (m: string) => !isOverseasMarket(m);
-
-    // 키움은 해외 주문 결제통화를 API로 고를 수 없어 실행기가 달러 우선 → 원화주문 계좌만 원화로 판정한다(plans/140).
-    // 메리츠는 달러로만 판정한다(plans/166). 화면도 같은 기준으로 원화·달러를 따로 본다. 달러·환율·시세 중 하나라도 모르면 예전처럼 원화 환산 합계로.
-    const overseasBuyUsd = sumSelectedOverseasBuyUsd(
-      prices,
-      buyRowsByAccount[accountId] ?? [],
-      accountId,
-      selected,
-      qtyOverrides,
-    );
-    const overseasSellKrw = sum("sell", isOverseasMarket);
-    const rate = globalUsdRate;
-    if (
-      (account?.asset_type === "STOCK_KIWOOM" || account?.asset_type === "STOCK_MERITZ") &&
-      depositUsd !== null &&
-      rate != null &&
-      rate > 0 &&
-      overseasBuyUsd !== null &&
-      overseasSellKrw !== null
-    ) {
-      const usdAvailable = depositUsd + overseasSellKrw / rate;
-      const shortfall = Math.max(0, overseasBuyUsd - usdAvailable);
-      const krwForUsdShortfall = krwOverseasOrder ? shortfall * rate * KRW_ORDER_FX_MARGIN : 0;
-      const sellProceeds = sum("sell", isDomestic);
-      const domesticBuy = sum("buy", isDomestic);
-      const buyCost = domesticBuy !== null ? domesticBuy + krwForUsdShortfall : null;
-      const totalAvailable =
-        krwCash !== null && sellProceeds !== null ? krwCash + sellProceeds : null;
-      const surplus = totalAvailable !== null && buyCost !== null ? totalAvailable - buyCost : null;
-      return {
-        deposit: krwCash,
-        isOrderableKnown,
-        sellProceeds,
-        totalAvailable,
-        buyCost,
-        surplus,
-        depositUsd,
-        krwOverseasOrder,
-        usd: {
-          available: usdAvailable,
-          required: overseasBuyUsd,
-          shortfall,
-          krwForUsdShortfall,
-          krwOrderSupported: account.asset_type === "STOCK_KIWOOM",
-        },
-      };
-    }
-
-    const sellProceeds = sum("sell");
-    const buyCost = sum("buy");
-    const totalAvailable =
-      krwCash !== null && sellProceeds !== null ? krwCash + sellProceeds : null;
-    const surplus = totalAvailable !== null && buyCost !== null ? totalAvailable - buyCost : null;
-    return {
-      deposit: krwCash,
-      isOrderableKnown,
-      sellProceeds,
-      totalAvailable,
-      buyCost,
-      surplus,
-      depositUsd,
-      krwOverseasOrder,
-      usd: null,
-    };
+    return computeCashAnalysis(selection, state, accountId);
   }
 
-  const globalCashSummary = useMemo((): GlobalCashSummary => {
-    const balancesLoaded = tradableAccounts.some((acc) => state.balanceState[acc.id] === "loaded");
-    if (!balancesLoaded) {
-      return {
-        totalDeposit: null,
-        totalSellProceeds: null,
-        totalBuyCost: null,
-        totalAvailable: null,
-        surplus: null,
-        isInsufficient: false,
-        balancesLoaded: false,
-      };
-    }
-
-    let totalDeposit = 0;
-    for (const acc of tradableAccounts) {
-      const useOrderable = acc.id in state.orderableKrw;
-      totalDeposit += useOrderable
-        ? (state.orderableKrw[acc.id] ?? 0)
-        : (state.depositKrw[acc.id] ?? 0);
-      // 달러 예수금도 매수에 쓰는 현금이다 — 빼면 해외 매수가 원화 예수금과만 비교돼 거짓 "부족"이 뜬다(plans/140)
-      const usd = state.depositUsd[acc.id];
-      if (usd != null && globalUsdRate != null && globalUsdRate > 0) {
-        totalDeposit += usd * globalUsdRate;
-      }
-    }
-
-    // 계좌별 합 — 한 계좌라도 시세를 모르면 전체도 모름(null)
-    const sumAll = (byAccount: Record<string, TradeRow[]>, side: "sell" | "buy") => {
-      let total = 0;
-      for (const acc of tradableAccounts) {
-        const sub = sumSelectedEstimates(
-          prices,
-          byAccount[acc.id] ?? [],
-          side,
-          acc.id,
-          selected,
-          qtyOverrides,
-        );
-        if (sub === null) return null;
-        total += sub;
-      }
-      return total;
-    };
-    const totalSellProceeds = sumAll(sellRowsByAccount, "sell");
-    const totalBuyCost = sumAll(buyRowsByAccount, "buy");
-
-    const totalAvailable = totalSellProceeds !== null ? totalDeposit + totalSellProceeds : null;
-    const surplus =
-      totalAvailable !== null && totalBuyCost !== null ? totalAvailable - totalBuyCost : null;
-    return {
-      totalDeposit,
-      totalSellProceeds,
-      totalBuyCost,
-      totalAvailable,
-      surplus,
-      isInsufficient: surplus !== null && surplus < 0,
-      balancesLoaded: true,
-    };
-  }, [
-    tradableAccounts,
-    state.balanceState,
-    state.depositKrw,
-    state.orderableKrw,
-    state.depositUsd,
-    globalUsdRate,
-    sellRowsByAccount,
-    buyRowsByAccount,
-    selected,
-    qtyOverrides,
-    prices,
-  ]);
+  const globalCashSummary = useMemo(
+    (): GlobalCashSummary =>
+      computeGlobalCashSummary(selection, {
+        balanceState: state.balanceState,
+        depositKrw: state.depositKrw,
+        orderableKrw: state.orderableKrw,
+        depositUsd: state.depositUsd,
+        globalUsdRate,
+      }),
+    [
+      selection,
+      state.balanceState,
+      state.depositKrw,
+      state.orderableKrw,
+      state.depositUsd,
+      globalUsdRate,
+    ],
+  );
 
   function autoAdjustForCash() {
     if (!globalCashSummary.balancesLoaded || !globalCashSummary.isInsufficient) return;
