@@ -56,6 +56,14 @@ _TAX_RATES: dict[int, _TaxRates] = {
         overseas_gain=0.22,
         overseas_deduction=2_500_000,
     ),
+    # 2026-12-02 본회의 의결 개정세법(국회예산정책처 나보포커스 187호, 2026-12-08)에 배당·이자 원천징수세율과
+    # 해외주식 양도세율·기본공제 변경이 없다 — 2026년과 같다(plans/262)
+    2027: _TaxRates(
+        dividend=0.154,
+        interest=0.154,
+        overseas_gain=0.22,
+        overseas_deduction=2_500_000,
+    ),
 }
 
 
