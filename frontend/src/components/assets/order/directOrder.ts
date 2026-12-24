@@ -1,6 +1,7 @@
+import type { ExecutionResult } from "@/api/rebalancing";
 import { isDomesticMarket, isOverseasMarket } from "@/constants/markets";
 import { isTaxDeferredTaxType } from "@/utils/accounts";
-import { fmtKrwPrice, fmtUsdPrice } from "@/utils/format";
+import { fmtKrw, fmtKrwPrice, fmtNativePrice, fmtUsdPrice } from "@/utils/format";
 
 /** 계좌별 직접 주문(plans/208) 화면의 순수 규칙 — 모달과 테스트가 함께 쓴다 */
 
@@ -151,4 +152,71 @@ export function orderBlockReason(input: {
   )
     return "현재가를 몰라 해외 시장가로 주문할 수 없습니다. 지정가로 주문해주세요.";
   return null;
+}
+
+/** 키움 원화주문 계좌가 원화 여력을 달러로 칠 때 남기는 여유 — 서버 `usd_buying_power`와 같게 */
+export const KRW_ORDER_FX_BUFFER = 1.03;
+
+/** 주문가능 금액(시장 통화) — 국내는 원화 주문가능(없으면 예수금), 해외는 달러 예수금.
+ * 키움 원화주문 계좌는 원화로 해외를 사므로 원화 여력을 환율(+3% 여유)로 나눠 더한다. 잔고를 모르면 null */
+export function availableNativeAmount(input: {
+  balance: {
+    orderable_krw: number | null;
+    deposit_krw: number;
+    deposit_usd?: number | null;
+  } | null;
+  overseas: boolean;
+  krwOverseasOrder: boolean | null | undefined;
+  usdRate: number | null | undefined;
+}): number | null {
+  const { balance, overseas, krwOverseasOrder, usdRate } = input;
+  if (!balance) return null;
+  const krwOrderable = balance.orderable_krw ?? balance.deposit_krw;
+  if (!overseas) return krwOrderable;
+  if (krwOverseasOrder && usdRate && krwOrderable != null)
+    return (balance.deposit_usd ?? 0) + krwOrderable / (usdRate * KRW_ORDER_FX_BUFFER);
+  return balance.deposit_usd ?? null;
+}
+
+/** 이번 응답에서 접수된 매도 수량 — 동기화 전까지 보유 수량에서 뺀다(같은 수량을 다시 내면 서버가 SKIPPED) */
+export function acceptedSellQty(results: ExecutionResult[], key: string): number {
+  return results
+    .flatMap((r) => r.orders)
+    .filter((o) => o.side === "SELL" && o.status === "SUCCESS" && orderHoldingKey(o) === key)
+    .reduce((sum, o) => sum + o.quantity, 0);
+}
+
+/** 실주문 확인 창 문구 — 계좌·종목·수량·가격 방식·예상 금액·경고·실계좌 안내 */
+export function orderConfirmMessage(input: {
+  accountName: string;
+  isMock: boolean;
+  stock: OrderStock;
+  side: OrderSide;
+  qty: number;
+  orderType: OrderType;
+  limitPrice: number | null;
+  /** 실계좌 해외 시장가 — 서버가 현재가 ±2% 지정가로 바꿔 보낸다 */
+  convertedMarket: boolean;
+  estimateKrw: number | null;
+  /** 해외 주문의 달러 단가(예상 금액 옆 달러 표기용) */
+  overseasUnitPrice: number | null;
+  priceWarning: string | null;
+}): string {
+  const { accountName, isMock, stock, side, qty, orderType, limitPrice, convertedMarket } = input;
+  const sideLabel = side === "BUY" ? "매수" : "매도";
+  const priceText =
+    orderType === "LIMIT" && limitPrice != null
+      ? `지정가 ${fmtNativePrice(limitPrice, stock.market)}`
+      : convertedMarket
+        ? `시장가(현재가 ${side === "BUY" ? "+" : "−"}${OVERSEAS_MARKET_LIMIT_BUFFER_PCT}% 지정가)`
+        : "시장가";
+  const estimateText =
+    input.estimateKrw != null
+      ? ` 예상 금액은 약 ${fmtKrw(input.estimateKrw)}${
+          input.overseasUnitPrice != null ? `(${fmtUsdPrice(input.overseasUnitPrice * qty)})` : ""
+        }입니다.`
+      : "";
+  return `${accountName}${isMock ? "(모의)" : ""}에서 ${stock.name} ${qty.toLocaleString("ko-KR")}주를 ${priceText}로 ${sideLabel}합니다.${estimateText}${
+    input.priceWarning ? ` ${input.priceWarning}` : ""
+  }${isMock ? "" : " 실제 계좌 주문이며 체결되면 되돌릴 수 없습니다."}`;
 }

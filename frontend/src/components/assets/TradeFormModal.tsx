@@ -22,7 +22,6 @@ import { useAccountPositionsQuery } from "@/hooks/useAccountPositions";
 import { useExchangeRate } from "@/hooks/useExchangeRate";
 import { useSellTaxRate } from "@/hooks/useSellTaxRate";
 import { useTradeDateUsdRate } from "@/hooks/useTradeDateUsdRate";
-import { isDomesticMarket, isOverseasMarket } from "@/constants/markets";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { FORM_LABEL, INPUT_SM } from "@/constants/inputStyles";
 import { TOUCH_TARGET_MIN } from "@/constants/uiSizes";
@@ -30,14 +29,18 @@ import { invalidateTradeData, invalidateTradeFeeRateData } from "@/utils/queryIn
 import { convertUsdToKrw, fmtFxRate, fmtKrwPrice, localToday } from "@/utils/format";
 import { extractErrorMessage } from "@/utils/error";
 import { toConfirmItem } from "@/utils/periodTrades";
+import { calcSellTax, calcTradeFee, savedTradeFeePct, tradeFeeRegion } from "@/utils/tradeFee";
 import {
-  MAX_TRADE_FEE_PCT,
-  calcSellTax,
-  calcTradeFee,
-  savedTradeFeePct,
-  tradeFeeRegion,
-  type TradeFeeRegion,
-} from "@/utils/tradeFee";
+  autoTradeFee,
+  feeRateChange,
+  initialFeeDraft,
+  initialTradePrice,
+  isOverseasTradeMarket,
+  isSameTradeStock,
+  parseFeePct,
+  toTradeRecord,
+  type FeeRateChange,
+} from "@/utils/tradeForm";
 import { toast } from "@/utils/toast";
 import SegmentedControl from "@/components/common/SegmentedControl";
 import TradeFeeField from "./tradeHistory/TradeFeeField";
@@ -65,54 +68,6 @@ const SIDE_OPTIONS: { value: TradeSide; label: string }[] = [
   { value: "SELL", label: "매도" },
 ];
 
-/** 목록의 기록 거래 → 수정 대상 */
-function toRecord(t: PeriodTrade | null | undefined): TradeRecord | null {
-  if (!t?.trade_id) return null;
-  return {
-    id: t.trade_id,
-    account_id: t.account_id,
-    side: t.side,
-    ticker: t.ticker,
-    market: t.market,
-    name: t.name,
-    qty: t.qty,
-    price_krw: t.price_krw,
-    fee: t.fee,
-    trade_date: t.trade_date,
-    notes: t.notes,
-    created_at: "",
-  };
-}
-
-/** 시장 이름이 출처마다 달라(코스닥 보유분은 "KOSPI", 토스·메리츠 해외는 "US") 국내/해외만 맞춘다 */
-function isSameStock(
-  a: { ticker: string; market: string },
-  b: { ticker: string; market: string },
-): boolean {
-  return a.ticker === b.ticker && isDomesticMarket(a.market) === isDomesticMarket(b.market);
-}
-
-/** 직접 적은 수수료의 처음 값. null이면 요율로 자동 계산 — 기록은 저장된 값을 두고, 추정 매수는 역산 단가에
- * 수수료가 이미 들어 있을 수 있어 비워 둔다 */
-function initialFeeDraft(t: PeriodTrade | null | undefined): string | null {
-  if (!t) return null;
-  if (t.trade_id) return t.fee != null ? String(t.fee) : "";
-  return t.side === "BUY" ? "" : null;
-}
-
-/** 기록 저장에 성공하면 함께 기억할 요율 — 저장 중 계좌를 바꿔도 섞이지 않게 요청에 실어 둔다 */
-interface FeeRateChange {
-  accountId: string;
-  region: TradeFeeRegion;
-  pct: number | null;
-}
-
-/** 창을 열 때 채울 단가 — 추정은 달러 단가가 있으면 달러, 단가를 모르는 추정은 직접 적게 비운다 */
-function initialPrice(t: PeriodTrade | null | undefined): string {
-  if (!t || t.price_estimated) return "";
-  return String(t.price_usd ?? t.price_krw);
-}
-
 export default function TradeFormModal({
   accounts,
   prefill: prefillProp,
@@ -122,7 +77,7 @@ export default function TradeFormModal({
 }: Props) {
   const prefill: TradePrefill | null | undefined = trade ?? prefillProp;
   const estimate = trade && !trade.trade_id ? trade : null;
-  const initialRecord = toRecord(trade);
+  const initialRecord = toTradeRecord(trade);
   const formId = useId();
   const qc = useQueryClient();
   const rate = useExchangeRate();
@@ -132,7 +87,7 @@ export default function TradeFormModal({
     prefill ? { ticker: prefill.ticker, market: prefill.market, name: prefill.name } : null,
   );
   const [qty, setQty] = useState(trade ? String(trade.qty) : "");
-  const [price, setPrice] = useState(initialPrice(trade));
+  const [price, setPrice] = useState(initialTradePrice(trade));
   const [feeDraft, setFeeDraft] = useState(initialFeeDraft(trade));
   // 고친 요율. null이면 계좌에 저장된 요율을 쓴다
   const [feePctDraft, setFeePctDraft] = useState<string | null>(null);
@@ -148,10 +103,7 @@ export default function TradeFormModal({
   // 매수 → 매도로 바꿀 때 고른 종목이 보유 종목인지 바로 가리도록 구분과 무관하게 받아 둔다
   const holdings = useAccountPositionsQuery(accountId, !prefill);
 
-  // 토스·메리츠 해외 보유분의 시장은 "US"라 isOverseasMarket만으로는 원화로 판정된다
-  const overseas = stock
-    ? isOverseasMarket(stock.market) || stock.market.toUpperCase() === "US"
-    : false;
+  const overseas = stock ? isOverseasTradeMarket(stock.market) : false;
   // 추정은 채운 단가의 통화를 따른다
   const priceInUsd = estimate
     ? estimate.price_usd != null || (estimate.price_estimated && overseas)
@@ -174,19 +126,15 @@ export default function TradeFormModal({
   const commission = calcTradeFee(Number(qty), priceKrw, feePct === "" ? null : Number(feePct));
   // 0이면 거래세가 없는 거래 — 요율도 없을 때 "0원"으로 채우지 않는다
   const sellTax = taxIncluded ? calcSellTax(Number(qty), priceKrw, taxRate.rateBp) || null : null;
-  // 거래세를 모르면 채우지 않는다 — 수수료만 넣으면 다 계산된 값처럼 보인다
   const taxKnown = taxRate.status === "ready" || taxRate.status === "off";
-  const autoFee =
-    taxKnown && (commission !== null || sellTax !== null)
-      ? (commission ?? 0) + (sellTax ?? 0)
-      : null;
+  const autoFee = autoTradeFee(commission, sellTax, taxKnown);
   const fee = feeDraft ?? (autoFee != null ? String(autoFee) : "");
 
   const { data: records = [] } = useQuery<TradeRecord[]>({
     queryKey: QUERY_KEYS.tradesFor(accountId, stock?.ticker ?? "", stock?.market ?? ""),
     // 시장으로 거르면 같은 종목을 다른 시장 이름으로 적은 기록이 빠진다
     queryFn: () => fetchAllTrades({ account_id: accountId, ticker: stock?.ticker }),
-    select: (rows) => rows.filter((r) => !!stock && isSameStock(r, stock)),
+    select: (rows) => rows.filter((r) => !!stock && isSameTradeStock(r, stock)),
     enabled: !!accountId && !!stock && !trade,
   });
 
@@ -281,7 +229,7 @@ export default function TradeFormModal({
 
   const changeSide = (next: TradeSide) => {
     if (next === "SELL" && side !== "SELL" && stock && !prefill && !editing) {
-      const held = holdings.data?.positions.find((p) => p.qty > 0 && isSameStock(p, stock));
+      const held = holdings.data?.positions.find((p) => p.qty > 0 && isSameTradeStock(p, stock));
       if (held) setStock({ ticker: held.ticker, market: held.market, name: held.name });
       else changeStock(null);
     }
@@ -334,15 +282,18 @@ export default function TradeFormModal({
       setError("환율 정보를 불러오지 못해 해외 종목 단가를 원화로 환산할 수 없습니다");
       return;
     }
-    const nextPct = feePct === "" ? null : Number(feePct);
-    if (nextPct !== null && !(nextPct >= 0 && nextPct <= MAX_TRADE_FEE_PCT)) {
-      setError(`수수료율은 0~${MAX_TRADE_FEE_PCT}% 사이로 입력해주세요`);
+    const parsedPct = parseFeePct(feePct);
+    if (!parsedPct.ok) {
+      setError(parsedPct.error);
       return;
     }
-    const feeRate =
-      feeRegion && feePctDraft !== null && nextPct !== savedFeePct
-        ? { accountId, region: feeRegion, pct: nextPct }
-        : null;
+    const feeRate = feeRateChange({
+      accountId,
+      region: feeRegion,
+      feePctDraft,
+      pct: parsedPct.pct,
+      savedPct: savedFeePct,
+    });
     const parsed = tradeSchema.safeParse({
       account_id: accountId,
       side,
