@@ -61,13 +61,27 @@ async def retry_fx_waiting_leg(
     if local_only:
         resume_at = datetime.now(tz=UTC) if is_us_market_open() else next_us_market_open().astimezone(UTC)
         _pe._resume_fx_waiting_leg(locked, resume_at)
-        await _pe.save_alert_history(db, plan.user_id, "REBALANCING", "적립 해외 매수 재개 — 로컬 PC 서버 실행 대기")
+        await _pe.save_alert_history(
+            db,
+            plan.user_id,
+            "REBALANCING",
+            "적립 해외 매수 재개 — 로컬 PC 서버 실행 대기",
+            push_type="REBALANCING_PLAN_PENDING",
+            push_data=_pe._plan_push_data(plan),
+        )
         await db.commit()
         return "LOCAL", None, locked
 
     if not is_us_market_open():
         _pe._resume_fx_waiting_leg(locked, next_us_market_open().astimezone(UTC))
-        await _pe.save_alert_history(db, plan.user_id, "REBALANCING", "적립 해외 매수 재개 — 미국장 개장 시 매수")
+        await _pe.save_alert_history(
+            db,
+            plan.user_id,
+            "REBALANCING",
+            "적립 해외 매수 재개 — 미국장 개장 시 매수",
+            push_type="REBALANCING_PLAN_PENDING",
+            push_data=_pe._plan_push_data(plan),
+        )
         await db.commit()
         return "SCHEDULED", None, locked
 
@@ -139,7 +153,14 @@ async def recheck_fx_waiting_legs(db: AsyncSession, cache) -> int:
                 await db.commit()
                 continue
             _pe._resume_fx_waiting_leg(locked, datetime.now(tz=UTC))
-            await _pe.save_alert_history(db, plan.user_id, "REBALANCING", "적립 해외 매수 재개 — 달러 확인됨")
+            await _pe.save_alert_history(
+                db,
+                plan.user_id,
+                "REBALANCING",
+                "적립 해외 매수 재개 — 달러 확인됨",
+                push_type="REBALANCING_PLAN_PENDING",
+                push_data=_pe._plan_push_data(plan),
+            )
             await db.commit()
             if usd_checked:
                 usd_ledger.confirm(plan.account_id)

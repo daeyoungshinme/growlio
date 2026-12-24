@@ -95,7 +95,14 @@ async def send_test_rebalancing_alert(
         portfolio_id=str(portfolio_id),
     )
 
-    await save_alert_history(db, user_id, "REBALANCING", f"[테스트] 리밸런싱 알림: {portfolio.name}")
+    await save_alert_history(
+        db,
+        user_id,
+        "REBALANCING",
+        f"[테스트] 리밸런싱 알림: {portfolio.name}",
+        push_type="REBALANCING",
+        push_data={"portfolio_id": str(portfolio.id)},
+    )
     await db.commit()
 
     return {"email_sent": email_sent, "push_sent": push_sent}

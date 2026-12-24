@@ -50,7 +50,14 @@ async def fail_stuck_consumed_legs(db: AsyncSession) -> int:
             locked.error_message = STUCK_LEG_MESSAGE
             plan = await db.get(RebalancingPlan, locked.plan_id)
             if plan:
-                await _pe.save_alert_history(db, plan.user_id, "REBALANCING", "리밸런싱 자동화 실행 결과 확인 필요")
+                await _pe.save_alert_history(
+                    db,
+                    plan.user_id,
+                    "REBALANCING",
+                    "리밸런싱 자동화 실행 결과 확인 필요",
+                    push_type="REBALANCING_PLAN_EXECUTION_FAILED",
+                    push_data=_pe._plan_push_data(plan),
+                )
             await db.commit()
             if plan:
                 await _pe._notify_leg_execution_failed(plan, side, STUCK_LEG_MESSAGE, db, outcome_unknown=True)
@@ -89,7 +96,12 @@ async def expire_due_sell_legs(db: AsyncSession) -> int:
             plan = await db.get(RebalancingPlan, locked.plan_id)
             if plan:
                 await _pe.save_alert_history(
-                    db, plan.user_id, "REBALANCING", "리밸런싱 자동화 매도 승인 만료 (장마감 미응답)"
+                    db,
+                    plan.user_id,
+                    "REBALANCING",
+                    "리밸런싱 자동화 매도 승인 만료 (장마감 미응답)",
+                    push_type="REBALANCING_PLAN_EXPIRED",
+                    push_data=_pe._plan_push_data(plan),
                 )
             await db.commit()
             processed += 1

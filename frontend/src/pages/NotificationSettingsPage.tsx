@@ -3,7 +3,7 @@ import { ArrowLeft, Bell, ChevronRight, Mail, Activity } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchAlertHistory, markAlertsSeen, type AlertHistoryItem } from "@/api/alerts";
-import { resolvePushDeepLink } from "@/hooks/usePushNotifications";
+import { alertHistoryLink } from "@/utils/alertHistoryLink";
 import { useSwipeTabs } from "@/hooks/useSwipeNavigation";
 import { useCollapsible } from "@/hooks/useCollapsible";
 import { useGoalAchievementAlertsToggle } from "@/hooks/useGoalAchievementAlertsToggle";
@@ -56,14 +56,6 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
 };
 
 const ALERT_HISTORY_PAGE_SIZE = 50;
-
-/** 이력 행을 누르면 열 화면 — 푸시를 누를 때와 같은 규칙. 옛 행(링크 재료 없음)은 알림 유형으로 대신 해석 */
-function alertHistoryLink(item: AlertHistoryItem): string | null {
-  return resolvePushDeepLink({
-    ...(item.push_data ?? {}),
-    type: item.push_type ?? item.alert_type,
-  });
-}
 
 /** 이력 한 행 — 열 화면이 있으면 링크로 */
 function AlertHistoryRow({

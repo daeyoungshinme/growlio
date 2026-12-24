@@ -129,6 +129,8 @@ async def _run(mock_db, alert, items, store, *, schedule_day=True):
             "app.services.rebalancing.diagnosis_service.fetch_market_and_risk_signal",
             new=AsyncMock(return_value=("GREEN", {"data_available": False})),
         ),
+        # 실제 시계에 기대면 KST 00:00~07:25에 실패한다 — 07:30 이전 알림 시각은 07:30으로 올리기 때문(plans/169 C2·264)
+        patch("app.services.rebalancing.alert_check.is_alert_execution_time", return_value=True),
         patch("app.services.rebalancing.alert_check.should_fire_today", return_value=schedule_day),
         patch("app.services.rebalancing.alert_check.today_kst", return_value=TODAY),
         patch("app.services.rebalancing.alert_check.get_durable", side_effect=fake_get),

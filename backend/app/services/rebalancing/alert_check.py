@@ -148,11 +148,7 @@ async def _process_rebalancing_alert(
 
     # 복합신호만으로 보낸 알림은 특정 포트폴리오 주문 화면이 아니라 진단 탭으로 연다 —
     # REBALANCING+portfolio_id면 앱이 그 포트폴리오의 실행 모달을 띄웠다(plans/63 P3-4)
-    push_data = (
-        {"type": "REBALANCING", "portfolio_id": str(portfolio.id)}
-        if drift_count or not is_composite_triggered
-        else {"type": "MARKET_SIGNAL"}
-    )
+    push_data = alert_push_data(portfolio.id, drift_count, is_composite_triggered)
 
     # 이메일 독립 처리
     email_sent = False
@@ -199,6 +195,13 @@ async def _process_rebalancing_alert(
         # 복합신호는 유저 단위로 동일하게 평가되므로, 여러 포트폴리오에 걸친 중복 발송을 막기 위해 표시한다.
         await _mark_composite_alert_sent_today(db, alert.user_id)
     return any_sent
+
+
+def alert_push_data(portfolio_id: uuid.UUID, drift_count: int, is_composite_triggered: bool) -> dict[str, str]:
+    """리밸런싱 알림의 푸시 목적지 — 수신함 이력(plans/264)도 같은 값을 저장해 눌렀을 때 같은 화면을 연다."""
+    if drift_count or not is_composite_triggered:
+        return {"type": "REBALANCING", "portfolio_id": str(portfolio_id)}
+    return {"type": "MARKET_SIGNAL"}
 
 
 async def _get_composite_level(cache, db: AsyncSession) -> tuple[str, str]:
@@ -400,6 +403,7 @@ async def _check_one_rebalancing_alert(row, composite_level, market_data_freshne
         else ("복합 리스크 신호" if is_composite_triggered else "정기 보고")
     )
     history_automation_suffix = f", 자동실행→알림 전환({composite_level})" if automation_note else ""
+    history_push = alert_push_data(portfolio.id, len(drifting), is_composite_triggered)
     await save_alert_history(
         db,
         alert.user_id,
@@ -408,6 +412,8 @@ async def _check_one_rebalancing_alert(row, composite_level, market_data_freshne
             f"리밸런싱 알림: {portfolio.name} — {drift_desc} ({alert.schedule_type}) "
             f"[시장신호: {composite_level}]{history_automation_suffix}"
         ),
+        push_type=history_push.pop("type"),
+        push_data=history_push,
     )
     # AUTO 모드는 last_triggered_at을 갱신하지 않는다.
     # 인트라데이 잡(rebalancing_auto_execution)에서 실제 실행 후 갱신하므로,

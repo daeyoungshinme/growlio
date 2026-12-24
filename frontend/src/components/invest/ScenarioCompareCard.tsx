@@ -88,7 +88,7 @@ export default function ScenarioCompareCard({
   goalAmount,
 }: Props) {
   const [drafts, setDrafts] = useState<[Draft, Draft]>(() => [
-    { deposit: String(monthlyDepositAmount * 1.5), ret: String(goalAnnualReturnPct) },
+    { deposit: String(Math.round(monthlyDepositAmount * 1.5)), ret: String(goalAnnualReturnPct) },
     { deposit: String(monthlyDepositAmount), ret: String(Math.max(0, goalAnnualReturnPct - 2)) },
   ]);
   const start = useMemo(() => scenarioStart(points), [points]);
