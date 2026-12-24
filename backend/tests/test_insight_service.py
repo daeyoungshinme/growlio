@@ -9,62 +9,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-# ── _check_concentration ──────────────────────────────────────
-
-
-class TestCheckConcentration:
-    @pytest.mark.asyncio
-    async def test_empty_dashboard_returns_empty(self, override_settings):
-        from app.services.insight_service import _check_concentration
-
-        result = await _check_concentration({})
-        assert result == []
-
-    @pytest.mark.asyncio
-    async def test_no_allocation_returns_empty(self, override_settings):
-        from app.services.insight_service import _check_concentration
-
-        result = await _check_concentration({"total_assets_krw": 1_000_000, "asset_allocation": []})
-        assert result == []
-
-    @pytest.mark.asyncio
-    async def test_under_30_pct_returns_empty(self, override_settings):
-        from app.services.insight_service import _check_concentration
-
-        dashboard = {
-            "total_assets_krw": 1_000_000,
-            "asset_allocation": [{"type": "STOCK_KIS", "pct": 25.0}],
-        }
-        result = await _check_concentration(dashboard)
-        assert result == []
-
-    @pytest.mark.asyncio
-    async def test_over_30_returns_warning(self, override_settings):
-        from app.services.insight_service import _check_concentration
-
-        dashboard = {
-            "total_assets_krw": 1_000_000,
-            "asset_allocation": [{"type": "STOCK_KIS", "pct": 35.0}],
-        }
-        result = await _check_concentration(dashboard)
-        assert len(result) == 1
-        assert result[0].severity == "WARNING"
-
-    @pytest.mark.asyncio
-    async def test_over_40_returns_alert(self, override_settings):
-        from app.services.insight_service import _check_concentration
-
-        dashboard = {
-            "total_assets_krw": 1_000_000,
-            "asset_allocation": [{"type": "STOCK_KIS", "pct": 50.0}],
-        }
-        result = await _check_concentration(dashboard)
-        assert len(result) == 1
-        assert result[0].severity == "ALERT"
-
-
-# ── _check_rebalancing_opportunity ───────────────────────────
-
 
 class TestCheckRebalancingOpportunity:
     @pytest.fixture(autouse=True)
@@ -379,7 +323,7 @@ class TestGenerateInsights:
 
         from app.services.insight_service import generate_insights
 
-        cached = [{"type": "CONCENTRATION", "severity": "WARNING", "title": "테스트", "detail": "d"}]
+        cached = [{"type": "TAX_LOSS_HARVEST", "severity": "INFO", "title": "테스트", "detail": "d"}]
         cache = AsyncMock()
         cache.get = AsyncMock(return_value=json.dumps(cached).encode())
 
@@ -394,10 +338,6 @@ class TestGenerateInsights:
         mock_db.scalar = AsyncMock(return_value=None)
 
         with (
-            patch(
-                "app.services.insight_service.get_dashboard_summary",
-                new=AsyncMock(return_value={"total_assets_krw": 0, "asset_allocation": []}),
-            ),
             patch("app.services.insight_service._check_rebalancing_opportunity", new=AsyncMock(return_value=[])),
             patch("app.services.insight_service._check_tax_loss_harvest", new=AsyncMock(return_value=[])),
         ):
@@ -406,7 +346,7 @@ class TestGenerateInsights:
         assert isinstance(result, list)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("failing", ["dashboard", "checker", "portfolio"])
+    @pytest.mark.parametrize("failing", ["checker", "portfolio"])
     async def test_degraded_result_cached_briefly(self, mock_db, override_settings, failing):
         """일부 실패로 줄어든 목록은 1시간이 아니라 짧게만 캐싱한다 (plans/99 A3)."""
         from app.services.insight_service import generate_insights
@@ -414,11 +354,6 @@ class TestGenerateInsights:
 
         cache = AsyncMock()
         cache.get = AsyncMock(return_value=None)
-        dashboard = (
-            AsyncMock(side_effect=RuntimeError("db"))
-            if failing == "dashboard"
-            else AsyncMock(return_value={"total_assets_krw": 0, "asset_allocation": []})
-        )
         rebalancing = AsyncMock(side_effect=RuntimeError("x")) if failing == "checker" else AsyncMock(return_value=[])
         if failing == "portfolio":
             # 체커는 성공했지만 포트폴리오 하나를 건너뛰었다 (plans/101 A4)
@@ -428,7 +363,6 @@ class TestGenerateInsights:
 
             rebalancing = AsyncMock(side_effect=_partial)
         with (
-            patch("app.services.insight_service.get_dashboard_summary", new=dashboard),
             patch("app.services.insight_service._check_rebalancing_opportunity", new=rebalancing),
             patch("app.services.insight_service._check_tax_loss_harvest", new=AsyncMock(return_value=[])),
             patch("app.services.insight_service.set_cached_json", new=AsyncMock()) as set_cached,
@@ -451,10 +385,6 @@ class TestGenerateInsights:
         cache.setex = AsyncMock()
 
         with (
-            patch(
-                "app.services.insight_service.get_dashboard_summary",
-                new=AsyncMock(return_value={"total_assets_krw": 0, "asset_allocation": []}),
-            ),
             patch("app.services.insight_service._check_rebalancing_opportunity", new=AsyncMock(return_value=[])),
             patch("app.services.insight_service._check_tax_loss_harvest", new=AsyncMock(return_value=[])),
         ):
@@ -540,3 +470,17 @@ class TestRebalancingOpportunityIsolation:
 
         assert len(result) == 1
         assert "두번째" in result[0].detail
+
+
+@pytest.mark.asyncio
+async def test_no_concentration_checker_or_dashboard_call(mock_db, override_settings):
+    """자산 유형 집중도는 증권사별 비중이라 지웠다 — 대시보드 요약도 더는 읽지 않는다(plans/261 A3)."""
+    from app.services import insight_service
+
+    assert not hasattr(insight_service, "_check_concentration")
+    assert "CONCENTRATION" not in {t.value for t in insight_service.InsightType}
+    with (
+        patch("app.services.insight_service._check_rebalancing_opportunity", new=AsyncMock(return_value=[])),
+        patch("app.services.insight_service._check_tax_loss_harvest", new=AsyncMock(return_value=[])),
+    ):
+        assert await insight_service.generate_insights(uuid.uuid4(), mock_db) == []

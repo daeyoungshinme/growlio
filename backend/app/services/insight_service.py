@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.job_runner import report_handled_failure
-from app.services.portfolio.asset_aggregator import get_dashboard_summary
 from app.services.tax.overseas_realized_service import get_overseas_realized_summary
 from app.services.tax.tax_action_service import build_loss_harvest_actions
 from app.services.tax.tax_service import get_tax_summary, load_tax_stock_rows
@@ -42,7 +41,8 @@ class InsightSeverity(StrEnum):
 
 
 class InsightType(StrEnum):
-    CONCENTRATION = "CONCENTRATION"
+    # 자산 유형 집중도(CONCENTRATION)는 계좌 유형(증권사)별 비중을 재고 있어 지웠다 — 단일 종목·지수 집중은
+    # 진단 탭 위험 지표 카드가 보여 준다(plans/261 A3)
     REBALANCING_OPPORTUNITY = "REBALANCING_OPPORTUNITY"
     TAX_LOSS_HARVEST = "TAX_LOSS_HARVEST"
 
@@ -77,12 +77,6 @@ async def generate_insights(
 
     # 일부가 실패한 목록을 1시간 캐싱하면 그동안 인사이트가 빠진 채 보인다 — 실패가 있으면 짧게만 둔다 (plans/99 A3)
     degraded = False
-    try:
-        dashboard = await get_dashboard_summary(user_id, db, cache)
-    except Exception as e:
-        report_handled_failure("insight_dashboard_summary_failed", e, user_id=str(user_id))
-        dashboard = {}
-        degraded = True
 
     def _mark_degraded() -> None:
         nonlocal degraded
@@ -90,7 +84,6 @@ async def generate_insights(
 
     # 체커들이 같은 AsyncSession을 쓰므로 순차 실행한다(동시 사용 불가). 체커 하나의 실패는 나머지에 영향 없음.
     checkers = (
-        lambda: _check_concentration(dashboard),
         lambda: _check_rebalancing_opportunity(user_id, db, cache, on_partial_failure=_mark_degraded),
         lambda: _check_tax_loss_harvest(user_id, db, on_partial_failure=_mark_degraded),
     )
@@ -118,50 +111,7 @@ async def generate_insights(
 
 
 # ---------------------------------------------------------------------------
-# 체커 1: 집중도
-# ---------------------------------------------------------------------------
-
-
-async def _check_concentration(dashboard: dict) -> list[Insight]:
-    """단일 종목/유형 집중도 > 30% 경고."""
-    insights: list[Insight] = []
-    total = float(dashboard.get("total_assets_krw") or 0)
-    if total <= 0:
-        return insights
-
-    allocation = dashboard.get("asset_allocation") or []
-    for item in allocation:
-        pct = float(item.get("pct") or 0)
-        asset_type = item.get("type", "")
-        if pct >= 40:
-            insights.append(
-                Insight(
-                    type=InsightType.CONCENTRATION,
-                    severity=InsightSeverity.ALERT,
-                    title="자산 집중도 위험",
-                    detail=f"{asset_type} 비중이 {pct:.1f}%로 40%를 초과합니다. 분산 투자를 검토하세요.",
-                    action_label="자산 현황 보기",
-                    action_url="/assets",
-                    metric_value=round(pct, 1),
-                )
-            )
-        elif pct >= 30:
-            insights.append(
-                Insight(
-                    type=InsightType.CONCENTRATION,
-                    severity=InsightSeverity.WARNING,
-                    title="자산 집중도 주의",
-                    detail=f"{asset_type} 비중이 {pct:.1f}%로 30%를 초과합니다.",
-                    action_label="자산 현황 보기",
-                    action_url="/assets",
-                    metric_value=round(pct, 1),
-                )
-            )
-    return insights
-
-
-# ---------------------------------------------------------------------------
-# 체커 2: 리밸런싱 기회
+# 체커 1: 리밸런싱 기회
 # ---------------------------------------------------------------------------
 
 
@@ -269,7 +219,7 @@ async def _check_rebalancing_opportunity(
 
 
 # ---------------------------------------------------------------------------
-# 체커 3: Tax-Loss Harvesting
+# 체커 2: Tax-Loss Harvesting
 # ---------------------------------------------------------------------------
 
 

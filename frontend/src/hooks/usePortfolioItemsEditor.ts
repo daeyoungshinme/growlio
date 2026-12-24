@@ -10,6 +10,7 @@ import {
   KR_PROPERTY_MARKET,
   REAL_ESTATE_ASSET_TYPE,
 } from "@/constants/assets";
+import { isDomesticMarket } from "@/constants/markets";
 import { PORTFOLIO_WEIGHT_TOLERANCE } from "@/constants/validation";
 import { FOCUS_SETTLE_DELAY } from "@/constants/timers";
 import { useStockSearch } from "./useStockSearch";
@@ -30,6 +31,49 @@ export function getPortfolioItemsError(items: PortfolioItem[]): string | null {
 /** 저장할 행 — 종목을 고르지 않은 빈 행(기본 추가 행)은 보내지 않는다. */
 export function submittablePortfolioItems(items: PortfolioItem[]): PortfolioItem[] {
   return items.filter((i) => i.ticker.trim());
+}
+
+/**
+ * 보유 종목 → 목표 항목(평가액 비중, 소수 1자리, 합계 100). 같은 종목은 **종목코드 + 국내/해외**로 묶는다 —
+ * 키움 해외는 거래소 미확정 날 NASDAQ으로 저장돼 같은 종목이 NYSE·NASDAQ 두 행이 되면, 분석의 시장 맞춤
+ * (같은 종목 목표가 하나일 때만, plans/256)이 안 돼 한 행이 거짓 전량 매수로 보인다. 시장·이름은 평가액이 큰 쪽(plans/261 A3).
+ */
+export function holdingsToPortfolioItems(
+  positions: { ticker: string; name: string; market: string; value_krw: number }[],
+): PortfolioItem[] {
+  const grouped = new Map<
+    string,
+    { ticker: string; name: string; market: string; totalValue: number; topValue: number }
+  >();
+  for (const p of positions) {
+    if (!p.ticker || p.value_krw <= 0) continue;
+    const key = `${p.ticker}-${isDomesticMarket(p.market) ? "D" : "O"}`;
+    const existing = grouped.get(key);
+    if (!existing) {
+      grouped.set(key, { ...p, totalValue: p.value_krw, topValue: p.value_krw });
+      continue;
+    }
+    existing.totalValue += p.value_krw;
+    if (p.value_krw > existing.topValue) {
+      existing.topValue = p.value_krw;
+      existing.market = p.market;
+      existing.name = p.name;
+    }
+  }
+
+  const entries = [...grouped.values()].sort((a, b) => b.totalValue - a.totalValue);
+  const totalValue = entries.reduce((s, e) => s + e.totalValue, 0);
+  const items: PortfolioItem[] = entries.map((e) => ({
+    ticker: e.ticker,
+    name: e.name,
+    market: e.market,
+    weight: Math.round((e.totalValue / totalValue) * 1000) / 10,
+  }));
+  // 반올림 오차 보정: 마지막 항목에 나머지 비중 합산(다시 반올림 — 12.3 + 0.1 같은 부동소수 꼬리 방지)
+  const diff = Math.round((100 - items.reduce((s, i) => s + i.weight, 0)) * 10) / 10;
+  const last = items[items.length - 1];
+  if (last && diff !== 0) last.weight = Math.round((last.weight + diff) * 10) / 10;
+  return items;
 }
 
 export function usePortfolioItemsEditor(initialItems: PortfolioItem[]) {
@@ -99,42 +143,11 @@ export function usePortfolioItemsEditor(initialItems: PortfolioItem[]) {
       return;
     }
 
-    const grouped = new Map<
-      string,
-      { ticker: string; name: string; market: string; totalValue: number }
-    >();
-    for (const p of overview.all_positions) {
-      if (!p.ticker || p.value_krw <= 0) continue;
-      const key = `${p.ticker}-${p.market}`;
-      const existing = grouped.get(key);
-      if (existing) existing.totalValue += p.value_krw;
-      else
-        grouped.set(key, {
-          ticker: p.ticker,
-          name: p.name,
-          market: p.market,
-          totalValue: p.value_krw,
-        });
-    }
-
-    const entries = [...grouped.values()].sort((a, b) => b.totalValue - a.totalValue);
-    if (!entries.length) {
+    const newItems = holdingsToPortfolioItems(overview.all_positions);
+    if (!newItems.length) {
       toast("보유 종목이 없습니다.", "error");
       return;
     }
-
-    const totalValue = entries.reduce((s, e) => s + e.totalValue, 0);
-    const newItems: PortfolioItem[] = entries.map((e) => ({
-      ticker: e.ticker,
-      name: e.name,
-      market: e.market,
-      weight: Math.round((e.totalValue / totalValue) * 1000) / 10,
-    }));
-    // 반올림 오차 보정: 마지막 항목에 나머지 비중 합산
-    const diff = Math.round((100 - newItems.reduce((s, i) => s + i.weight, 0)) * 10) / 10;
-    const last = newItems[newItems.length - 1];
-    if (last && diff !== 0) last.weight += diff;
-
     setItems(newItems);
   }
 

@@ -236,7 +236,7 @@ export default function StockHoldingsDesktopTable({
                   </td>
                   <td className="py-3 px-4 text-right text-xs font-medium whitespace-nowrap">
                     {fmtKrwPrice(agg.current_price)}
-                    <DayChange pct={dayChangeMap?.[key]} className="block text-[11px]" />
+                    <DayChange pct={dayChangeMap?.[key]} className="block text-xs" />
                   </td>
                   <td className="py-3 px-4 text-right text-xs font-semibold">
                     {fmtKrwShort(agg.total_value_krw)}원
