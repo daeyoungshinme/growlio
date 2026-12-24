@@ -72,6 +72,18 @@ describe("FxGainCard (plans/228)", () => {
     expect(screen.getByText(/계좌 1개/)).toBeInTheDocument();
   });
 
+  it("계좌 행은 예수금과 주식 매입금액을 나눠 보이고 0인 쪽은 뺀다 (plans/259)", async () => {
+    vi.mocked(fetchFxGain).mockResolvedValue(gain);
+    renderWithProviders(<FxGainCard />);
+    expect(
+      await screen.findByText(
+        /^예수금 \$25,358 · 주식\(매입\) \$88,562 · 평균 1,354\.4원\(자동\)$/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^예수금 \$500 · 평균 환율 없음$/)).toBeInTheDocument();
+    expect(screen.queryByText(/\$113,920/)).not.toBeInTheDocument();
+  });
+
   it("자동 계산되는 계좌는 입력 대신 동기화를 안내한다", async () => {
     vi.mocked(fetchFxGain).mockResolvedValue({
       ...gain,

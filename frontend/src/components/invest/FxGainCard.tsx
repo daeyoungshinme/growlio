@@ -34,11 +34,17 @@ function AccountRow({ account }: { account: FxGainAccount }) {
               <span className="text-xs text-gray-400 dark:text-gray-500"> · 합산 제외</span>
             )}
           </p>
+          {/* 예수금과 주식 매입금액을 나눠 적는다 — 합계 한 숫자는 증권사 앱의 달러 예수금으로 읽혔다(plans/259) */}
           <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
-            {fmtUsdWhole(account.deposit_usd + account.stock_usd)} ·{" "}
-            {account.avg_rate !== null
-              ? `평균 ${fmtFxRate(account.avg_rate)}(${account.source === "BROKER" ? "자동" : "직접 입력"})`
-              : "평균 환율 없음"}
+            {[
+              account.deposit_usd > 0 && `예수금 ${fmtUsdWhole(account.deposit_usd)}`,
+              account.stock_usd > 0 && `주식(매입) ${fmtUsdWhole(account.stock_usd)}`,
+              account.avg_rate !== null
+                ? `평균 ${fmtFxRate(account.avg_rate)}(${account.source === "BROKER" ? "자동" : "직접 입력"})`
+                : "평균 환율 없음",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1 text-sm font-semibold tabular-nums">
