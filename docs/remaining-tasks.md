@@ -54,7 +54,7 @@
 - [x] **마이그레이션 `dt1_dividend_ticker_name` 운영 적용** (186) — 2026-12-07 적용 확인(`alembic current` = head). 운영 배당 기록 3건 모두 코드+이름으로 보정, 이름으로 남은 행 0건 (187)
 - [x] **마이그레이션 `ae1_rebalancing_alert_auto_enabled_at` 운영 적용** (161 B) — 2026-11-30 사용자 적용 확인 (162)
 - [x] **회원 탈퇴 뒤 재로그인** — 2026-12-07 사용자 확인: 같은 이메일·비밀번호로 로그인되고 빈 계정의 "Growlio 시작하기" 화면이 뜬다(의도대로). 탈퇴하면 growlio 데이터만 지우고 Supabase 로그인 계정은 남는다. 같은 계정으로 다시 로그인하면 빈 계정이 생기고 nestlio 로그인은 그대로인지 (184 E2). nestlio에 연결해 둔 growlio 계좌는 탈퇴로 계좌 id가 사라져 연동 조회가 502("growlio 반영 실패")로 보이고 입출금 전송 대기 행은 확정 실패로 끝난다 — 재가입해도 새 계좌라 nestlio에서 다시 연결해야 한다(185)
-- [ ] **사용 기록 4~6주 뒤 확인** (158 C) — `GET /api/v1/usage/summary?days=42` 또는 `usage_daily` 직접 조회로 저사용 화면·도구를 보고 150 E3(저사용 도구 유지)·리밸런싱 5단·백테스트 2벌 정리 여부를 정한다
+- [ ] **사용 기록 4~6주 뒤 확인** (158 C, 261 G — **2027-01-10 이후** 6주치가 찬다. 261 F 시나리오 비교 사용량도 함께 보고, 표·제안을 만들어 사용자 결정을 받은 뒤 결정마다 별도 계획서. 데이터 없이 지우지 않는다) — `GET /api/v1/usage/summary?days=42` 또는 `usage_daily` 직접 조회로 저사용 화면·도구를 보고 150 E3(저사용 도구 유지)·리밸런싱 5단·백테스트 2벌 정리 여부를 정한다
 - [ ] **계획 151 기준선 로그 수집** — `dashboard_summary_timing`(특히 `dividends_ms`)·`http_request duration_ms`·`db_queries`를 `scripts/summarize_timing_logs.py`로 요약 → P3-F 착수 여부 판단 (151)
 - [ ] **계획 213 모바일 웹 실측** — 배포 전후로 ① 주말 콜드 진입: Render 로그 `app_started startup_cpu_ms`·`cold_start_first_request`·`/dashboard duration_ms`(`dividend_pending` 응답이면 배당 칩 "계산 중" → 15초 뒤 채워지는지) ② 1시간 이상 백그라운드 뒤 복귀: 모바일 Chrome 원격 디버깅에서 401 0건 ③ 탭 이동: 탭 누름 → 첫 데이터 표시. 프론트 구간은 개발자도구 성능 탭 `growlio:*` measure (213)
 - [ ] **완전 탈퇴(로그인 계정 삭제)** — 테스트 계정으로 탈퇴 창의 "로그인 계정까지 삭제"를 골라 탈퇴 → 같은 이메일로 Growlio·nestlio 로그인이 모두 거부되는지 (191)
