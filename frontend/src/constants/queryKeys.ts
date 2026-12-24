@@ -30,6 +30,8 @@ export const QUERY_KEYS = {
   transactionSummary: ["transactions", "summary"] as const,
   /** 홈 최근 입출금 3건(plans/158 D3) — transactionsBase 프리픽스로 함께 무효화된다 */
   recentTransactions: ["transactions", "recent"] as const,
+  // 연간 결산(plans/261 E) — 서버 캐시도 5분이라 무효화하지 않고 staleTime으로만 새로 받는다
+  annualReport: (year: number) => ["annual-report", year] as const,
   // 기간별 매수(계좌관리 › 기간별 매수). periodPurchasesBase는 무효화 프리픽스 전용
   periodPurchasesBase: ["period-purchases"] as const,
   periodPurchases: (

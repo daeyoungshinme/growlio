@@ -20,6 +20,7 @@ from app.api.v1 import (
     rebalancing_execution,
     rebalancing_plan,
     rebalancing_plan_public,
+    reports,
     settings,
     stocks,
     tactical,
@@ -57,3 +58,4 @@ router.include_router(market_signals.router)
 router.include_router(tactical.router)
 router.include_router(external.router)
 router.include_router(usage.router)
+router.include_router(reports.router)

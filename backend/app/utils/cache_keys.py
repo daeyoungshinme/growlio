@@ -33,6 +33,9 @@ TTL_PRICE_MISS = 600
 # 캐시(15분)로 그동안 다시 조회되지 않으므로 같은 길이로 둔다
 TTL_PRICE_MISS_SUSPECT = 900
 TTL_MONTHLY_TREND = 300  # 월별 추이 5분
+# 연간 결산(plans/261 E) — 월별 추이처럼 무효화 없이 짧은 수명으로 둔다. 지난해는 입출금 소급 입력 정도만 바뀐다
+TTL_ANNUAL_REPORT_CURRENT = 300
+TTL_ANNUAL_REPORT_PAST = 3600
 TTL_DASHBOARD_SUMMARY = 900  # 대시보드 전체 응답 15분 (sync 후 수동 무효화가 primary)
 TTL_DASHBOARD_HOME_EXTRAS = 900  # 홈 전용 부가 필드(주식 평가손익·달성 예상월) — 요약과 같은 수명·무효화
 TTL_DASHBOARD_HOME_EXTRAS_FAILED = 60  # 부가 필드 계산 실패 — 빈 값을 15분 굳히지 않게 짧게
@@ -218,6 +221,10 @@ def dashboard_home_extras_key(user_id: uuid.UUID) -> str:
 
 def monthly_trend_key(user_id: uuid.UUID) -> str:
     return f"{_env_prefix()}monthly_trend:{user_id}"
+
+
+def annual_report_key(user_id: uuid.UUID, year: int) -> str:
+    return f"{_env_prefix()}annual_report:{user_id}:{year}"
 
 
 def dca_analysis_key(user_id: uuid.UUID) -> str:
