@@ -94,11 +94,6 @@ class ExternalNetDeposit(BaseModel):
     net_deposit_krw: float
 
 
-class ExternalNetWorthPoint(BaseModel):
-    month: str
-    total_krw: float
-
-
 class ExternalAccountPerformance(BaseModel):
     xirr_pct: float | None = None
     current_value_krw: float

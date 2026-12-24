@@ -19,7 +19,7 @@ GET /performance는 growlio 대시보드가 계산한 수익률 KPI(XIRR·연환
 POST /transactions는 `external_ref`(nestlio가 거래·동작마다 만든 키)를 받으면 멱등이다 — 같은 키로 다시 보내면 새로
 기록하지 않고 기존 내역을 `duplicate=True`로 돌려준다(nestlio의 재전송 큐가 안전하게 재시도하도록).
 GET /net-deposits는 계좌별 월 순입금에서 nestlio가 넣은 내역(external_ref 접두사)을 빼, 증권사에서 growlio로 직접
-들어온 입금만 돌려준다. GET /net-worth-history는 대시보드 월별 총자산 추이(최근 12개월)를, GET /account-performance는
+들어온 입금만 돌려준다. GET /account-performance는
 지정한 계좌만의 XIRR을 준다 — /performance는 사용자 전체 계좌 기준이다.
 
 GET /goal은 사용자가 growlio 설정에서 입력한 투자목표(목표금액/목표수익률/연 납입목표 등)를
@@ -48,7 +48,6 @@ from app.schemas.external import (
     ExternalAccountPerformance,
     ExternalGoalSettings,
     ExternalNetDeposit,
-    ExternalNetWorthPoint,
     ExternalPerformance,
     ExternalRealEstateItem,
     ExternalTransactionCreate,
@@ -70,7 +69,7 @@ from app.services.external_queries import (
     monthly_net_deposits_by_account,
 )
 from app.services.goal.goal_return_solver import build_feasibility_preview
-from app.services.portfolio.asset_aggregator import get_dashboard_summary, get_monthly_trend
+from app.services.portfolio.asset_aggregator import get_dashboard_summary
 from app.utils.cache_invalidation import invalidate_asset_account_caches
 from app.utils.currency import require_live_usd_krw
 from app.utils.kst import KST, today_kst
@@ -393,20 +392,6 @@ async def list_net_deposits(
     return await monthly_net_deposits_by_account(
         db, current_user.id, account_ids, start_month, exclude_ref_prefix or None
     )
-
-
-@router.get("/net-worth-history", response_model=list[ExternalNetWorthPoint])
-@limiter.limit("20/minute")
-async def get_net_worth_history(
-    request: Request,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """최근 12개월 월말 총자산(대시보드 월별 추이와 같은 값·캐시) — nestlio가 월초 스냅샷이 오래된 잔액으로 찍힌
-    달의 투자분을 보정하는 데 쓴다. month는 "YYYY-MM-01"이 아니라 "YYYY-MM"으로 준다."""
-    cache = await get_cache_store()
-    trend = await get_monthly_trend(current_user.id, db, cache)
-    return [ExternalNetWorthPoint(month=row["month"][:7], total_krw=row["total_krw"]) for row in trend]
 
 
 @router.get("/account-performance", response_model=ExternalAccountPerformance)
