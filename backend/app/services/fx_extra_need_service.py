@@ -27,7 +27,8 @@ from app.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.models.asset import AssetAccount
 from app.models.fx_extra_need import FxExtraNeed
 from app.services.accounts._account_queries import active_accounts_stmt
-from app.services.fx_plan_service import FxPosition, FxTranche, compute_fx_plan, load_fx_rate_context
+from app.services.fx_plan_position import FxPosition, FxTranche, compute_fx_plan
+from app.services.fx_plan_service import load_fx_rate_context
 from app.utils.cache_keys import CacheStoreType
 from app.utils.kst import today_kst
 from app.utils.quota_lock import lock_user_for_quota

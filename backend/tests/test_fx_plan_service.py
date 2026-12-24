@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import uuid
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -16,7 +17,9 @@ from fastapi.testclient import TestClient
 
 from app.exceptions import NotFoundError
 from app.services import fx_plan_alerts
+from app.services import fx_plan_position as fx_position
 from app.services import fx_plan_service as svc
+from app.services import fx_plan_verdict as fx_verdict
 
 _REAL_LOAD_FX_MACRO = svc.load_fx_macro
 
@@ -28,7 +31,7 @@ def _no_upcoming_dca_or_official_fx():
     with (
         patch.object(svc, "upcoming_run_date", return_value=None),
         patch.object(svc, "merge_official_rows", return_value=[]),
-        patch.object(svc, "load_fx_macro", new=AsyncMock(return_value=svc.FxMacro())),
+        patch.object(svc, "load_fx_macro", new=AsyncMock(return_value=fx_verdict.FxMacro())),
     ):
         yield
 
@@ -42,8 +45,8 @@ def _closes(n=250, start=1300.0, step=0.4):
 
 
 def test_position_none_when_too_few_observations():
-    assert svc.compute_fx_position(_closes(n=59), 1400.0) is None
-    assert svc.compute_fx_position(_closes(), 0.0) is None
+    assert fx_position.compute_fx_position(_closes(n=59), 1400.0) is None
+    assert fx_position.compute_fx_position(_closes(), 0.0) is None
 
 
 @pytest.mark.parametrize(
@@ -51,7 +54,7 @@ def test_position_none_when_too_few_observations():
     [(1290.0, "CHEAP"), (1350.0, "NEUTRAL"), (1500.0, "EXPENSIVE")],
 )
 def test_position_zone_by_percentile(live, zone):
-    pos = svc.compute_fx_position(_closes(), live)
+    pos = fx_position.compute_fx_position(_closes(), live)
     assert pos is not None
     assert pos.zone == zone
 
@@ -59,7 +62,7 @@ def test_position_zone_by_percentile(live, zone):
 def test_position_percentile_ma_and_sigma():
     closes = _closes()
     live = 1400.0
-    pos = svc.compute_fx_position(closes, live)
+    pos = fx_position.compute_fx_position(closes, live)
     assert pos is not None
     assert pos.percentile_1y == pytest.approx(sum(1 for c in closes if c < live) / len(closes) * 100, abs=0.1)
     assert pos.ma20 == pytest.approx(sum(closes[-20:]) / 20, abs=0.01)
@@ -73,14 +76,14 @@ def test_position_percentile_ma_and_sigma():
 
 def test_position_ignores_non_positive_and_nan():
     closes = [*_closes(), 0.0, math.nan]
-    assert svc.compute_fx_position(closes, 1400.0) == svc.compute_fx_position(_closes(), 1400.0)
+    assert fx_position.compute_fx_position(closes, 1400.0) == fx_position.compute_fx_position(_closes(), 1400.0)
 
 
 # ── compute_fx_plan ──────────────────────────────────────────
 
 
 def _pos(zone="NEUTRAL", sigma=40.0, rate=1400.0):
-    return svc.FxPosition(
+    return fx_position.FxPosition(
         rate=rate,
         low_1y=1300,
         high_1y=1500,
@@ -97,12 +100,12 @@ def _pos(zone="NEUTRAL", sigma=40.0, rate=1400.0):
 
 
 def test_plan_empty_when_nothing_needed():
-    assert svc.compute_fx_plan(_pos(), 0.0, 1400.0) == []
+    assert fx_position.compute_fx_plan(_pos(), 0.0, 1400.0) == []
 
 
 @pytest.mark.parametrize(("zone", "now_share"), [("CHEAP", 0.5), ("NEUTRAL", 0.34), ("EXPENSIVE", 0.2)])
 def test_plan_now_share_by_zone(zone, now_share):
-    tranches = svc.compute_fx_plan(_pos(zone=zone), 1000.0, 1400.0)
+    tranches = fx_position.compute_fx_plan(_pos(zone=zone), 1000.0, 1400.0)
     assert [t.target_rate for t in tranches][0] is None
     assert tranches[0].usd == pytest.approx(1000 * now_share)
     assert sum(t.usd for t in tranches) == pytest.approx(1000.0, abs=0.02)
@@ -111,7 +114,7 @@ def test_plan_now_share_by_zone(zone, now_share):
 
 def test_plan_target_rates_floor_to_10_won():
     # 1400 − 0.5×37 = 1381.5 → 1380, 1400 − 37 = 1363 → 1360
-    tranches = svc.compute_fx_plan(_pos(sigma=37.0), 900.0, 1400.0)
+    tranches = fx_position.compute_fx_plan(_pos(sigma=37.0), 900.0, 1400.0)
     assert [t.target_rate for t in tranches[1:]] == [1380.0, 1360.0]
     assert tranches[1].label == "1,380원 이하"
     assert tranches[1].krw_estimate == round(tranches[1].usd * 1380)
@@ -119,21 +122,21 @@ def test_plan_target_rates_floor_to_10_won():
 
 def test_plan_merges_targets_that_floor_to_same_rate():
     # σ=6: 1400 − 3 = 1397 → 1390, 1400 − 6 = 1394 → 1390 → 한 구간으로 합침
-    tranches = svc.compute_fx_plan(_pos(sigma=6.0), 1000.0, 1400.0)
+    tranches = fx_position.compute_fx_plan(_pos(sigma=6.0), 1000.0, 1400.0)
     assert [t.target_rate for t in tranches] == [None, 1390.0]
     assert sum(t.usd for t in tranches) == pytest.approx(1000.0, abs=0.02)
 
 
 def test_plan_target_strictly_below_live_rate():
     # σ≈0이면 floor(1405)=1400 — 현재 환율 1405에서 한 단계 아래인 1400 이하로
-    tranches = svc.compute_fx_plan(_pos(sigma=0.0, rate=1405.0), 1000.0, 1405.0)
+    tranches = fx_position.compute_fx_plan(_pos(sigma=0.0, rate=1405.0), 1000.0, 1405.0)
     assert [t.target_rate for t in tranches[1:]] == [1400.0]
-    tranches = svc.compute_fx_plan(_pos(sigma=0.0, rate=1400.0), 1000.0, 1400.0)
+    tranches = fx_position.compute_fx_plan(_pos(sigma=0.0, rate=1400.0), 1000.0, 1400.0)
     assert [t.target_rate for t in tranches[1:]] == [1390.0]
 
 
 def test_plan_without_position_single_tranche():
-    tranches = svc.compute_fx_plan(None, 500.0, 1400.0)
+    tranches = fx_position.compute_fx_plan(None, 500.0, 1400.0)
     assert len(tranches) == 1
     assert tranches[0].target_rate is None
     assert tranches[0].krw_estimate == 700_000
@@ -646,12 +649,12 @@ async def test_plan_waiting_fx_covered_by_held_dollars():
 
 
 def test_plan_urgent_exceeding_zone_share_takes_whole_need():
-    tranches = svc.compute_fx_plan(_pos("EXPENSIVE"), 100.0, 1400.0, urgent_usd=150.0)
+    tranches = fx_position.compute_fx_plan(_pos("EXPENSIVE"), 100.0, 1400.0, urgent_usd=150.0)
     assert [(t.label, t.usd) for t in tranches] == [("지금", 100.0)]
 
 
 def test_plan_urgent_without_position_splits_now_and_run_day():
-    tranches = svc.compute_fx_plan(None, 1000.0, 1400.0, urgent_usd=300.0)
+    tranches = fx_position.compute_fx_plan(None, 1000.0, 1400.0, urgent_usd=300.0)
     assert [(t.label, t.usd) for t in tranches] == [("지금", 300.0), ("적립일에 환전", 700.0)]
 
 
@@ -1068,7 +1071,7 @@ async def test_reserved_query_counts_only_upcoming_needs_with_account():
     ],
 )
 def test_verdict_level_weights_and_momentum(p1, p3, p5, z, level):
-    assert svc.verdict_level(p1, p3, p5, z) == level
+    assert fx_position.verdict_level(p1, p3, p5, z) == level
 
 
 def _official_rows(today, years, rate_of):
@@ -1087,7 +1090,7 @@ def _official_rows(today, years, rate_of):
 def test_long_percentiles_from_official_rows():
     today = dt.date(2026, 12, 23)
     rows = _official_rows(today, 6, lambda i: 1000.0 + i * 0.3)  # 계속 오른 시계열
-    long = svc.compute_long_percentiles(rows, 1400.0, today)
+    long = fx_position.compute_long_percentiles(rows, 1400.0, today)
     assert long[3] is not None
     assert long[5] is not None
     # 오르기만 한 시계열에서 짧은 창일수록 현재값이 상대적으로 낮다
@@ -1097,37 +1100,37 @@ def test_long_percentiles_from_official_rows():
 def test_long_percentiles_none_when_history_does_not_cover_window():
     today = dt.date(2026, 12, 23)
     rows = _official_rows(today, 4, lambda i: 1300.0)  # 4년치만
-    long = svc.compute_long_percentiles(rows, 1400.0, today)
+    long = fx_position.compute_long_percentiles(rows, 1400.0, today)
     assert long[3] == 100.0
     assert long[5] is None
-    assert svc.compute_long_percentiles([], 1400.0, today) == {3: None, 5: None}
+    assert fx_position.compute_long_percentiles([], 1400.0, today) == {3: None, 5: None}
 
 
 def test_position_level_uses_long_percentiles():
     """1년 기준 중간이어도 5년 내내 지금보다 낮았으면 기다리는 쪽 — "지금" 비중도 따라 줄어든다."""
     today = dt.date(2026, 12, 23)
-    pos = svc.compute_fx_position(_closes(), 1400.0)
+    pos = fx_position.compute_fx_position(_closes(), 1400.0)
     assert pos is not None
-    pos = svc.replace(pos, percentile_1y=50.0, momentum_z=0.0, level="PARTIAL")
+    pos = replace(pos, percentile_1y=50.0, momentum_z=0.0, level="PARTIAL")
     rows = _official_rows(today, 6, lambda i: 1200.0)
-    long_pos = svc.with_long_percentiles(pos, rows, today)
+    long_pos = fx_position.with_long_percentiles(pos, rows, today)
     assert (long_pos.percentile_3y, long_pos.percentile_5y) == (100.0, 100.0)
     assert long_pos.level == "WAIT"
-    tranches = svc.compute_fx_plan(long_pos, 1000.0, 1400.0)
+    tranches = fx_position.compute_fx_plan(long_pos, 1000.0, 1400.0)
     assert tranches[0].label == "지금"
     assert tranches[0].usd == 200.0  # WAIT 20%
     # 장기 기록이 없으면 1년 판정 그대로
-    assert svc.with_long_percentiles(pos, [], today) is pos
+    assert fx_position.with_long_percentiles(pos, [], today) is pos
 
 
 @pytest.mark.parametrize(("level", "share"), [("GOOD", 500.0), ("PARTIAL", 340.0), ("WAIT", 200.0)])
 def test_now_share_follows_verdict_level_not_zone(level, share):
-    pos = svc.replace(_pos(zone="CHEAP"), level=level)
-    assert svc.compute_fx_plan(pos, 1000.0, 1400.0)[0].usd == share
+    pos = replace(_pos(zone="CHEAP"), level=level)
+    assert fx_position.compute_fx_plan(pos, 1000.0, 1400.0)[0].usd == share
 
 
 def test_verdict_reasons_position_divergence_momentum_and_macro():
-    pos = svc.replace(
+    pos = replace(
         _pos(),
         percentile_1y=50.0,
         percentile_3y=80.0,
@@ -1136,7 +1139,9 @@ def test_verdict_reasons_position_divergence_momentum_and_macro():
         deviation_ma20_pct=2.5,
         level="WAIT",
     )
-    verdict = svc.compute_fx_verdict(pos, macro=svc.FxMacro(dollar_index_deviation_pct=1.8, us_kr_rate_gap_pp=1.3))
+    verdict = fx_verdict.compute_fx_verdict(
+        pos, macro=fx_verdict.FxMacro(dollar_index_deviation_pct=1.8, us_kr_rate_gap_pp=1.3)
+    )
     texts = [r.text for r in verdict.reasons]
     assert verdict.level == "WAIT"
     assert "1년 중 중간 (하위 50%)" in texts
@@ -1153,15 +1158,15 @@ def test_verdict_reasons_position_divergence_momentum_and_macro():
 
 
 def test_verdict_urgent_goes_first_and_does_not_change_level():
-    pos = svc.replace(_pos(zone="EXPENSIVE"), percentile_1y=90.0, level="WAIT")
-    verdict = svc.compute_fx_verdict(pos, 120.0, "환전을 기다리는 적립 매수에 $120")
+    pos = replace(_pos(zone="EXPENSIVE"), percentile_1y=90.0, level="WAIT")
+    verdict = fx_verdict.compute_fx_verdict(pos, 120.0, "환전을 기다리는 적립 매수에 $120")
     assert verdict.level == "WAIT"
     assert verdict.reasons[0].kind == "URGENT"
     assert verdict.urgent_usd == 120.0
 
 
 async def test_plan_includes_verdict_and_macro():
-    macro = svc.FxMacro(dollar_index_deviation_pct=-0.4, us_kr_rate_gap_pp=None)
+    macro = fx_verdict.FxMacro(dollar_index_deviation_pct=-0.4, us_kr_rate_gap_pp=None)
     with patch.object(svc, "load_fx_macro", new=AsyncMock(return_value=macro)):
         result = await _plan(_db([_portfolio()], accounts=[]), closes=_closes())
     verdict = result["verdict"]
@@ -1252,7 +1257,7 @@ async def test_load_fx_macro_caches_and_isolates_failures(mock_cache):
         ),
     ):
         macro = await _REAL_LOAD_FX_MACRO(mock_cache)
-    assert macro == svc.FxMacro(dollar_index_deviation_pct=2.0, us_kr_rate_gap_pp=None)
+    assert macro == fx_verdict.FxMacro(dollar_index_deviation_pct=2.0, us_kr_rate_gap_pp=None)
     assert mock_cache.setex.await_args.args[:2] == (fx_macro_key(), TTL_FX_MACRO_DEGRADED)
     # 다음 조회는 캐시에서
     with patch(

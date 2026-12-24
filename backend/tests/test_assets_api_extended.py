@@ -142,9 +142,14 @@ class TestManualUpdatedAtOnlyOnBalanceChange:
         app = setup_app(user, db)
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
-            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=usd_rate)),
+            patch(
+                "app.services.accounts.account_update_service.require_live_usd_krw", AsyncMock(return_value=usd_rate)
+            ),
             patch("app.api.v1.assets.get_latest_snapshot_with_positions", AsyncMock(return_value=(None, []))),
-            patch("app.api.v1.assets.write_manual_deposit_snapshot", AsyncMock(return_value=(None, 0.0))),
+            patch(
+                "app.services.accounts.account_update_service.write_manual_deposit_snapshot",
+                AsyncMock(return_value=(None, 0.0)),
+            ),
             patch("app.api.v1.assets.upsert_snapshot", AsyncMock()),
             TestClient(app, raise_server_exceptions=False) as client,
         ):
@@ -262,7 +267,7 @@ class TestUpdateAccountCashTransaction:
 
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
-            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
+            patch("app.services.accounts.account_update_service.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
             patch(
                 "app.api.v1.assets.get_latest_snapshot_with_positions",
                 AsyncMock(return_value=(latest_snap, [])),
@@ -293,7 +298,7 @@ class TestUpdateAccountCashTransaction:
 
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
-            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
+            patch("app.services.accounts.account_update_service.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
             patch(
                 "app.api.v1.assets.get_latest_snapshot_with_positions",
                 AsyncMock(return_value=(latest_snap, [])),
@@ -323,7 +328,7 @@ class TestUpdateAccountCashTransaction:
 
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
-            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
+            patch("app.services.accounts.account_update_service.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
             patch(
                 "app.api.v1.assets.get_latest_snapshot_with_positions",
                 AsyncMock(return_value=(latest_snap, [])),
@@ -352,7 +357,7 @@ class TestUpdateAccountCashTransaction:
         self.rate_mock = AsyncMock(return_value=rate)
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
-            patch("app.api.v1.assets.require_live_usd_krw", self.rate_mock),
+            patch("app.services.accounts.account_update_service.require_live_usd_krw", self.rate_mock),
             patch("app.api.v1.assets.get_latest_snapshot_with_positions", AsyncMock(return_value=(latest_snap, []))),
             patch("app.services.accounts.snapshot_service.upsert_snapshot", upsert),
             patch("app.api.v1.assets.upsert_snapshot", upsert),
@@ -419,7 +424,7 @@ class TestUpdateAccountCashTransaction:
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
             patch(
-                "app.api.v1.assets.require_live_usd_krw",
+                "app.services.accounts.account_update_service.require_live_usd_krw",
                 AsyncMock(side_effect=ServiceUnavailableError("환율을 확인할 수 없어요")),
             ),
             TestClient(app, raise_server_exceptions=False) as client,
@@ -462,7 +467,7 @@ class TestUpdateAccountCashTransaction:
 
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
-            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
+            patch("app.services.accounts.account_update_service.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
             patch(
                 "app.api.v1.assets.get_latest_snapshot_with_positions",
                 AsyncMock(return_value=(None, [])),
@@ -492,7 +497,7 @@ class TestUpdateAccountCashTransaction:
 
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
-            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
+            patch("app.services.accounts.account_update_service.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
             patch(
                 "app.api.v1.assets.get_latest_snapshot_with_positions",
                 AsyncMock(return_value=(latest_snap, [])),
@@ -558,7 +563,7 @@ class TestUpdateAccountManualStockSnapshotConsistency:
 
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
-            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
+            patch("app.services.accounts.account_update_service.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
             patch("app.api.v1.assets.get_latest_snapshot_with_positions", AsyncMock(side_effect=fake_get_latest)),
             patch(
                 "app.services.accounts.snapshot_service.upsert_snapshot",
@@ -597,7 +602,7 @@ class TestUpdateAccountManualStockSnapshotConsistency:
         app = setup_app(user, db)
         with (
             patch("app.api.v1.assets.get_cache_store", AsyncMock(return_value=_make_cache_mock())),
-            patch("app.api.v1.assets.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
+            patch("app.services.accounts.account_update_service.require_live_usd_krw", AsyncMock(return_value=1_300.0)),
             patch("app.api.v1.assets.get_latest_snapshot_with_positions", AsyncMock(return_value=(None, []))),
             patch("app.services.accounts.snapshot_service.upsert_snapshot", AsyncMock()),
             patch("app.services.accounts.snapshot_service.sync_snapshot_positions", AsyncMock()),

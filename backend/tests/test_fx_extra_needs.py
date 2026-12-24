@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.core.cache_store import CacheStore
 from app.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.services import fx_extra_need_service as svc
-from app.services import fx_plan_alerts, fx_plan_service
+from app.services import fx_plan_alerts, fx_plan_position, fx_plan_service
 
 TODAY = date(2026, 11, 11)
 
@@ -23,7 +23,7 @@ def _closes(n=250, start=1300.0, step=0.4):
 
 
 def _position(rate=1400.0):
-    pos = fx_plan_service.compute_fx_position(_closes(), rate)
+    pos = fx_plan_position.compute_fx_position(_closes(), rate)
     assert pos is not None
     return pos
 
@@ -51,7 +51,7 @@ def test_urgent_need_puts_everything_now():
 def test_far_need_splits_like_dca_plan():
     pos = _position()
     tranches = svc.compute_extra_need_tranches(pos, 900.0, 40, 1400.0)
-    assert tranches == fx_plan_service.compute_fx_plan(pos, 900.0, 1400.0)
+    assert tranches == fx_plan_position.compute_fx_plan(pos, 900.0, 1400.0)
     assert tranches[0].label == "지금"
     assert all(t.target_rate is not None and t.target_rate < 1400 for t in tranches[1:])
 

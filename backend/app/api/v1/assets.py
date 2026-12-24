@@ -1,10 +1,9 @@
 from datetime import UTC, datetime, timedelta
-from typing import Any
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
-from sqlalchemy import or_, select, update
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db, get_owned_or_404
@@ -12,13 +11,11 @@ from app.api.v1 import positions as _positions_module
 from app.api.v1._account_deps import get_owned_account as _get_owned_account
 from app.constants import MOCK_CAPABLE_ASSET_TYPES, POSITION_STOCK_ASSET_TYPES, uses_mock_trading
 from app.core.cache_store import get_cache_store
-from app.core.database import release_read_connection
 from app.exceptions import BadRequestError, ConflictError
 from app.kis.auth import promote_user_token_to_account
 from app.kiwoom.client import KiwoomTokenIssueError
 from app.limiter import account_rate_limit_key, limiter
-from app.models.alert import RebalancingAlert
-from app.models.asset import AssetAccount, Transaction
+from app.models.asset import AssetAccount
 from app.models.fx_extra_need import FxExtraNeed
 from app.models.portfolio import Portfolio
 from app.models.user import User
@@ -37,6 +34,16 @@ from app.schemas.asset import (
     TxImportUpdate,
 )
 from app.services.accounts._account_queries import portfolio_accounts_stmt
+from app.services.accounts.account_update_service import (
+    BALANCE_FIELDS,
+    balance_changed,
+    deposit_actually_changed,
+    live_rate_for_deposit_change,
+    manual_snap_amount,
+    money_changed,
+    record_manual_deposit_change,
+    stop_automation_for_account,
+)
 from app.services.accounts.asset_credential_service import (
     BROKER_CREDENTIAL_SPECS,
     CREDENTIAL_FIELDS,
@@ -75,7 +82,6 @@ from app.services.accounts.credential_service import encrypt, encrypt_if_present
 from app.services.accounts.snapshot_service import (
     get_latest_snapshot_with_positions,
     upsert_snapshot,
-    write_manual_deposit_snapshot,
 )
 from app.services.accounts.sync_all_service import get_sync_all_status, is_sync_all_running, run_sync_all
 from app.services.accounts.transaction_import_service import MAX_BACKFILL_DAYS, supports_tx_import
@@ -83,13 +89,8 @@ from app.services.fx_gain_service import SOURCE_MANUAL, forget_fx_history, suppo
 from app.services.tax.isa_service import calc_isa_baseline_auto_pnl
 from app.utils.cache_invalidation import invalidate_asset_account_caches, invalidate_tax_action_items_cache
 from app.utils.cache_keys import sync_lock_key
-from app.utils.currency import require_live_usd_krw
 from app.utils.inproc_lock import inproc_lock
 from app.utils.kst import today_kst
-from app.utils.pnl import calc_net_asset_amount
-
-# 시장가 변동이 없는 순수 현금성 계좌 — 잔액 변경은 전액 입출금으로 간주
-_CASH_ASSET_TYPES: set[str] = {"BANK_ACCOUNT", "DEPOSIT", "CASH_OTHER"}
 
 
 def _account_response(account: AssetAccount) -> AssetAccountResponse:
@@ -106,66 +107,6 @@ def _account_response(account: AssetAccount) -> AssetAccountResponse:
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 router.include_router(_positions_module.router)
-
-
-def _money_changed(before: Any, after: Any) -> bool:
-    """금액 두 개가 원 단위(소수 2자리)에서 다른지. None은 0과 다르게 본다."""
-    if before is None or after is None:
-        return before is not after
-    return round(float(before), 2) != round(float(after), 2)
-
-
-_BALANCE_FIELDS = ("deposit_krw", "deposit_usd", "manual_amount", "real_estate_details")
-
-
-def _balance_changed(before: dict[str, Any], account: AssetAccount, req: AssetAccountUpdate) -> bool:
-    """계좌 수정이 잔액·시세를 실제로 바꿨는지 — `manual_updated_at`(낙폭 추매 여윳돈 기준 시각)을 찍을지 판정.
-
-    수정 모달은 금액을 안 고쳐도 예수금을 함께 보낸다. 요청에 있다는 것만으로 찍으면 이름만 바꾼 저장도 아직 안 뺀
-    추매를 반영된 것으로 보이게 한다(plans/178 A1). `manual_amount`는 예수금을 함께 보내는 계좌에선 달러를 실시간
-    환율로 환산한 합계라 저장마다 달라진다 — 예수금이 없는 요청(부동산·옛 클라이언트)에서만 본다.
-    """
-    if _money_changed(before["deposit_krw"], account.deposit_krw):
-        return True
-    if _money_changed(before["deposit_usd"], account.deposit_usd):
-        return True
-    if before["real_estate_details"] != account.real_estate_details:
-        return True
-    sends_deposit = req.deposit_krw is not None or req.deposit_usd is not None
-    return not sends_deposit and _money_changed(before["manual_amount"], account.manual_amount)
-
-
-def _cash_krw(account: AssetAccount, usd_rate: float) -> float:
-    return float(account.deposit_krw or 0) + float(account.deposit_usd or 0) * usd_rate
-
-
-def _cash_krw_before(before: dict[str, Any], usd_rate: float) -> float:
-    """수정 전 현금(같은 환율). 예수금 칸 없이 manual_amount만 있던 옛 계좌는 그 금액 — 0으로 보면 처음 예수금을
-    적을 때 잔액 전체가 입금으로 잡힌다."""
-    if before["deposit_krw"] is None and before["deposit_usd"] is None:
-        return float(before["manual_amount"] or 0)
-    return float(before["deposit_krw"] or 0) + float(before["deposit_usd"] or 0) * usd_rate
-
-
-async def _live_rate_for_deposit_change(db: AsyncSession, account: AssetAccount, req: AssetAccountUpdate) -> float:
-    """달러가 걸린 예수금 변경이면 실환율(없으면 503), 아니면 1.0 — 계좌를 바꾸기 전에 부른다.
-
-    커밋 뒤에 받다 503이 나면 예수금만 저장되고 스냅샷·입출금은 빠진다. 같은 값으로 다시 저장하면 "그대로"라
-    처리하지 않으므로 그 입출금은 끝내 기록되지 않고, 다음 동기화가 잔액 변화를 수익으로 잡는다(plans/180 A).
-    """
-    changing = (req.deposit_krw is not None and _money_changed(account.deposit_krw, req.deposit_krw)) or (
-        req.deposit_usd is not None and _money_changed(account.deposit_usd, req.deposit_usd)
-    )
-    usd_after = req.deposit_usd if req.deposit_usd is not None else account.deposit_usd
-    if not changing or not (usd_after or account.deposit_usd):
-        return 1.0
-    await release_read_connection(db)  # 외부 환율 조회 동안 커넥션을 쥐지 않는다(변경 전이라 반납해도 안전)
-    return await require_live_usd_krw(await get_cache_store())
-
-
-def _calc_manual_snap_amount(account: AssetAccount) -> float:
-    """manual_amount에서 부동산 모기지를 차감한 스냅샷 저장용 금액을 반환한다."""
-    return calc_net_asset_amount(account.manual_amount, account.asset_type, account.real_estate_details)
 
 
 @router.get("", response_model=list[AssetAccountResponse])
@@ -334,7 +275,7 @@ async def create_account(
             account_id=account.id,
             user_id=account.user_id,
             snapshot_date=today_kst(),
-            amount_krw=_calc_manual_snap_amount(account),
+            amount_krw=manual_snap_amount(account),
             source="MANUAL",
         )
         await db.commit()
@@ -357,13 +298,13 @@ async def update_account(
         raise BadRequestError("계좌를 비활성화하려면 삭제 기능을 사용해주세요")
 
     # 계좌를 바꾸기 **전에** 받는다 — 503이면 아무것도 저장되지 않아야 다시 저장할 때 처리된다(plans/180 A)
-    usd_rate = await _live_rate_for_deposit_change(db, account, req)
+    usd_rate = await live_rate_for_deposit_change(db, await get_cache_store(), account, req)
 
     update_fields = req.model_dump(exclude_none=True, exclude=CREDENTIAL_FIELDS | {"is_active"})
-    balance_before = {f: getattr(account, f) for f in _BALANCE_FIELDS}
+    balance_before = {f: getattr(account, f) for f in BALANCE_FIELDS}
     for field, value in update_fields.items():
         setattr(account, field, value)
-    if "deposit_usd" in update_fields and _money_changed(balance_before["deposit_usd"], update_fields["deposit_usd"]):
+    if "deposit_usd" in update_fields and money_changed(balance_before["deposit_usd"], update_fields["deposit_usd"]):
         # 사용자가 고친 달러도 그 시각에 확정된 값이다 — 옛 동기화 시각을 붙인 채 보이지 않게(plans/132 B4)
         account.deposit_usd_synced_at = datetime.now(UTC)
     # 지울 수 있는 항목만 null을 반영한다 — 금액·이름 등은 null이어도 기존 값 유지
@@ -381,7 +322,7 @@ async def update_account(
             await delete_issued_tokens(db, account.id, spec)
             stale_token_specs.append(spec)
 
-    if _balance_changed(balance_before, account, req):
+    if balance_changed(balance_before, account, req):
         account.manual_updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(account)
@@ -399,43 +340,21 @@ async def update_account(
         account.asset_type == "REAL_ESTATE" and req.real_estate_details is not None
     )
     deposit_sent = req.deposit_krw is not None or req.deposit_usd is not None
-    # 옛 앱은 이름만 바꿔도 같은 예수금을 다시 보낸다 — 값이 그대로면 스냅샷을 다시 쓰지도, 입출금을 남기지도 않는다
-    # (plans/179 A). 예수금이 오면 manual_amount 분기도 막는다 — 환율 환산 합계라 보유종목 평가액이 빠진 값이다
-    deposit_trigger = deposit_sent and (
-        _money_changed(balance_before["deposit_krw"], account.deposit_krw)
-        or _money_changed(balance_before["deposit_usd"], account.deposit_usd)
-    )
+    # 예수금이 오면 manual_amount 분기를 막는다 — 환율 환산 합계라 보유종목 평가액이 빠진 값이다
     if needs_snapshot and account.manual_amount and not deposit_sent:
         await upsert_snapshot(
             db,
             account_id=account.id,
             user_id=account.user_id,
             snapshot_date=today_kst(),
-            amount_krw=_calc_manual_snap_amount(account),
+            amount_krw=manual_snap_amount(account),
             source="MANUAL",
         )
         await db.commit()
-    if deposit_trigger:
-        # usd_rate는 위에서 받은 실환율 — 아래 차액이 영구 입출금 행이 되므로 fallback 환율로 쓰지 않는다
-        await write_manual_deposit_snapshot(db, account, latest_snap=latest_snap, positions=pos_list, usd_rate=usd_rate)
-        if latest_snap is not None and account.asset_type in _CASH_ASSET_TYPES:
-            # 현금성 계좌는 시장가 변동이 없으므로 잔액 변화 = 순수 입출금.
-            # 거래내역으로 기록하지 않으면 이 변화분이 통째로 "투자 수익"으로 오인되어
-            # 홈탭 누적 수익률(Modified Dietz)이 왜곡된다. 최초 스냅샷(latest_snap is None)은
-            # 기준값(base) 자체이므로 거래로 잡지 않는다 — 이중계산 방지.
-            # 입출금은 이번 수정 전후 예수금 차이를 같은 환율로 잰다 — 직전 스냅샷과 비교하면 그 뒤의 달러 환율
-            # 변동(정기 동기화가 매일 재평가)이 입출금으로 섞여 환차익이 원금 취급된다(plans/179 A)
-            delta = round(_cash_krw(account, usd_rate) - _cash_krw_before(balance_before, usd_rate), 2)
-            if delta != 0:
-                db.add(
-                    Transaction(
-                        user_id=account.user_id,
-                        account_id=account.id,
-                        transaction_type="DEPOSIT" if delta > 0 else "WITHDRAWAL",
-                        amount=abs(delta),
-                        transaction_date=today_kst(),
-                    )
-                )
+    if deposit_actually_changed(balance_before, account, req):
+        await record_manual_deposit_change(
+            db, account, balance_before, latest_snap=latest_snap, positions=pos_list, usd_rate=usd_rate
+        )
         await db.commit()
 
     _cache = await get_cache_store()
@@ -477,21 +396,6 @@ for _slug, _data_source, _label in (
 _CLEARABLE_ACCOUNT_FIELDS = {"notes", "institution", "investment_horizon"}
 
 
-async def _stop_automation_for_account(account_id: UUID, db: AsyncSession) -> None:
-    """이 계좌로 주문하는 알림을 끄고 대기 매수를 취소한다. commit은 호출자가 한다."""
-    from app.services.rebalancing.plan_execution import cancel_pending_buy_legs
-
-    alerts = await db.scalars(
-        select(RebalancingAlert).where(
-            RebalancingAlert.account_id == account_id,
-            or_(RebalancingAlert.mode == "AUTO", RebalancingAlert.alert_scope == "PER_ACCOUNT"),
-        )
-    )
-    for alert in alerts.all():
-        alert.is_active = False
-        await cancel_pending_buy_legs(db, alert_id=alert.id)
-
-
 @router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
     account_id: UUID,
@@ -500,7 +404,7 @@ async def delete_account(
 ):
     account = await _get_owned_account(account_id, current_user.id, db)
     account.is_active = False
-    await _stop_automation_for_account(account.id, db)
+    await stop_automation_for_account(account.id, db)
     # 소프트 삭제라 FK SET NULL이 안 걸린다 — 추가 환전 보관 계좌 지정을 직접 푼다(plans/126 A4)
     await db.execute(
         update(FxExtraNeed).where(FxExtraNeed.reserved_account_id == account.id).values(reserved_account_id=None)
