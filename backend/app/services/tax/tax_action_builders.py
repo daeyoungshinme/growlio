@@ -39,7 +39,7 @@ class _DeductionRules(TypedDict):
     isa_transfer_window_days: int  # 만기(해지)일로부터 이전 인정 기간
 
 
-# 조세특례제한법 §59의3(연금계좌 세액공제, 2023년 귀속부터 16.5%/13.2%) — 2025·2026년 동일.
+# 소득세법 §59의3(연금계좌 세액공제, 2023년 귀속부터 16.5%/13.2%) — 2025~2027년 동일.
 _DEDUCTION_RULES: dict[int, _DeductionRules] = {
     2025: _DeductionRules(
         pension_rate_under_55m=0.165,
@@ -49,6 +49,14 @@ _DEDUCTION_RULES: dict[int, _DeductionRules] = {
         isa_transfer_window_days=60,
     ),
     2026: _DeductionRules(
+        pension_rate_under_55m=0.165,
+        pension_rate_over_55m=0.132,
+        isa_transfer_rate=0.10,
+        isa_transfer_cap_krw=3_000_000,
+        isa_transfer_window_days=60,
+    ),
+    # 2026-12-02 본회의 의결 개정세법에 연금계좌 세액공제·ISA 만기자금 이전 공제 변경이 없다(plans/262)
+    2027: _DeductionRules(
         pension_rate_under_55m=0.165,
         pension_rate_over_55m=0.132,
         isa_transfer_rate=0.10,
