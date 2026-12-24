@@ -25,8 +25,8 @@ from app.utils.cache_keys import (
 )
 from app.utils.kst import today_kst
 
-# 계좌 조건은 월별 추이·순입금과 같다 — 셋이 어긋나면 시장 손익에 계좌 이동분이 섞인다
-_ACCOUNT_FILTER = "a.is_active = TRUE AND a.include_in_total = TRUE"
+# 아래 두 쿼리의 계좌 조건(활성·합산 계좌)은 월별 추이·순입금과 같다 — 셋이 어긋나면 시장 손익에 계좌 이동분이 섞인다.
+# f-string으로 끼워 넣지 않고 SQL에 그대로 쓴다(bandit B608)
 
 
 @dataclass(frozen=True)
@@ -161,7 +161,7 @@ def _month_end(key: str | None) -> date | None:
 
 async def _load_month_totals(db: AsyncSession, user_id: uuid.UUID, year: int) -> dict[str, float]:
     result = await db.execute(
-        text(f"""
+        text("""
             WITH ranked AS (
                 SELECT
                     date_trunc('month', s.snapshot_date)::date AS month,
@@ -172,7 +172,7 @@ async def _load_month_totals(db: AsyncSession, user_id: uuid.UUID, year: int) ->
                     ) AS rn
                 FROM asset_snapshots s
                 JOIN asset_accounts a ON a.id = s.account_id
-                WHERE s.user_id = :uid AND {_ACCOUNT_FILTER}
+                WHERE s.user_id = :uid AND a.is_active = TRUE AND a.include_in_total = TRUE
                     AND s.snapshot_date >= :start AND s.snapshot_date < :end
             )
             SELECT month, SUM(amount_krw) AS total_krw
@@ -189,14 +189,14 @@ async def _load_transactions(
 ) -> tuple[list[FlowEvent], dict[str, dict[str, float]]]:
     """입출금 흐름(날짜별)과 월별 배당·이자. 계좌 미지정 내역은 넣고 삭제·합산 제외 계좌는 뺀다."""
     result = await db.execute(
-        text(f"""
+        text("""
             SELECT t.transaction_date AS on_date, t.transaction_type AS kind, SUM(t.amount) AS amount
             FROM transactions t
             LEFT JOIN asset_accounts a ON a.id = t.account_id
             WHERE t.user_id = :uid
               AND t.transaction_date >= :start AND t.transaction_date < :end
               AND t.transaction_type IN ('DEPOSIT', 'WITHDRAWAL', 'DIVIDEND', 'INTEREST')
-              AND (t.account_id IS NULL OR ({_ACCOUNT_FILTER}))
+              AND (t.account_id IS NULL OR (a.is_active = TRUE AND a.include_in_total = TRUE))
             GROUP BY t.transaction_date, t.transaction_type
             ORDER BY t.transaction_date
         """),
