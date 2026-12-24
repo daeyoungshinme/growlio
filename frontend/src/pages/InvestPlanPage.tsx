@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, DollarSign, PiggyBank, TrendingDown, Wallet } from "lucide-react";
+import { ArrowRight, DollarSign, GitCompare, PiggyBank, TrendingDown, Wallet } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useGoalSettings } from "@/hooks/useGoalSettings";
@@ -15,6 +15,7 @@ const SavingsSimulatorCard = lazy(() => import("../components/invest/SavingsSimu
 const FxPlanCard = lazy(() => import("../components/invest/FxPlanCard"));
 const DipBuyCard = lazy(() => import("../components/invest/DipBuyCard"));
 const RetirementPlanCard = lazy(() => import("../components/invest/RetirementPlanCard"));
+const ScenarioCompareCard = lazy(() => import("../components/invest/ScenarioCompareCard"));
 /** 낙폭 추매 카드 앵커 — 백엔드 `action_items_service._LINK_DIP_BUY`·`email_service.dip_buy_link`·푸시 `DCA_DIP_BUY`와 같은 해시 */
 const DIP_BUY_ANCHOR = "dip-buy";
 /** 해시 진입 스크롤을 한 번 더 맞추는 시점 — 지연 로드 차트·배너가 카드 위에서 높이를 바꾸는 시간 */
@@ -143,6 +144,15 @@ export default function InvestPlanPage() {
   const handleSimulatorToggle = () => {
     if (!isSimulatorOpen) trackUsage("tool:절약 복리 시뮬레이터");
     toggleSimulatorOpen();
+  };
+  // 목표 시나리오 비교 — 보조 도구라 기본 접힘, 펼칠 때만 센다(plans/261 F)
+  const [isScenarioOpen, toggleScenarioOpen] = useCollapsible(
+    false,
+    "growlio:invest:scenarioCompareOpen",
+  );
+  const handleScenarioToggle = () => {
+    if (!isScenarioOpen) trackUsage("tool:시나리오 비교");
+    toggleScenarioOpen();
   };
   const [isRetirementOpen, toggleRetirementOpen] = useCollapsible(
     true,
@@ -345,6 +355,33 @@ export default function InvestPlanPage() {
                 </ErrorBoundary>
               )}
             </div>
+
+            {isConfigured &&
+              data &&
+              s?.monthly_deposit_amount != null &&
+              s.goal_annual_return_pct != null &&
+              s.goal_amount != null && (
+                <CollapsibleCard
+                  icon={GitCompare}
+                  iconWrapClassName="bg-sky-50 dark:bg-sky-950"
+                  iconColorClassName="text-sky-600 dark:text-sky-400"
+                  title="목표 시나리오 비교"
+                  isOpen={isScenarioOpen}
+                  onToggle={handleScenarioToggle}
+                  collapsedHint="월 적립액·수익률을 바꾸면 목표에 언제 닿는지 비교"
+                >
+                  <ErrorBoundary variant="section">
+                    <Suspense fallback={<SkeletonCard rows={4} height="h-5" />}>
+                      <ScenarioCompareCard
+                        points={data.projection_months}
+                        monthlyDepositAmount={s.monthly_deposit_amount}
+                        goalAnnualReturnPct={s.goal_annual_return_pct}
+                        goalAmount={s.goal_amount}
+                      />
+                    </Suspense>
+                  </ErrorBoundary>
+                </CollapsibleCard>
+              )}
 
             {/* 적립 계획을 아직 설정하지 않아도 은퇴 필요 자금은 계산된다(plans/224) */}
             <CollapsibleCard
