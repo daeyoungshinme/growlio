@@ -357,7 +357,7 @@ export default function TransactionModal({
         {/* 예수금 반영 확인 팝업 */}
         {depositPrompt && onDepositUpdate && (
           <DepositReflectPrompt
-            depositKrw={depositKrw}
+            deposit={depositKrw}
             amount={depositPrompt.amount}
             txType={depositPrompt.txType}
             onApply={(next) => {
