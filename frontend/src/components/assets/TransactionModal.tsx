@@ -56,6 +56,7 @@ export default function TransactionModal({
     amountUsd,
     usdRate,
     usdConversionError,
+    amountUsdField,
     tickerDirect,
     setTickerDirect,
     tickerQuery,
@@ -142,6 +143,7 @@ export default function TransactionModal({
       return;
     }
     setFormError(null);
+    const amountUsdValue = amountUsdField(form.transaction_type, !!editingTx);
     const payload = {
       ...form,
       ticker: form.transaction_type === "DIVIDEND" && form.ticker ? form.ticker : undefined,
@@ -157,6 +159,7 @@ export default function TransactionModal({
         // 지운 칸은 null로 보내야 서버가 지운다(undefined는 전송되지 않아 옛 값이 남는다)
         data: {
           ...payload,
+          ...(amountUsdValue !== undefined && { amount_usd: amountUsdValue }),
           fee: form.fee ?? null,
           ticker: payload.ticker ?? null,
           ticker_name: payload.ticker_name ?? null,
@@ -164,7 +167,7 @@ export default function TransactionModal({
         },
       });
     } else {
-      createMut.mutate(payload);
+      createMut.mutate({ ...payload, amount_usd: amountUsdValue ?? undefined });
     }
   };
 

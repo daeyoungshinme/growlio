@@ -97,6 +97,7 @@ async def create_transaction(
         account_id=req.account_id,
         transaction_type=req.transaction_type,
         amount=req.amount,
+        amount_usd=req.amount_usd,
         transaction_date=req.transaction_date,
         ticker=ticker,
         ticker_name=ticker_name,
@@ -123,6 +124,11 @@ async def update_transaction(
     old_year = _tx_year(tx)
     if req.transaction_type is not None:
         tx.transaction_type = req.transaction_type
+    if "amount_usd" in req.model_fields_set:
+        tx.amount_usd = req.amount_usd
+    elif req.amount is not None and abs(float(tx.amount) - req.amount) >= 0.005:
+        # 달러 금액을 모르는 구버전 앱이 원화 금액을 고쳤다 — 옛 달러 금액이 남으면 다른 금액이 보인다
+        tx.amount_usd = None
     if req.amount is not None:
         tx.amount = req.amount
     if req.transaction_date is not None:

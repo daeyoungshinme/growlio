@@ -67,8 +67,20 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
     setField("ticker", ticker);
     setField("ticker_name", name);
   };
-  const { currency, amountUsd, usdRate, switchCurrency, changeUsd, reset, conversionError } =
-    useUsdAmountInput(form.amount, (krw) => setField("amount", krw));
+  const {
+    currency,
+    amountUsd,
+    usdRate,
+    switchCurrency,
+    changeUsd,
+    reset,
+    amountUsdField,
+    conversionError,
+  } = useUsdAmountInput(
+    form.amount,
+    (krw) => setField("amount", krw),
+    editingTx?.transaction_type === "DIVIDEND" ? editingTx.amount_usd : null,
+  );
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<keyof TransactionFormData, string>>
   >({});
@@ -128,6 +140,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
       return;
     }
     setFieldErrors({});
+    const amountUsdValue = amountUsdField(form.transaction_type, !!editingTx);
     const payload = {
       ...form,
       account_id: form.account_id || undefined,
@@ -144,6 +157,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
         id: editingTx.id,
         data: {
           ...payload,
+          ...(amountUsdValue !== undefined && { amount_usd: amountUsdValue }),
           account_id: undefined,
           fee: form.fee ?? null,
           ticker: payload.ticker ?? null,
@@ -152,7 +166,7 @@ export function TransactionForm({ accounts, editingTx, onSuccess, onCancel }: Pr
         },
       });
     } else {
-      createMut.mutate(payload);
+      createMut.mutate({ ...payload, amount_usd: amountUsdValue ?? undefined });
     }
   };
 

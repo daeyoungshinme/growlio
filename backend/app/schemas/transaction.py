@@ -11,6 +11,8 @@ class TransactionCreate(BaseModel):
     account_id: UUID | None = None
     transaction_type: TransactionType
     amount: PositiveAmount
+    # 달러로 받은 배당 등의 원래 금액(표시용). amount는 그 원화 환산값이다
+    amount_usd: PositiveAmount | None = None
     transaction_date: NotFutureDate
     ticker: str | None = Field(default=None, max_length=50)
     # 배당 종목명(표시용). ticker는 종목코드 — 종목명을 ticker로 보내도 보유 종목이면 서버가 코드로 바꾼다
@@ -22,6 +24,8 @@ class TransactionCreate(BaseModel):
 class TransactionUpdate(BaseModel):
     transaction_type: TransactionType | None = None
     amount: PositiveAmount | None = None
+    # null은 "달러 금액 지움"(원화 거래로). 안 보내고 원화 금액만 바꾸면 서버가 옛 달러 금액을 지운다
+    amount_usd: PositiveAmount | None = None
     transaction_date: NotFutureDate | None = None
     ticker: str | None = Field(default=None, max_length=50)
     # 배당 종목명(표시용). ticker는 종목코드 — 종목명을 ticker로 보내도 보유 종목이면 서버가 코드로 바꾼다
@@ -35,6 +39,8 @@ class TransactionResponse(BaseModel):
     account_id: UUID | None
     transaction_type: TransactionType
     amount: float
+    # 달러로 들어온 거래의 원래 금액 — 있으면 화면이 달러로 보인다(plans/265)
+    amount_usd: float | None = None
     fee: float | None
     transaction_date: date
     ticker: str | None

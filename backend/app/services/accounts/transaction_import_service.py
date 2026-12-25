@@ -224,6 +224,8 @@ async def _upsert_monthly_interest(
     notes = f"증권사 이자 {last_day.month}월 합계 {len(paid)}건" + (
         "" if currency == "KRW" else f" ({original:,.2f} {currency})"
     )
+    # 달러 이자는 원래 달러 합계도 남긴다 — 화면이 달러로 보인다(plans/265)
+    amount_usd = round(original, 2) if currency == "USD" and original > 0 else None
     ledger = await db.scalar(
         select(BrokerTransactionImport).where(
             BrokerTransactionImport.account_id == account.id, BrokerTransactionImport.broker_key == key
@@ -238,6 +240,7 @@ async def _upsert_monthly_interest(
             account_id=account.id,
             transaction_type="INTEREST",
             amount=total,
+            amount_usd=amount_usd,
             transaction_date=last_day,
             source=SOURCE_BROKER,
             notes=notes,
@@ -264,10 +267,17 @@ async def _upsert_monthly_interest(
     # 사용자가 유형을 바꾼 행은 더 이상 이 달 이자 합계가 아니다 — 덮어쓰지 않는다
     if row is None or row.transaction_type != "INTEREST" or row.source != SOURCE_BROKER:
         return
-    if abs(float(row.amount) - total) < 0.005 and row.transaction_date == last_day and row.notes == notes:
+    stored_usd = None if row.amount_usd is None else float(row.amount_usd)
+    if (
+        abs(float(row.amount) - total) < 0.005
+        and row.transaction_date == last_day
+        and row.notes == notes
+        and stored_usd == amount_usd
+    ):
         return
     years.update({row.transaction_date.year, last_day.year})
     row.amount = total
+    row.amount_usd = amount_usd
     row.transaction_date = last_day
     row.notes = notes
     result.updated += 1
@@ -338,6 +348,8 @@ async def apply_cash_events(
             # 같은 종목·같은 날 증권사 배당이 두 줄(잔고 유형별 배정 등) — 유니크(계좌·종목·날짜)라 행을 나눌 수
             # 없으니 먼저 가져온 행에 더한다. 연결만 하면 두 번째 금액이 빠진다
             match.amount = round(float(match.amount) + amount_krw, 2)
+            if event.currency == "USD" and match.amount_usd is not None:
+                match.amount_usd = round(float(match.amount_usd) + event.amount, 2)
             years.add(match.transaction_date.year)
             result.updated += 1
             result.dividends_changed = True
@@ -362,6 +374,7 @@ async def apply_cash_events(
             account_id=account.id,
             transaction_type=event.kind,
             amount=amount_krw,
+            amount_usd=round(event.amount, 2) if event.currency == "USD" else None,
             transaction_date=event.day,
             ticker=ticker,
             ticker_name=ticker_name,

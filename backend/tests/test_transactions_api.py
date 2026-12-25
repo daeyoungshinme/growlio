@@ -566,3 +566,58 @@ class TestDividendDuplicateConflict:
         db.rollback = AsyncMock()
         resp = self._post(db)
         assert resp.status_code == 500
+
+
+class TestUpdateAmountUsd:
+    """달러 금액 수정 규칙(plans/265) — 보낸 값은 그대로, 안 보내고 원화만 바꾸면 옛 달러를 지운다."""
+
+    def _put(self, tx, body):
+        user = make_user()
+        tx.user_id = user.id
+        db = _make_mock_db()
+        db.scalar = AsyncMock(return_value=tx)
+        db.refresh = AsyncMock()
+        app = setup_app(user, db)
+        try:
+            with (
+                patch(
+                    "app.api.v1.transactions.get_cache_store",
+                    new_callable=AsyncMock,
+                    return_value=AsyncMock(
+                        delete=AsyncMock(), scan=AsyncMock(return_value=(0, [])), unlink=AsyncMock()
+                    ),
+                ),
+                TestClient(app, raise_server_exceptions=False) as client,
+            ):
+                resp = client.put(f"/api/v1/transactions/{tx.id}", json=body, headers={"Authorization": "Bearer fake"})
+        finally:
+            _cleanup_app()
+        assert resp.status_code == 200
+        return resp.json()
+
+    def _usd_tx(self):
+        tx = _make_tx()
+        tx.transaction_type = "DIVIDEND"
+        tx.amount = 14000
+        tx.amount_usd = 10.0
+        return tx
+
+    def test_sent_value_is_saved(self, override_settings):
+        tx = self._usd_tx()
+        body = self._put(tx, {"amount": 15400, "amount_usd": 11.0})
+        assert (tx.amount, tx.amount_usd, body["amount_usd"]) == (15400, 11.0, 11.0)
+
+    def test_null_clears(self, override_settings):
+        tx = self._usd_tx()
+        self._put(tx, {"amount_usd": None})
+        assert tx.amount_usd is None
+
+    def test_changed_krw_without_usd_clears_old_usd(self, override_settings):
+        tx = self._usd_tx()
+        self._put(tx, {"amount": 20000})
+        assert tx.amount_usd is None
+
+    def test_same_krw_without_usd_keeps_usd(self, override_settings):
+        tx = self._usd_tx()
+        self._put(tx, {"amount": 14000, "notes": "메모만"})
+        assert tx.amount_usd == 10.0
