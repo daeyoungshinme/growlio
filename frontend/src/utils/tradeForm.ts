@@ -16,11 +16,29 @@ export function toTradeRecord(t: PeriodTrade | null | undefined): TradeRecord | 
     name: t.name,
     qty: t.qty,
     price_krw: t.price_krw,
+    price_usd: t.price_usd,
     fee: t.fee,
     trade_date: t.trade_date,
     notes: t.notes,
     created_at: "",
   };
+}
+
+/**
+ * 기록을 고칠 때 단가 칸의 처음 값. 해외는 달러로 연다 — 저장된 달러 단가가 있으면 그대로,
+ * 없는 옛 기록은 `legacyKrw`(저장된 원화 단가)를 돌려주고 창이 거래일 환율로 나눠 보인다.
+ * 옛 기록의 단가를 건드리지 않으면 원화 단가를 그대로 저장한다 — 다시 곱하면 환율 차이만큼 바뀐다.
+ */
+export function recordEditPrice(r: TradeRecord): { price: string; legacyKrw: number | null } {
+  if (!isOverseasTradeMarket(r.market)) return { price: String(r.price_krw), legacyKrw: null };
+  if (r.price_usd != null) return { price: String(r.price_usd), legacyKrw: null };
+  return { price: "", legacyKrw: r.price_krw };
+}
+
+/** 원화 단가 → 달러 단가(소수 넷째 자리). 환율이 없으면 null */
+export function krwToUsdPrice(krw: number, rate: number | null | undefined): number | null {
+  if (!rate || rate <= 0) return null;
+  return Math.round((krw / rate) * 10_000) / 10_000;
 }
 
 /** 시장 이름이 출처마다 달라(코스닥 보유분은 "KOSPI", 토스·메리츠 해외는 "US") 국내/해외만 맞춘다 */

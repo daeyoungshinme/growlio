@@ -118,6 +118,7 @@ async def create_trade(
         name=req.name,
         qty=req.qty,
         price_krw=req.price_krw,
+        price_usd=req.price_usd,
         fee=req.fee,
         trade_date=req.trade_date,
         notes=req.notes,
@@ -158,6 +159,9 @@ async def update_trade(
     for field_name, value in req.model_dump(exclude_unset=True).items():
         if value is not None or field_name in TRADE_CLEARABLE_FIELDS:
             setattr(trade, field_name, value)
+    # 원화 단가만 바꾼 수정(옛 앱·원화 입력) — 남은 달러 단가는 더는 이 기록의 단가가 아니다
+    if req.price_krw is not None and "price_usd" not in req.model_fields_set:
+        trade.price_usd = None
     await db.commit()
     await _invalidate_trade_caches(current_user.id)
     await db.refresh(trade)

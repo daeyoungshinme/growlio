@@ -36,7 +36,7 @@ import {
   tradeCashUsd,
   type TradeCashInput,
 } from "@/utils/tradeCash";
-import { convertUsdToKrw, fmtFxRate, fmtKrwPrice, localToday } from "@/utils/format";
+import { convertUsdToKrw, fmtFxRate, fmtKrwPrice, fmtUsdPrice, localToday } from "@/utils/format";
 import { extractErrorMessage } from "@/utils/error";
 import { toConfirmItem } from "@/utils/periodTrades";
 import { calcSellTax, calcTradeFee, savedTradeFeePct, tradeFeeRegion } from "@/utils/tradeFee";
@@ -47,7 +47,9 @@ import {
   initialTradePrice,
   isOverseasTradeMarket,
   isSameTradeStock,
+  krwToUsdPrice,
   parseFeePct,
+  recordEditPrice,
   toTradeRecord,
   type FeeRateChange,
 } from "@/utils/tradeForm";
@@ -106,7 +108,10 @@ export default function TradeFormModal({
     prefill ? { ticker: prefill.ticker, market: prefill.market, name: prefill.name } : null,
   );
   const [qty, setQty] = useState(trade ? String(trade.qty) : "");
-  const [price, setPrice] = useState(initialTradePrice(trade));
+  const initialEditPrice = initialRecord ? recordEditPrice(initialRecord) : null;
+  const [price, setPrice] = useState(initialEditPrice?.price ?? initialTradePrice(trade));
+  // 달러 단가가 없는 옛 해외 기록의 저장된 원화 단가 — 단가 칸을 건드리기 전까지는 이 값을 그대로 저장한다
+  const [legacyKrw, setLegacyKrw] = useState<number | null>(initialEditPrice?.legacyKrw ?? null);
   const [feeDraft, setFeeDraft] = useState(initialFeeDraft(trade));
   // 고친 요율. null이면 계좌에 저장된 요율을 쓴다
   const [feePctDraft, setFeePctDraft] = useState<string | null>(null);
@@ -115,7 +120,7 @@ export default function TradeFormModal({
   const [tradeDate, setTradeDate] = useState(trade?.trade_date ?? localToday());
   const [notes, setNotes] = useState(trade?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
-  // 기존 기록 수정 중이면 그 기록 — 수정 시 단가는 저장된 원화 그대로 다룬다(해외도 USD 역환산 없음)
+  // 기존 기록 수정 중이면 그 기록 — 해외는 달러로 적은 단가 그대로 다시 연다(plans/266)
   const [editing, setEditing] = useState<TradeRecord | null>(initialRecord);
   // 휴지통이 수정 아이콘 바로 옆이라 오탭이 잦다 — 매매 기록은 확인 후 삭제
   const [pendingDelete, setPendingDelete] = useState<TradeRecord | null>(null);
@@ -127,14 +132,24 @@ export default function TradeFormModal({
   const holdings = useAccountPositionsQuery(accountId, !prefill);
 
   const overseas = stock ? isOverseasTradeMarket(stock.market) : false;
-  // 추정은 채운 단가의 통화를 따른다
+  // 추정은 채운 단가의 통화를 따른다. 기록은 새로 적든 고치든 해외면 달러
   const priceInUsd = estimate
     ? estimate.price_usd != null || (estimate.price_estimated && overseas)
-    : overseas && !editing;
+    : overseas;
   // 해외 단가는 거래일 환율(지난 날짜면 그날 종가)로 원화 환산한다 (plans/156)
   const tradeFx = useTradeDateUsdRate(tradeDate, priceInUsd, rate);
 
-  const priceKrw = priceInUsd ? convertUsdToKrw(Number(price), tradeFx.rate) : Number(price);
+  const legacyUsd = legacyKrw != null ? krwToUsdPrice(legacyKrw, tradeFx.rate) : null;
+  // 단가 칸에 보이는 값 — 옛 기록은 저장된 원화를 거래일 환율로 나눈 달러
+  const priceInput = legacyKrw != null ? (legacyUsd != null ? String(legacyUsd) : "") : price;
+  const priceKrw =
+    legacyKrw ?? (priceInUsd ? convertUsdToKrw(Number(price), tradeFx.rate) : Number(price));
+  // 함께 저장할 달러 단가 원본 — 원화로 적은 단가면 없다
+  const priceUsd = priceInUsd && priceInput !== "" ? Number(priceInput) : null;
+  const changePrice = (v: string) => {
+    setLegacyKrw(null);
+    setPrice(v);
+  };
   const reflectable = asksTradeDepositReflect(accounts.find((a) => a.id === accountId));
   // 해외 매매는 달러 예수금에 반영한다 — 원화 단가를 만든 거래일 환율로 되돌려야 원래 달러 금액이 된다
   // (원화로 저장된 기록을 고칠 때도 같은 환율). tradeFx와 같은 쿼리라 따로 요청하지 않는다
@@ -233,7 +248,7 @@ export default function TradeFormModal({
       toast("매매 기록을 저장했습니다", "success");
       setCashPrompt(cash);
       setQty("");
-      setPrice("");
+      changePrice("");
       setFeeDraft(null);
       setNotes("");
     },
@@ -242,7 +257,7 @@ export default function TradeFormModal({
 
   const resetFields = () => {
     setQty("");
-    setPrice("");
+    changePrice("");
     setFeeDraft(null);
     setNotes("");
     setSide(defaultSide);
@@ -255,7 +270,9 @@ export default function TradeFormModal({
     setError(null);
     setSide(r.side);
     setQty(String(r.qty));
-    setPrice(String(r.price_krw));
+    const p = recordEditPrice(r);
+    setPrice(p.price);
+    setLegacyKrw(p.legacyKrw);
     setFeeDraft(r.fee != null ? String(r.fee) : "");
     setTradeDate(r.trade_date);
     setNotes(r.notes ?? "");
@@ -275,7 +292,7 @@ export default function TradeFormModal({
     // 다른 종목에 적던 수량·단가가 남지 않게 비운다. 구분은 보이던 대로 둔다
     if (stock) {
       setQty("");
-      setPrice("");
+      changePrice("");
       setFeeDraft(null);
       setNotes("");
       setTradeDate(localToday());
@@ -390,7 +407,7 @@ export default function TradeFormModal({
       ticker: stock?.ticker ?? "",
       market: stock?.market ?? "",
       qty: qty === "" ? undefined : Number(qty),
-      price_krw: price === "" ? undefined : priceKrw,
+      price_krw: priceInput === "" ? undefined : priceKrw,
       fee: fee === "" ? undefined : Number(fee),
       trade_date: tradeDate,
       notes: notes || undefined,
@@ -406,7 +423,14 @@ export default function TradeFormModal({
     if (estimate) {
       const { qty: q, price_krw, fee: f, trade_date, notes: n } = parsed.data;
       // 비운 수수료는 null로 — 빼고 보내면 서버가 계좌 요율로 다시 채운다
-      const item = { ...toConfirmItem(estimate), qty: q, price_krw, trade_date, notes: n };
+      const item = {
+        ...toConfirmItem(estimate),
+        qty: q,
+        price_krw,
+        price_usd: priceUsd ?? undefined,
+        trade_date,
+        notes: n,
+      };
       const cash = buildCashPrompt(null, { side, qty: q, price_krw, fee: f });
       confirmMut.mutate({ items: [{ ...item, fee: f ?? null }], feeRate, cash });
       return;
@@ -416,14 +440,22 @@ export default function TradeFormModal({
       updateMut.mutate({
         id: editing.id,
         // 비운 수수료·메모는 null로 보내야 기존 값이 지워진다(undefined면 JSON에서 빠져 유지됨)
-        data: { side: s2, qty: q, price_krw, fee: f ?? null, trade_date, notes: n ?? null },
+        data: {
+          side: s2,
+          qty: q,
+          price_krw,
+          price_usd: priceUsd,
+          fee: f ?? null,
+          trade_date,
+          notes: n ?? null,
+        },
         feeRate,
         cash: buildCashPrompt(editing, { side: s2, qty: q, price_krw, fee: f }),
       });
       return;
     }
     createMut.mutate({
-      data: { ...parsed.data, name: stock?.name ?? "" },
+      data: { ...parsed.data, price_usd: priceUsd ?? undefined, name: stock?.name ?? "" },
       feeRate,
       cash: buildCashPrompt(null, parsed.data),
     });
@@ -511,16 +543,24 @@ export default function TradeFormModal({
                 inputMode="decimal"
                 min="0"
                 step="any"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
+                value={priceInput}
+                onChange={(e) => changePrice(e.target.value)}
                 className={`${INPUT_SM} w-full`}
               />
-              {priceInUsd && price !== "" && (
+              {legacyKrw != null ? (
+                // 달러 단가를 남기기 전에 적은 기록 — 고치지 않으면 원화 단가는 그대로다
                 <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
-                  {tradeFx.rate
-                    ? `≈ ${fmtKrwPrice(convertUsdToKrw(Number(price), tradeFx.rate))} (${tradeFx.basis} ${fmtFxRate(tradeFx.rate)})`
-                    : tradeFx.basis}
+                  {`저장된 ${fmtKrwPrice(legacyKrw)}을 ${tradeFx.basis}${tradeFx.rate ? ` ${fmtFxRate(tradeFx.rate)}` : ""}로 나눈 값`}
                 </p>
+              ) : (
+                priceInUsd &&
+                price !== "" && (
+                  <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
+                    {tradeFx.rate
+                      ? `≈ ${fmtKrwPrice(priceKrw)} (${tradeFx.basis} ${fmtFxRate(tradeFx.rate)})`
+                      : tradeFx.basis}
+                  </p>
+                )
               )}
             </div>
             <div className="col-span-2">
@@ -598,7 +638,8 @@ export default function TradeFormModal({
                       {r.side === "BUY" ? "매수" : "매도"}
                     </span>{" "}
                     <span className="text-gray-600 dark:text-gray-300">
-                      {r.qty.toLocaleString("ko-KR")}주 × {fmtKrwPrice(r.price_krw)}
+                      {r.qty.toLocaleString("ko-KR")}주 ×{" "}
+                      {r.price_usd != null ? fmtUsdPrice(r.price_usd) : fmtKrwPrice(r.price_krw)}
                     </span>
                     <p className="text-xs text-gray-400 dark:text-gray-500">{r.trade_date}</p>
                   </div>

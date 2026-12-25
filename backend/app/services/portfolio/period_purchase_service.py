@@ -383,6 +383,8 @@ async def confirm_estimates(
             continue
         tl, t = found
         price = item.price_krw or round(t.price_krw, 2)
+        # 고친 단가는 화면이 보낸 달러 단가, 추정 단가 그대로면 역산한 달러 단가
+        price_usd = item.price_usd if item.price_krw else (round(t.price_usd, 4) if t.price_usd else None)
         # 단가를 모르는 추정은 사용자가 단가를 넣어야만 저장한다
         if price <= 0 or (t.price_estimated and item.price_krw is None):
             continue
@@ -396,6 +398,7 @@ async def confirm_estimates(
             name=tl.name_for(t.key),
             qty=item.qty or round(t.qty, 4),
             price_krw=price,
+            price_usd=price_usd,
             trade_date=item.trade_date or t.on,
             notes=item.notes,
             estimated_on=t.on,
