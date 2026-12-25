@@ -69,7 +69,7 @@ cd backend && uv run mypy app/
 - `AssetSnapshot` — 일별 계좌 스냅샷. `(account_id, snapshot_date)` unique
 - `Position` — 보유 포지션. `snapshot_id IS NULL` = 현재 포지션, NOT NULL = 스냅샷 시점
 - `Transaction` — DEPOSIT/WITHDRAWAL/DIVIDEND/INTEREST. INTEREST는 금융소득 종합과세 판정 전용 — **입출금 흐름 집계는 DEPOSIT/WITHDRAWAL을 명시 필터**하는 관례 유지. `amount_usd`는 달러로 들어온 거래의 원래 금액(표시용) — 합계·수익률은 원화 `amount`만. `source=BROKER`는 증권사 거래내역에서 자동으로 가져온 행(계좌별 연동 시작일 이후, `constants.TX_IMPORT_DATA_SOURCES`만) — 한 번 본 증권사 거래는 장부 `BrokerTransactionImport`가 기억해 사용자가 지운 행도 다시 들어오지 않는다(지우는 경로는 `forget_deleted_transaction`을 거칠 것)
-- `TradeRecord` — 직접 적거나 추정을 확정한 매수/매도(`price_krw`, 확정한 기록만 `estimated_on`·`estimated_qty`). 기간별 매수 수익률 + KIS 실전 외 계좌의 해외 양도세 실현손익에 사용. `Transaction`과 **의도적으로 분리**(섞으면 유형 필터 없는 입출금 집계 오염). Position을 자동 수정하지 않음. 브로커 sync는 체결(매매)내역을 가져오지 않음
+- `TradeRecord` — 직접 적거나 추정을 확정한 매수/매도(`price_krw`, 달러로 적은 해외는 `price_usd`도 — 표시·수정용, 계산은 원화만. 확정한 기록만 `estimated_on`·`estimated_qty`). 기간별 매수 수익률 + KIS 실전 외 계좌의 해외 양도세 실현손익에 사용. `Transaction`과 **의도적으로 분리**(섞으면 유형 필터 없는 입출금 집계 오염). Position을 자동 수정하지 않음. 브로커 sync는 체결(매매)내역을 가져오지 않음
 - `InvestmentChallenge` — DEPOSIT/RETURN_PCT/TARGET_VALUE. `account_id`는 DEPOSIT만. 진행률·스트릭은 저장 안 하고 매 조회 재계산
 - `UserSettings` — 브로커 자격증명(AES-256), 투자·입금 목표, 추천 옵션, 알림 옵트인. `PUT /settings/goal`은 **보낸 키만** 바꾼다(`model_fields_set` — 명시적 null은 비우고 생략은 유지). `challenge_reminders_enabled`는 챌린지별 알림 ON으로 첫 챌린지 생성 시 자동 True(이중 게이트 방지)
 

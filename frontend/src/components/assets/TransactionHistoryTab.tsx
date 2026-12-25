@@ -265,7 +265,7 @@ export default function TransactionHistoryTab({ accounts }: Props) {
 
       {depositPrompt && (
         <DepositReflectPrompt
-          depositKrw={depositPrompt.currentDeposit}
+          deposit={depositPrompt.currentDeposit}
           amount={depositPrompt.amount}
           txType={depositPrompt.txType}
           className="rounded-2xl p-4"

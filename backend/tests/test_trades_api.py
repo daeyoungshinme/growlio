@@ -277,6 +277,58 @@ class TestTradeCrud:
         assert trade.notes is None
         assert trade.qty == 10  # 필수 필드의 null은 "변경 없음"
 
+    def test_create_keeps_usd_price(self, client_ctx):
+        """달러로 적은 해외 단가를 남겨야 수정 창이 달러로 다시 연다(plans/266)."""
+        client, _, db = client_ctx
+        db.scalar = AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4()))
+
+        async def fake_refresh(obj):
+            obj.id = uuid.uuid4()
+            obj.created_at = datetime(2026, 10, 2)
+
+        db.refresh = AsyncMock(side_effect=fake_refresh)
+        body = {
+            "account_id": str(uuid.uuid4()),
+            "side": "BUY",
+            "ticker": "AAPL",
+            "market": "NASDAQ",
+            "qty": 2,
+            "price_krw": 280000,
+            "price_usd": 200.1234,
+            "trade_date": "2026-10-02",
+        }
+        resp = client.post("/api/v1/trades", json=body, headers=AUTH)
+        assert resp.status_code == 201
+        assert db.add.call_args.args[0].price_usd == pytest.approx(200.1234)
+        assert resp.json()["price_usd"] == pytest.approx(200.1234)
+
+    def test_update_krw_price_only_clears_stale_usd(self, client_ctx):
+        """원화 단가만 바꾸면 옛 달러 단가는 다른 값을 가리킨다 — 비운다."""
+        client, user, db = client_ctx
+        trade = _trade(user.id)
+        trade.price_usd = 200
+        db.scalar = AsyncMock(return_value=trade)
+        resp = client.put(f"/api/v1/trades/{trade.id}", json={"price_krw": 300000}, headers=AUTH)
+        assert resp.status_code == 200
+        assert trade.price_usd is None
+
+    def test_update_usd_price_with_krw(self, client_ctx):
+        client, user, db = client_ctx
+        trade = _trade(user.id)
+        trade.price_usd = 200
+        db.scalar = AsyncMock(return_value=trade)
+        body = {"price_krw": 294000, "price_usd": 210}
+        assert client.put(f"/api/v1/trades/{trade.id}", json=body, headers=AUTH).status_code == 200
+        assert (trade.price_krw, trade.price_usd) == (294000, 210)
+
+    def test_update_without_price_keeps_usd(self, client_ctx):
+        client, user, db = client_ctx
+        trade = _trade(user.id)
+        trade.price_usd = 200
+        db.scalar = AsyncMock(return_value=trade)
+        assert client.put(f"/api/v1/trades/{trade.id}", json={"notes": "메모"}, headers=AUTH).status_code == 200
+        assert trade.price_usd == 200
+
     def test_delete_404(self, client_ctx):
         client, _, db = client_ctx
         db.scalar = AsyncMock(return_value=None)

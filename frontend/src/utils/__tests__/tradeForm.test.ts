@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { PeriodTrade } from "@/api/trades";
+import type { PeriodTrade, TradeRecord } from "@/api/trades";
 import {
   autoTradeFee,
   feeRateChange,
@@ -9,6 +9,8 @@ import {
   isSameTradeStock,
   parseFeePct,
   toTradeRecord,
+  krwToUsdPrice,
+  recordEditPrice,
 } from "@/utils/tradeForm";
 import { MAX_TRADE_FEE_PCT } from "@/utils/tradeFee";
 
@@ -110,5 +112,57 @@ describe("tradeForm (plans/261 C2)", () => {
       region: "DOMESTIC",
       pct: null,
     });
+  });
+});
+
+describe("recordEditPrice", () => {
+  const base = {
+    id: "t1",
+    account_id: "a",
+    side: "BUY",
+    ticker: "AAPL",
+    market: "NASDAQ",
+    name: "Apple",
+    qty: 1,
+    price_krw: 280_000,
+    fee: null,
+    trade_date: "2026-10-01",
+    notes: null,
+    created_at: "",
+  } satisfies TradeRecord;
+
+  it("달러로 적은 해외 기록은 그 달러 단가로 연다", () => {
+    expect(recordEditPrice({ ...base, price_usd: 200.5 })).toEqual({
+      price: "200.5",
+      legacyKrw: null,
+    });
+  });
+
+  it("달러 단가가 없는 옛 해외 기록은 원화 단가를 넘겨 창이 환율로 나눈다", () => {
+    expect(recordEditPrice({ ...base, price_usd: null })).toEqual({
+      price: "",
+      legacyKrw: 280_000,
+    });
+    // 토스·메리츠 해외 보유분 시장 "US"도 해외
+    expect(recordEditPrice({ ...base, market: "US" }).legacyKrw).toBe(280_000);
+  });
+
+  it("국내는 원화 그대로", () => {
+    expect(recordEditPrice({ ...base, market: "KOSPI", price_krw: 70_000 })).toEqual({
+      price: "70000",
+      legacyKrw: null,
+    });
+  });
+});
+
+describe("krwToUsdPrice", () => {
+  it("소수 넷째 자리로 나눈다", () => {
+    expect(krwToUsdPrice(280_000, 1400)).toBe(200);
+    expect(krwToUsdPrice(100_000, 1300)).toBe(76.9231);
+  });
+
+  it("환율이 없으면 null", () => {
+    expect(krwToUsdPrice(1000, null)).toBeNull();
+    expect(krwToUsdPrice(1000, 0)).toBeNull();
   });
 });

@@ -25,6 +25,8 @@ vi.mock("../api/trades", () => ({
 vi.mock("../api/assets", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/assets")>()),
   fetchAccountPositions: vi.fn().mockResolvedValue({ positions: [] }),
+  // 지난 날짜 해외 기록을 고칠 때 거래일 환율
+  fetchUsdKrwOn: vi.fn().mockResolvedValue({ usd_krw: 1400, rate_date: "2026-10-01" }),
 }));
 
 vi.mock("../context/ExchangeRateContext", () => ({
@@ -107,7 +109,7 @@ describe("TradeFormModal", () => {
     expect(screen.getByRole("button", { name: "2026-10-05 기록 삭제" })).toBeInTheDocument();
   });
 
-  it("기존 기록을 수정하면 원화 단가 그대로 updateTrade를 호출한다 (해외도 USD 역환산 없음)", async () => {
+  it("달러 단가가 없는 옛 해외 기록은 거래일 환율로 나눈 달러로 열고, 단가를 안 고치면 원화 단가를 그대로 저장한다", async () => {
     vi.mocked(updateTrade)
       .mockReset()
       .mockResolvedValue({} as never);
@@ -135,15 +137,100 @@ describe("TradeFormModal", () => {
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "2026-10-01 기록 수정" }));
-    expect(screen.getByLabelText("단가 (원)")).toHaveValue(280000);
+    await waitFor(() => expect(screen.getByLabelText("단가 (USD)")).toHaveValue(200));
     fireEvent.change(screen.getByLabelText("수량"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "기록 수정" }));
     await waitFor(() => expect(vi.mocked(updateTrade)).toHaveBeenCalled());
     expect(vi.mocked(updateTrade).mock.calls[0]).toEqual([
       "t9",
-      expect.objectContaining({ side: "BUY", qty: 3, price_krw: 280_000, fee: 100 }),
+      expect.objectContaining({
+        side: "BUY",
+        qty: 3,
+        price_krw: 280_000,
+        price_usd: 200,
+        fee: 100,
+      }),
     ]);
     expect(vi.mocked(createTrade)).not.toHaveBeenCalled();
+  });
+
+  it("달러로 적은 해외 기록은 그 달러 단가로 열고, 고친 달러를 거래일 환율로 환산해 저장한다", async () => {
+    vi.mocked(updateTrade)
+      .mockReset()
+      .mockResolvedValue({} as never);
+    vi.mocked(fetchAllTrades).mockResolvedValue([
+      {
+        id: "t8",
+        account_id: "acc-1",
+        side: "BUY",
+        ticker: "AAPL",
+        market: "NASDAQ",
+        name: "Apple",
+        qty: 2,
+        price_krw: 280_000,
+        price_usd: 200.5,
+        fee: null,
+        trade_date: "2026-10-01",
+        notes: null,
+        created_at: "2026-10-01T00:00:00Z",
+      },
+    ]);
+    renderWithProviders(
+      <TradeFormModal
+        accounts={accounts}
+        prefill={{ account_id: "acc-1", ticker: "AAPL", market: "NASDAQ", name: "Apple" }}
+        onClose={() => {}}
+      />,
+    );
+    // 목록도 달러 단가로 보인다
+    expect(await screen.findByText(/\$200\.50/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "2026-10-01 기록 수정" }));
+    expect(screen.getByLabelText("단가 (USD)")).toHaveValue(200.5);
+    fireEvent.change(screen.getByLabelText("단가 (USD)"), { target: { value: "210" } });
+    await screen.findByText(/2026-10-01 종가 환율/);
+    fireEvent.click(screen.getByRole("button", { name: "기록 수정" }));
+    await waitFor(() => expect(vi.mocked(updateTrade)).toHaveBeenCalled());
+    expect(vi.mocked(updateTrade).mock.calls[0]).toEqual([
+      "t8",
+      expect.objectContaining({ price_krw: 294_000, price_usd: 210 }),
+    ]);
+  });
+
+  it("국내 기록은 원화로 고치고 달러 단가를 비운다", async () => {
+    vi.mocked(updateTrade)
+      .mockReset()
+      .mockResolvedValue({} as never);
+    vi.mocked(fetchAllTrades).mockResolvedValue([
+      {
+        id: "t6",
+        account_id: "acc-1",
+        side: "BUY",
+        ticker: "005930",
+        market: "KOSPI",
+        name: "삼성전자",
+        qty: 1,
+        price_krw: 70_000,
+        fee: null,
+        trade_date: "2026-10-01",
+        notes: null,
+        created_at: "2026-10-01T00:00:00Z",
+      },
+    ]);
+    renderWithProviders(
+      <TradeFormModal
+        accounts={accounts}
+        prefill={{ account_id: "acc-1", ticker: "005930", market: "KOSPI", name: "삼성전자" }}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "2026-10-01 기록 수정" }));
+    expect(screen.getByLabelText("단가 (원)")).toHaveValue(70000);
+    fireEvent.click(screen.getByRole("button", { name: "기록 수정" }));
+    await waitFor(() => expect(vi.mocked(updateTrade)).toHaveBeenCalled());
+    expect(vi.mocked(updateTrade).mock.calls[0]![1]).toMatchObject({
+      price_krw: 70_000,
+      price_usd: null,
+    });
   });
 
   const feeRecord = {
@@ -290,7 +377,8 @@ describe("TradeFormModal", () => {
         onClose={onClose}
       />,
     );
-    expect(screen.getByLabelText("단가 (원)")).toHaveValue(280000);
+    // 오늘 거래라 현재 환율(1,400)로 나눈 달러
+    expect(screen.getByLabelText("단가 (USD)")).toHaveValue(200);
     fireEvent.change(screen.getByLabelText("수량"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "기록 수정" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());

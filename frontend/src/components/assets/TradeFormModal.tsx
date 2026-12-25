@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Trash2 } from "lucide-react";
 import Modal, { ModalBody, ModalFooter } from "@/components/common/Modal";
 import ConfirmModal from "@/components/common/ConfirmModal";
-import { updateTradeFeeRate, type AssetAccount } from "@/api/assets";
+import { updateAccount, updateTradeFeeRate, type AssetAccount } from "@/api/assets";
 import {
   confirmEstimates,
   createTrade,
@@ -25,8 +25,18 @@ import { useTradeDateUsdRate } from "@/hooks/useTradeDateUsdRate";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { FORM_LABEL, INPUT_SM } from "@/constants/inputStyles";
 import { TOUCH_TARGET_MIN } from "@/constants/uiSizes";
-import { invalidateTradeData, invalidateTradeFeeRateData } from "@/utils/queryInvalidation";
-import { convertUsdToKrw, fmtFxRate, fmtKrwPrice, localToday } from "@/utils/format";
+import {
+  invalidateAccountData,
+  invalidateTradeData,
+  invalidateTradeFeeRateData,
+} from "@/utils/queryInvalidation";
+import {
+  asksTradeDepositReflect,
+  tradeCashChange,
+  tradeCashUsd,
+  type TradeCashInput,
+} from "@/utils/tradeCash";
+import { convertUsdToKrw, fmtFxRate, fmtKrwPrice, fmtUsdPrice, localToday } from "@/utils/format";
 import { extractErrorMessage } from "@/utils/error";
 import { toConfirmItem } from "@/utils/periodTrades";
 import { calcSellTax, calcTradeFee, savedTradeFeePct, tradeFeeRegion } from "@/utils/tradeFee";
@@ -37,12 +47,15 @@ import {
   initialTradePrice,
   isOverseasTradeMarket,
   isSameTradeStock,
+  krwToUsdPrice,
   parseFeePct,
+  recordEditPrice,
   toTradeRecord,
   type FeeRateChange,
 } from "@/utils/tradeForm";
 import { toast } from "@/utils/toast";
 import SegmentedControl from "@/components/common/SegmentedControl";
+import DepositReflectPrompt from "./DepositReflectPrompt";
 import TradeFeeField from "./tradeHistory/TradeFeeField";
 import TradeStockField, { type TradeStock } from "./tradeHistory/TradeStockField";
 
@@ -61,6 +74,14 @@ interface Props {
   /** 목록에서 고른 거래 — 추정이면 값을 고쳐 확정하고, 기록이면 바로 수정 모드로 연다 */
   trade?: PeriodTrade | null;
   onClose: () => void;
+}
+
+/** 저장한 매매를 예수금에 반영할지 묻는 값 — 금액은 `currency` 단위 절댓값 */
+interface CashPrompt {
+  accountId: string;
+  currency: "KRW" | "USD";
+  amount: number;
+  txType: "DEPOSIT" | "WITHDRAWAL";
 }
 
 const SIDE_OPTIONS: { value: TradeSide; label: string }[] = [
@@ -87,7 +108,10 @@ export default function TradeFormModal({
     prefill ? { ticker: prefill.ticker, market: prefill.market, name: prefill.name } : null,
   );
   const [qty, setQty] = useState(trade ? String(trade.qty) : "");
-  const [price, setPrice] = useState(initialTradePrice(trade));
+  const initialEditPrice = initialRecord ? recordEditPrice(initialRecord) : null;
+  const [price, setPrice] = useState(initialEditPrice?.price ?? initialTradePrice(trade));
+  // 달러 단가가 없는 옛 해외 기록의 저장된 원화 단가 — 단가 칸을 건드리기 전까지는 이 값을 그대로 저장한다
+  const [legacyKrw, setLegacyKrw] = useState<number | null>(initialEditPrice?.legacyKrw ?? null);
   const [feeDraft, setFeeDraft] = useState(initialFeeDraft(trade));
   // 고친 요율. null이면 계좌에 저장된 요율을 쓴다
   const [feePctDraft, setFeePctDraft] = useState<string | null>(null);
@@ -96,22 +120,81 @@ export default function TradeFormModal({
   const [tradeDate, setTradeDate] = useState(trade?.trade_date ?? localToday());
   const [notes, setNotes] = useState(trade?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
-  // 기존 기록 수정 중이면 그 기록 — 수정 시 단가는 저장된 원화 그대로 다룬다(해외도 USD 역환산 없음)
+  // 기존 기록 수정 중이면 그 기록 — 해외는 달러로 적은 단가 그대로 다시 연다(plans/266)
   const [editing, setEditing] = useState<TradeRecord | null>(initialRecord);
   // 휴지통이 수정 아이콘 바로 옆이라 오탭이 잦다 — 매매 기록은 확인 후 삭제
   const [pendingDelete, setPendingDelete] = useState<TradeRecord | null>(null);
+  // 저장한 매매를 예수금에 반영할지 — 수기 계좌만 묻는다
+  const [cashPrompt, setCashPrompt] = useState<CashPrompt | null>(null);
+  // 한 건만 고치거나 확정하러 연 창이면 답한 뒤 닫는다
+  const [closeAfterPrompt, setCloseAfterPrompt] = useState(false);
   // 매수 → 매도로 바꿀 때 고른 종목이 보유 종목인지 바로 가리도록 구분과 무관하게 받아 둔다
   const holdings = useAccountPositionsQuery(accountId, !prefill);
 
   const overseas = stock ? isOverseasTradeMarket(stock.market) : false;
-  // 추정은 채운 단가의 통화를 따른다
+  // 추정은 채운 단가의 통화를 따른다. 기록은 새로 적든 고치든 해외면 달러
   const priceInUsd = estimate
     ? estimate.price_usd != null || (estimate.price_estimated && overseas)
-    : overseas && !editing;
+    : overseas;
   // 해외 단가는 거래일 환율(지난 날짜면 그날 종가)로 원화 환산한다 (plans/156)
   const tradeFx = useTradeDateUsdRate(tradeDate, priceInUsd, rate);
 
-  const priceKrw = priceInUsd ? convertUsdToKrw(Number(price), tradeFx.rate) : Number(price);
+  const legacyUsd = legacyKrw != null ? krwToUsdPrice(legacyKrw, tradeFx.rate) : null;
+  // 단가 칸에 보이는 값 — 옛 기록은 저장된 원화를 거래일 환율로 나눈 달러
+  const priceInput = legacyKrw != null ? (legacyUsd != null ? String(legacyUsd) : "") : price;
+  const priceKrw =
+    legacyKrw ?? (priceInUsd ? convertUsdToKrw(Number(price), tradeFx.rate) : Number(price));
+  // 함께 저장할 달러 단가 원본 — 원화로 적은 단가면 없다
+  const priceUsd = priceInUsd && priceInput !== "" ? Number(priceInput) : null;
+  const changePrice = (v: string) => {
+    setLegacyKrw(null);
+    setPrice(v);
+  };
+  const reflectable = asksTradeDepositReflect(accounts.find((a) => a.id === accountId));
+  // 해외 매매는 달러 예수금에 반영한다 — 원화 단가를 만든 거래일 환율로 되돌려야 원래 달러 금액이 된다
+  // (원화로 저장된 기록을 고칠 때도 같은 환율). tradeFx와 같은 쿼리라 따로 요청하지 않는다
+  const cashFx = useTradeDateUsdRate(tradeDate, overseas && reflectable, rate);
+
+  const buildCashPrompt = (
+    previous: TradeCashInput | null,
+    next: TradeCashInput,
+  ): CashPrompt | null => {
+    if (!reflectable) return null;
+    const krw = tradeCashChange(previous, next);
+    const amount = overseas ? tradeCashUsd(krw, cashFx.rate) : krw;
+    if (!amount) return null;
+    return {
+      accountId,
+      currency: overseas ? "USD" : "KRW",
+      amount: Math.abs(amount),
+      txType: amount < 0 ? "WITHDRAWAL" : "DEPOSIT",
+    };
+  };
+
+  // 한 건을 고치러 연 창은 저장하면 할 일이 끝난다 — 물을 게 남았으면 답할 때까지 둔다
+  const finishSingle = (prompt: CashPrompt | null) => {
+    if (!prompt) {
+      onClose();
+      return;
+    }
+    setCashPrompt(prompt);
+    setCloseAfterPrompt(true);
+  };
+
+  const answerCashPrompt = (next: number | null) => {
+    const p = cashPrompt;
+    setCashPrompt(null);
+    if (p && next !== null) {
+      void updateAccount(
+        p.accountId,
+        p.currency === "USD" ? { deposit_usd: next } : { deposit_krw: next },
+      )
+        .then(() => void invalidateAccountData(qc))
+        .catch((e) => toast(extractErrorMessage(e, "예수금 반영에 실패했습니다"), "error"));
+    }
+    if (closeAfterPrompt) onClose();
+  };
+  const promptAccount = cashPrompt ? accounts.find((a) => a.id === cashPrompt.accountId) : null;
 
   const feeRegion = stock ? tradeFeeRegion(stock.market) : null;
   const savedFeePct = feeRegion
@@ -152,14 +235,20 @@ export default function TradeFormModal({
   };
 
   const createMut = useMutation({
-    mutationFn: ({ data }: { data: TradeCreate; feeRate: FeeRateChange | null }) =>
-      createTrade(data),
-    onSuccess: (_, { feeRate }) => {
+    mutationFn: ({
+      data,
+    }: {
+      data: TradeCreate;
+      feeRate: FeeRateChange | null;
+      cash: CashPrompt | null;
+    }) => createTrade(data),
+    onSuccess: (_, { feeRate, cash }) => {
       saveFeeRate(feeRate);
       void invalidateTradeData(qc);
       toast("매매 기록을 저장했습니다", "success");
+      setCashPrompt(cash);
       setQty("");
-      setPrice("");
+      changePrice("");
       setFeeDraft(null);
       setNotes("");
     },
@@ -168,7 +257,7 @@ export default function TradeFormModal({
 
   const resetFields = () => {
     setQty("");
-    setPrice("");
+    changePrice("");
     setFeeDraft(null);
     setNotes("");
     setSide(defaultSide);
@@ -181,7 +270,9 @@ export default function TradeFormModal({
     setError(null);
     setSide(r.side);
     setQty(String(r.qty));
-    setPrice(String(r.price_krw));
+    const p = recordEditPrice(r);
+    setPrice(p.price);
+    setLegacyKrw(p.legacyKrw);
     setFeeDraft(r.fee != null ? String(r.fee) : "");
     setTradeDate(r.trade_date);
     setNotes(r.notes ?? "");
@@ -201,7 +292,7 @@ export default function TradeFormModal({
     // 다른 종목에 적던 수량·단가가 남지 않게 비운다. 구분은 보이던 대로 둔다
     if (stock) {
       setQty("");
-      setPrice("");
+      changePrice("");
       setFeeDraft(null);
       setNotes("");
       setTradeDate(localToday());
@@ -238,28 +329,44 @@ export default function TradeFormModal({
   };
 
   const updateMut = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: TradeUpdate; feeRate: FeeRateChange | null }) =>
-      updateTrade(id, data),
-    onSuccess: (_, { feeRate }) => {
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: TradeUpdate;
+      feeRate: FeeRateChange | null;
+      cash: CashPrompt | null;
+    }) => updateTrade(id, data),
+    onSuccess: (_, { feeRate, cash }) => {
       saveFeeRate(feeRate);
       void invalidateTradeData(qc);
       toast("매매 기록을 수정했습니다", "success");
       // 목록에서 이 기록을 고치러 연 창이면 할 일이 끝났다
-      if (initialRecord) onClose();
-      else cancelEdit();
+      if (initialRecord) finishSingle(cash);
+      else {
+        cancelEdit();
+        setCashPrompt(cash);
+      }
     },
     onError: (e) => setError(extractErrorMessage(e, "수정에 실패했습니다")),
   });
 
   const confirmMut = useMutation({
-    mutationFn: ({ items }: { items: EstimateConfirmItem[]; feeRate: FeeRateChange | null }) =>
-      confirmEstimates(items),
-    onSuccess: ({ created }, { feeRate }) => {
+    mutationFn: ({
+      items,
+    }: {
+      items: EstimateConfirmItem[];
+      feeRate: FeeRateChange | null;
+      cash: CashPrompt | null;
+    }) => confirmEstimates(items),
+    onSuccess: ({ created }, { feeRate, cash }) => {
       if (created) saveFeeRate(feeRate);
       void invalidateTradeData(qc);
       if (created) toast("매매 기록으로 확정했습니다", "success");
       else toast("이미 확정했거나 바뀐 추정입니다. 목록을 다시 확인해주세요", "error");
-      onClose();
+      // 확정되지 않았으면 예수금에 반영할 매매도 없다
+      finishSingle(created ? cash : null);
     },
     onError: (e) => setError(extractErrorMessage(e, "확정에 실패했습니다")),
   });
@@ -300,7 +407,7 @@ export default function TradeFormModal({
       ticker: stock?.ticker ?? "",
       market: stock?.market ?? "",
       qty: qty === "" ? undefined : Number(qty),
-      price_krw: price === "" ? undefined : priceKrw,
+      price_krw: priceInput === "" ? undefined : priceKrw,
       fee: fee === "" ? undefined : Number(fee),
       trade_date: tradeDate,
       notes: notes || undefined,
@@ -316,8 +423,16 @@ export default function TradeFormModal({
     if (estimate) {
       const { qty: q, price_krw, fee: f, trade_date, notes: n } = parsed.data;
       // 비운 수수료는 null로 — 빼고 보내면 서버가 계좌 요율로 다시 채운다
-      const item = { ...toConfirmItem(estimate), qty: q, price_krw, trade_date, notes: n };
-      confirmMut.mutate({ items: [{ ...item, fee: f ?? null }], feeRate });
+      const item = {
+        ...toConfirmItem(estimate),
+        qty: q,
+        price_krw,
+        price_usd: priceUsd ?? undefined,
+        trade_date,
+        notes: n,
+      };
+      const cash = buildCashPrompt(null, { side, qty: q, price_krw, fee: f });
+      confirmMut.mutate({ items: [{ ...item, fee: f ?? null }], feeRate, cash });
       return;
     }
     if (editing) {
@@ -325,12 +440,25 @@ export default function TradeFormModal({
       updateMut.mutate({
         id: editing.id,
         // 비운 수수료·메모는 null로 보내야 기존 값이 지워진다(undefined면 JSON에서 빠져 유지됨)
-        data: { side: s2, qty: q, price_krw, fee: f ?? null, trade_date, notes: n ?? null },
+        data: {
+          side: s2,
+          qty: q,
+          price_krw,
+          price_usd: priceUsd,
+          fee: f ?? null,
+          trade_date,
+          notes: n ?? null,
+        },
         feeRate,
+        cash: buildCashPrompt(editing, { side: s2, qty: q, price_krw, fee: f }),
       });
       return;
     }
-    createMut.mutate({ data: { ...parsed.data, name: stock?.name ?? "" }, feeRate });
+    createMut.mutate({
+      data: { ...parsed.data, price_usd: priceUsd ?? undefined, name: stock?.name ?? "" },
+      feeRate,
+      cash: buildCashPrompt(null, parsed.data),
+    });
   };
 
   return (
@@ -415,16 +543,24 @@ export default function TradeFormModal({
                 inputMode="decimal"
                 min="0"
                 step="any"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
+                value={priceInput}
+                onChange={(e) => changePrice(e.target.value)}
                 className={`${INPUT_SM} w-full`}
               />
-              {priceInUsd && price !== "" && (
+              {legacyKrw != null ? (
+                // 달러 단가를 남기기 전에 적은 기록 — 고치지 않으면 원화 단가는 그대로다
                 <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
-                  {tradeFx.rate
-                    ? `≈ ${fmtKrwPrice(convertUsdToKrw(Number(price), tradeFx.rate))} (${tradeFx.basis} ${fmtFxRate(tradeFx.rate)})`
-                    : tradeFx.basis}
+                  {`저장된 ${fmtKrwPrice(legacyKrw)}을 ${tradeFx.basis}${tradeFx.rate ? ` ${fmtFxRate(tradeFx.rate)}` : ""}로 나눈 값`}
                 </p>
+              ) : (
+                priceInUsd &&
+                price !== "" && (
+                  <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
+                    {tradeFx.rate
+                      ? `≈ ${fmtKrwPrice(priceKrw)} (${tradeFx.basis} ${fmtFxRate(tradeFx.rate)})`
+                      : tradeFx.basis}
+                  </p>
+                )
               )}
             </div>
             <div className="col-span-2">
@@ -502,7 +638,8 @@ export default function TradeFormModal({
                       {r.side === "BUY" ? "매수" : "매도"}
                     </span>{" "}
                     <span className="text-gray-600 dark:text-gray-300">
-                      {r.qty.toLocaleString("ko-KR")}주 × {fmtKrwPrice(r.price_krw)}
+                      {r.qty.toLocaleString("ko-KR")}주 ×{" "}
+                      {r.price_usd != null ? fmtUsdPrice(r.price_usd) : fmtKrwPrice(r.price_krw)}
                     </span>
                     <p className="text-xs text-gray-400 dark:text-gray-500">{r.trade_date}</p>
                   </div>
@@ -532,25 +669,43 @@ export default function TradeFormModal({
           </div>
         )}
       </ModalBody>
-      <ModalFooter>
-        {editing && !initialRecord && (
+      {cashPrompt && (
+        // 본문 스크롤 밖 — 하단 저장 버튼을 누른 자리에서 바로 보인다
+        <DepositReflectPrompt
+          deposit={
+            (cashPrompt.currency === "USD"
+              ? promptAccount?.deposit_usd
+              : promptAccount?.deposit_krw) ?? 0
+          }
+          amount={cashPrompt.amount}
+          txType={cashPrompt.txType}
+          currency={cashPrompt.currency}
+          className="shrink-0 mx-6 mb-3 rounded-lg p-3"
+          onApply={(next) => answerCashPrompt(next)}
+          onSkip={() => answerCashPrompt(null)}
+        />
+      )}
+      {!closeAfterPrompt && (
+        <ModalFooter>
+          {editing && !initialRecord && (
+            <button
+              type="button"
+              onClick={cancelEdit}
+              className={`${TOUCH_TARGET_MIN} flex-1 px-5 py-2 rounded-lg text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300`}
+            >
+              수정 취소
+            </button>
+          )}
           <button
-            type="button"
-            onClick={cancelEdit}
-            className={`${TOUCH_TARGET_MIN} flex-1 px-5 py-2 rounded-lg text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300`}
+            type="submit"
+            form={formId}
+            disabled={isSaving}
+            className={`${TOUCH_TARGET_MIN} flex-1 bg-blue-600 text-white px-5 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors`}
           >
-            수정 취소
+            {isSaving ? "저장 중..." : estimate ? "확정" : editing ? "기록 수정" : "기록 추가"}
           </button>
-        )}
-        <button
-          type="submit"
-          form={formId}
-          disabled={isSaving}
-          className={`${TOUCH_TARGET_MIN} flex-1 bg-blue-600 text-white px-5 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors`}
-        >
-          {isSaving ? "저장 중..." : estimate ? "확정" : editing ? "기록 수정" : "기록 추가"}
-        </button>
-      </ModalFooter>
+        </ModalFooter>
+      )}
       {pendingDelete && (
         <ConfirmModal
           message={`${pendingDelete.trade_date} ${pendingDelete.name} ${pendingDelete.side === "BUY" ? "매수" : "매도"} ${pendingDelete.qty.toLocaleString("ko-KR")}주 기록을 삭제할까요? 삭제하면 되돌릴 수 없어요.`}

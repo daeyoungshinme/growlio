@@ -234,7 +234,14 @@ def subtract_records(
     loose: list[TimelineTrade] = []
     for r in sorted(records, key=lambda r: r.trade_date):
         t = TimelineTrade(
-            key_of(r), r.side, r.trade_date, float(r.qty), float(r.price_krw), fee=float(r.fee or 0), record=r
+            key_of(r),
+            r.side,
+            r.trade_date,
+            float(r.qty),
+            float(r.price_krw),
+            price_usd=float(r.price_usd) if getattr(r, "price_usd", None) else None,
+            fee=float(r.fee or 0),
+            record=r,
         )
         t.estimated_on = r.estimated_on
         prev = _state_before(series, t.key, t.estimated_on or t.on)

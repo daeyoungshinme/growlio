@@ -499,6 +499,25 @@ async def test_confirm_without_rate_fills_tax_only_and_buy_stays_empty(account):
     assert saved.fee is None
 
 
+async def test_confirm_keeps_usd_price_only_with_edited_price(account):
+    """고친 단가를 보내면 화면의 달러 단가를 남기고, 원화 단가만 보내면 달러 단가를 남기지 않는다(plans/266)."""
+    _, [saved] = await _confirm(account, [], _item(account, "BUY", BUY_DAY, price_krw=294_000, price_usd=210))
+    assert (saved.price_krw, saved.price_usd) == (294_000, 210)
+    _, [saved] = await _confirm(account, [], _item(account, "BUY", BUY_DAY, price_krw=81_000))
+    assert saved.price_usd is None
+    # 국내 추정은 역산한 달러 단가가 없다
+    _, [saved] = await _confirm(account, [], _item(account, "BUY", BUY_DAY))
+    assert saved.price_usd is None
+
+
+async def test_record_usd_price_shows_in_trades(account):
+    record = _trade("BUY", 2, 280_000, BUY_DAY, ticker="AAPL", market="NASDAQ", name="Apple", price_usd=200)
+    record.account_id = account.id
+    out = await get_period_purchases(_db(account, [record]), uuid.uuid4(), START, END, TODAY)
+    row = next(t for t in out["trades"] if t["trade_id"] == record.id)
+    assert row["price_usd"] == 200
+
+
 async def test_confirm_overseas_sell_uses_overseas_rate(account):
     """토스·메리츠 해외 보유분의 시장은 "US"다."""
     account.trade_fee_pct_domestic, account.trade_fee_pct_overseas = 5, 0.25

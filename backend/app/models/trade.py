@@ -38,6 +38,8 @@ class TradeRecord(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     qty: Mapped[float] = mapped_column(Numeric(18, 4), nullable=False)
     price_krw: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)  # 항상 KRW (해외는 프론트 환산)
+    # 달러로 적은 해외 단가 원본(표시·수정용) — 계산은 price_krw만. 원화로 적었거나 옛 기록이면 NULL
+    price_usd: Mapped[float | None] = mapped_column(Numeric(18, 4), nullable=True)
     fee: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     trade_date: Mapped[date] = mapped_column(Date, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)

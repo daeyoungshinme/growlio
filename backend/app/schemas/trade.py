@@ -17,19 +17,23 @@ class TradeCreate(BaseModel):
     name: str = Field(default="", max_length=200)
     qty: float = Field(gt=0, le=1_000_000_000)
     price_krw: PositiveAmount
+    # 달러로 적은 단가 원본 — 수정 창이 달러로 다시 연다. 계산은 price_krw만
+    price_usd: PositiveAmount | None = None
     fee: NonNegativeAmount | None = None
     trade_date: NotFutureDate
     notes: str | None = Field(default=None, max_length=500)
 
 
 # 수정 시 명시적 null로 비울 수 있는 선택 필드 — 나머지(side·qty·price_krw·trade_date)의 null은 "변경 없음"
-TRADE_CLEARABLE_FIELDS = frozenset({"fee", "notes"})
+TRADE_CLEARABLE_FIELDS = frozenset({"fee", "notes", "price_usd"})
 
 
 class TradeUpdate(BaseModel):
     side: TradeSide | None = None
     qty: float | None = Field(default=None, gt=0, le=1_000_000_000)
     price_krw: PositiveAmount | None = None
+    # price_krw만 보내고 이것을 빼면 옛 달러 단가가 남아 다른 값을 가리킨다 — 라우터가 비운다
+    price_usd: PositiveAmount | None = None
     fee: NonNegativeAmount | None = None
     trade_date: NotFutureDate | None = None
     notes: str | None = Field(default=None, max_length=500)
@@ -49,6 +53,7 @@ class EstimateConfirmItem(BaseModel):
     trade_date: NotFutureDate | None = None
     qty: float | None = Field(default=None, gt=0, le=1_000_000_000)
     price_krw: PositiveAmount | None = None
+    price_usd: PositiveAmount | None = None
     fee: NonNegativeAmount | None = None
     notes: str | None = Field(default=None, max_length=500)
 
@@ -76,6 +81,7 @@ class TradeResponse(BaseModel):
     name: str
     qty: float
     price_krw: float
+    price_usd: float | None = None
     fee: float | None
     trade_date: date
     notes: str | None

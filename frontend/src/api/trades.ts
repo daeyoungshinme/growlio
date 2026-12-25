@@ -14,6 +14,8 @@ export interface TradeRecord {
   qty: number;
   /** 항상 KRW — 해외 종목은 USD × 환율로 환산해 전송 */
   price_krw: number;
+  /** 달러로 적은 해외 단가 원본(수정 창 표시용) — 원화로 적었거나 옛 기록이면 null */
+  price_usd?: number | null;
   fee: number | null;
   trade_date: string;
   notes: string | null;
@@ -28,15 +30,18 @@ export interface TradeCreate {
   name?: string;
   qty: number;
   price_krw: number;
+  /** 달러로 적은 단가 원본 — 계산은 price_krw만 */
+  price_usd?: number;
   fee?: number;
   trade_date: string;
   notes?: string;
 }
 
-/** fee·notes는 null을 보내면 비운다(키를 빼면 기존 값 유지) */
+/** fee·notes·price_usd는 null을 보내면 비운다(키를 빼면 기존 값 유지). price_krw만 보내면 서버가 price_usd를 비운다 */
 export type TradeUpdate = Partial<
   Pick<TradeCreate, "side" | "qty" | "price_krw" | "trade_date">
 > & {
+  price_usd?: number | null;
   fee?: number | null;
   notes?: string | null;
 };
@@ -147,6 +152,8 @@ export interface EstimateConfirmItem {
   trade_date?: string;
   qty?: number;
   price_krw?: number;
+  /** price_krw와 함께 보낼 때만 저장된다 */
+  price_usd?: number;
   /** 매도에서 빼면 서버가 계좌 수수료율 + 거래세로 계산, null이면 비움 */
   fee?: number | null;
   notes?: string;
