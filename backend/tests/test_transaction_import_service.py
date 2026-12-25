@@ -149,8 +149,53 @@ class TestMonthlyInterest:
             (date(2026, 12, 2), 3000.0),
         ]
         assert (result.created, years) == (3, {2026})
+        # 달러 이자는 원래 달러 합계도 남긴다 — 화면이 달러로 보인다(plans/265)
+        assert sorted((t.amount, t.amount_usd) for t in txs if t.transaction_date == date(2026, 12, 2)) == [
+            (1221.22, 0.91),
+            (3000.0, None),
+        ]
         ledgers = sorted(a.broker_key for a in added if a.__class__.__name__ == "BrokerTransactionImport")
         assert ledgers == ["interest-month:2026-11:KRW", "interest-month:2026-12:KRW", "interest-month:2026-12:USD"]
+
+
+class TestAmountUsd:
+    async def test_usd_dividend_keeps_original_amount_and_krw_does_not(self, make_account):
+        account = make_account(tx_import_enabled=True, tx_import_since=date(2026, 12, 1))
+        db = MagicMock()
+        db.execute = AsyncMock(return_value=MagicMock(scalars=lambda: MagicMock(all=lambda: [])))
+        db.flush = AsyncMock()
+        added: list = []
+        db.add = added.append
+        events = [
+            _event(kind="DIVIDEND", currency="USD", amount=12.34, fx_rate=1400.0, ticker="SCHD", broker_key="a"),
+            _event(kind="DEPOSIT", amount=50000.0, broker_key="b"),
+        ]
+        with (
+            patch.object(svc, "today_kst", return_value=date(2026, 12, 8)),
+            patch.object(svc, "resolve_dividend_ticker", AsyncMock(return_value=("SCHD", "SCHD"))),
+            patch.object(svc, "_find_match", AsyncMock(return_value=None)),
+        ):
+            result, _ = await svc.apply_cash_events(db, account, events, None)
+        txs = {t.transaction_type: t for t in added if t.__class__.__name__ == "Transaction"}
+        assert result.created == 2
+        assert (txs["DIVIDEND"].amount, txs["DIVIDEND"].amount_usd) == (17276.0, 12.34)
+        assert txs["DEPOSIT"].amount_usd is None
+
+    async def test_second_same_day_usd_dividend_adds_to_both_amounts(self, make_account):
+        account = make_account(tx_import_enabled=True, tx_import_since=date(2026, 12, 1))
+        db = MagicMock()
+        db.execute = AsyncMock(return_value=MagicMock(scalars=lambda: MagicMock(all=lambda: [])))
+        db.flush = AsyncMock()
+        db.add = MagicMock()
+        first = MagicMock(source="BROKER", amount=14000.0, amount_usd=10.0, transaction_date=date(2026, 12, 3))
+        event = _event(kind="DIVIDEND", currency="USD", amount=2.5, fx_rate=1400.0, ticker="SCHD", broker_key="b")
+        with (
+            patch.object(svc, "today_kst", return_value=date(2026, 12, 8)),
+            patch.object(svc, "resolve_dividend_ticker", AsyncMock(return_value=("SCHD", "SCHD"))),
+            patch.object(svc, "_find_match", AsyncMock(return_value=first)),
+        ):
+            await svc.apply_cash_events(db, account, [event], None)
+        assert (first.amount, first.amount_usd) == (17500.0, 12.5)
 
 
 class TestImportAccount:

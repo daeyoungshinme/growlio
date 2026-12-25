@@ -4,10 +4,10 @@ import { ChevronRight } from "lucide-react";
 import { fetchTransactions } from "@/api/transactions";
 import { QUERY_KEYS } from "@/constants/queryKeys";
 import { STALE_TIME } from "@/constants/queryConfig";
-import { TX_COLORS, TX_LABELS } from "@/constants/transaction";
+import { TX_COLORS, TX_LABELS, fmtTxAmount } from "@/constants/transaction";
 import { TOUCH_TARGET_ROW } from "@/constants/uiSizes";
 import { useInView } from "@/hooks/useInView";
-import { fmtKrw, fmtMonthDay } from "@/utils/format";
+import { fmtMonthDay } from "@/utils/format";
 import { assetManagementUrl } from "@/utils/tabUrl";
 
 const RECENT_LIMIT = 3;
@@ -68,7 +68,7 @@ export default function RecentTransactionsCard() {
                 {tx.ticker_name || tx.ticker || tx.notes || ""}
               </span>
               <span className="shrink-0 font-medium text-gray-800 dark:text-gray-200">
-                {fmtKrw(tx.amount)}
+                {fmtTxAmount(tx)}
               </span>
             </li>
           ))}

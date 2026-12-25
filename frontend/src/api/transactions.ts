@@ -6,7 +6,10 @@ export interface Transaction {
   id: string;
   account_id: string | null;
   transaction_type: TxType;
+  /** 언제나 원화 — 합계·수익률은 이것만 쓴다 */
   amount: number;
+  /** 달러로 들어온 거래의 원래 금액(plans/265) — 있으면 화면에 달러로 보인다 */
+  amount_usd?: number | null;
   fee: number | null;
   transaction_date: string;
   ticker: string | null;
@@ -22,6 +25,7 @@ export interface TransactionCreate {
   account_id?: string;
   transaction_type: TxType;
   amount: number;
+  amount_usd?: number;
   fee?: number;
   transaction_date: string;
   ticker?: string;
@@ -59,8 +63,9 @@ export const createTransaction = (data: TransactionCreate) =>
 
 /** 수정 — null은 "지움"이다(undefined는 전송되지 않아 기존 값 유지) */
 export type TransactionUpdate = Partial<
-  Omit<TransactionCreate, "fee" | "ticker" | "ticker_name" | "notes">
+  Omit<TransactionCreate, "amount_usd" | "fee" | "ticker" | "ticker_name" | "notes">
 > & {
+  amount_usd?: number | null;
   fee?: number | null;
   ticker?: string | null;
   ticker_name?: string | null;

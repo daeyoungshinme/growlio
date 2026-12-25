@@ -219,6 +219,8 @@ class Transaction(Base):
     # DEPOSIT | WITHDRAWAL | DIVIDEND | INTEREST (INTEREST는 금융소득 집계 전용 — 수익률 입출금 흐름 제외)
     transaction_type: Mapped[str] = mapped_column(String(20), nullable=False)
     amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    # 달러로 들어온 거래의 원래 금액(표시용, plans/265). 집계·수익률은 언제나 원화 `amount`만 쓴다
+    amount_usd: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     transaction_date: Mapped[date] = mapped_column(Date, nullable=False)
     ticker: Mapped[str | None] = mapped_column(String(50))
     # 배당 종목명(표시용) — ticker는 종목코드. 판 종목도 이름이 남게 입력 당시 이름을 저장한다(plans/186)

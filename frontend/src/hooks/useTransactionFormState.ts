@@ -59,7 +59,9 @@ export function useTransactionFormState(accountId: string) {
     });
     setTickerDirect(!!tx.ticker);
     setTickerQuery(tx.ticker_name || tx.ticker || "");
-    usd.reset();
+    // 달러 입력 칸은 배당에만 있다 — 다른 유형의 달러 거래는 원화 칸으로 고치고, 서버가 바뀐 금액이면 달러를 지운다
+    if (tx.transaction_type === "DIVIDEND" && tx.amount_usd) usd.startUsd(tx.amount_usd);
+    else usd.reset();
     clearTickerSuggestions();
     setShowTickerSuggestions(false);
   };
@@ -102,6 +104,7 @@ export function useTransactionFormState(accountId: string) {
     amountUsd: usd.amountUsd,
     usdRate: usd.usdRate,
     usdConversionError: usd.conversionError,
+    amountUsdField: usd.amountUsdField,
     tickerDirect,
     setTickerDirect,
     tickerQuery,

@@ -38,6 +38,7 @@ import {
   TOUCH_TARGET_MIN_MOBILE_ONLY,
 } from "@/constants/uiSizes";
 import { extractErrorMessage } from "@/utils/error";
+import TxAmountText from "./TxAmountText";
 
 interface Props {
   accounts: AssetAccount[];
@@ -320,7 +321,7 @@ export default function TransactionHistoryTab({ accounts }: Props) {
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <p className="font-semibold text-gray-900 dark:text-gray-50 text-sm">
-                          {fmtKrw(tx.amount)}
+                          <TxAmountText tx={tx} />
                         </p>
                         <button
                           onClick={() => startEdit(tx)}
@@ -416,7 +417,7 @@ export default function TransactionHistoryTab({ accounts }: Props) {
                             )}
                           </td>
                           <td className="px-3 py-3 text-right font-semibold text-gray-900 dark:text-gray-50 whitespace-nowrap">
-                            {fmtKrw(tx.amount)}
+                            <TxAmountText tx={tx} />
                           </td>
                           <td className="px-3 py-3 text-gray-500 dark:text-gray-400 text-xs min-w-[130px] break-keep wrap-anywhere">
                             {tx.account_id ? (accountMap[tx.account_id] ?? "—") : "—"}

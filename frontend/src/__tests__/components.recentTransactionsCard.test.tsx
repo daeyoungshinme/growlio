@@ -60,6 +60,23 @@ describe("RecentTransactionsCard", () => {
     expect(screen.queryByText("402970")).not.toBeInTheDocument();
   });
 
+  it("달러로 들어온 거래는 달러로, 원화 거래는 원화로 보인다", async () => {
+    vi.mocked(fetchTransactions).mockResolvedValue([
+      tx({
+        id: "usd",
+        transaction_type: "DIVIDEND",
+        ticker: "SCHD",
+        amount: 17_276,
+        amount_usd: 12.34,
+      }),
+      tx({ id: "krw", transaction_type: "DIVIDEND", ticker: "005930", amount: 7_344 }),
+    ]);
+    renderCard();
+    expect(await screen.findByText("$12.34")).toBeInTheDocument();
+    expect(screen.queryByText(/만원/)).not.toBeInTheDocument();
+    expect(screen.getByText("7,344원")).toBeInTheDocument();
+  });
+
   it("기록이 없으면 기록을 권하는 문구", async () => {
     vi.mocked(fetchTransactions).mockResolvedValue([]);
     renderCard();

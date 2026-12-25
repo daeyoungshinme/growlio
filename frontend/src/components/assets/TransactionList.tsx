@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Pencil, Trash2 } from "lucide-react";
 import { Transaction, TransactionCreate } from "@/api/transactions";
-import { fmtKrw } from "@/utils/format";
 import {
   TX_LABELS,
   TX_COLORS,
@@ -13,6 +12,7 @@ import {
 import { TOUCH_HEIGHT_MIN, TOUCH_TARGET_MIN } from "@/constants/uiSizes";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import { useIsSmUp } from "@/hooks/useMediaQuery";
+import TxAmountText from "./TxAmountText";
 
 // 모바일 카드 뷰는 페이지 스크롤 안에 있어 가상화 대신 나눠 그린다 — 전체를 한 번에 그리면
 // 수백 건일 때 탭 전환마다 카드 수백 개를 만들었다
@@ -127,7 +127,7 @@ export function TransactionList({
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <p className="font-semibold text-gray-900 dark:text-gray-50 text-sm">
-                    {fmtKrw(tx.amount)}
+                    <TxAmountText tx={tx} />
                   </p>
                   <button
                     onClick={() => onEdit(tx)}
@@ -219,7 +219,7 @@ export function TransactionList({
                       )}
                     </td>
                     <td className="px-3 py-3 text-right font-semibold text-gray-900 dark:text-gray-50 whitespace-nowrap">
-                      {fmtKrw(tx.amount)}
+                      <TxAmountText tx={tx} />
                     </td>
                     <td className="px-3 py-3 text-gray-500 dark:text-gray-400 text-xs">
                       <div className="max-w-[100px] truncate">{tx.notes || "—"}</div>
