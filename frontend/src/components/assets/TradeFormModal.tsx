@@ -33,7 +33,7 @@ import {
 import {
   asksTradeDepositReflect,
   tradeCashChange,
-  tradeCashUsd,
+  tradeCashUsdChange,
   type TradeCashInput,
 } from "@/utils/tradeCash";
 import { convertUsdToKrw, fmtFxRate, fmtKrwPrice, fmtUsdPrice, localToday } from "@/utils/format";
@@ -154,14 +154,21 @@ export default function TradeFormModal({
   // 해외 매매는 달러 예수금에 반영한다 — 원화 단가를 만든 거래일 환율로 되돌려야 원래 달러 금액이 된다
   // (원화로 저장된 기록을 고칠 때도 같은 환율). tradeFx와 같은 쿼리라 따로 요청하지 않는다
   const cashFx = useTradeDateUsdRate(tradeDate, overseas && reflectable, rate);
+  // 고치는 기록의 원래 거래일 환율 — 수정 전 금액은 그 환율로 달러로 되돌린다(거래일이 같으면 같은 쿼리)
+  const previousCashFx = useTradeDateUsdRate(
+    editing?.trade_date ?? tradeDate,
+    overseas && reflectable && !!editing,
+    rate,
+  );
 
   const buildCashPrompt = (
     previous: TradeCashInput | null,
     next: TradeCashInput,
   ): CashPrompt | null => {
     if (!reflectable) return null;
-    const krw = tradeCashChange(previous, next);
-    const amount = overseas ? tradeCashUsd(krw, cashFx.rate) : krw;
+    const amount = overseas
+      ? tradeCashUsdChange(previous, previousCashFx.rate, next, cashFx.rate)
+      : tradeCashChange(previous, next);
     if (!amount) return null;
     return {
       accountId,

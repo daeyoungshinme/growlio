@@ -39,3 +39,22 @@ export function tradeCashUsd(cashKrw: number, usdKrw: number | null | undefined)
   if (!usdKrw || usdKrw <= 0) return null;
   return Math.round((cashKrw / usdKrw) * 100) / 100;
 }
+
+/**
+ * 해외 매매의 달러 예수금 변화 — 새 기록은 전액, 수정은 차액. 수정 전후를 **각자 거래일 환율**로 달러로 되돌린다.
+ * 원화 차액을 새 거래일 환율 하나로 나누면, 거래일만 바꾼 수정(달러 단가 그대로)도 두 날의 환율 차이만큼
+ * 달러가 바뀐 것처럼 보였다(plans/269 A1). 필요한 환율 중 하나라도 없으면 null
+ */
+export function tradeCashUsdChange(
+  previous: TradeCashInput | null,
+  previousRate: number | null | undefined,
+  next: TradeCashInput,
+  nextRate: number | null | undefined,
+): number | null {
+  const nextUsd = tradeCashUsd(tradeCashKrw(next), nextRate);
+  if (nextUsd === null) return null;
+  if (!previous) return nextUsd;
+  const prevUsd = tradeCashUsd(tradeCashKrw(previous), previousRate);
+  if (prevUsd === null) return null;
+  return Math.round((nextUsd - prevUsd) * 100) / 100;
+}

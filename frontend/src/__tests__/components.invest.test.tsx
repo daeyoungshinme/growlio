@@ -392,7 +392,7 @@ describe("AchievementSection", () => {
     expect(screen.getByText("연말 기준")).toBeDefined();
     expect(screen.getAllByText("2023년").length).toBeGreaterThan(0);
     expect(screen.queryByText("2024년")).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "월별" }));
+    fireEvent.click(screen.getByRole("button", { name: "월별" }));
     expect(screen.getByText("최근 24개월")).toBeDefined();
     expect(screen.getAllByText("2023-02").length).toBeGreaterThan(0);
     expect(screen.queryByText("2099-01")).toBeNull();

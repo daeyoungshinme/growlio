@@ -3,6 +3,7 @@ import type { AssetAccount } from "@/api/assets";
 import {
   asksTradeDepositReflect,
   tradeCashChange,
+  tradeCashUsdChange,
   tradeCashKrw,
   tradeCashUsd,
 } from "@/utils/tradeCash";
@@ -59,5 +60,25 @@ describe("asksTradeDepositReflect", () => {
     expect(asksTradeDepositReflect({ data_source: "MANUAL" } as AssetAccount)).toBe(true);
     expect(asksTradeDepositReflect({ data_source: "KIWOOM_API" } as AssetAccount)).toBe(false);
     expect(asksTradeDepositReflect(undefined)).toBe(false);
+  });
+});
+
+describe("tradeCashUsdChange (plans/269 A1)", () => {
+  const before = { side: "BUY" as const, qty: 2, price_krw: 260_000, fee: 0 }; // 200달러 × 1,300원
+  it("새 기록은 그 거래일 환율로 전액", () => {
+    expect(tradeCashUsdChange(null, null, before, 1300)).toBe(-400);
+  });
+  it("거래일만 바꾼 수정은 0 — 각자 거래일 환율로 되돌린다", () => {
+    const after = { ...before, price_krw: 280_000 }; // 같은 200달러 × 1,400원
+    expect(tradeCashUsdChange(before, 1300, after, 1400)).toBe(0);
+  });
+  it("수량을 바꾸면 달러 차액만", () => {
+    expect(tradeCashUsdChange(before, 1300, { ...before, qty: 3, price_krw: 260_000 }, 1300)).toBe(
+      -200,
+    );
+  });
+  it("환율이 하나라도 없으면 null", () => {
+    expect(tradeCashUsdChange(before, null, before, 1300)).toBeNull();
+    expect(tradeCashUsdChange(null, null, before, null)).toBeNull();
   });
 });
