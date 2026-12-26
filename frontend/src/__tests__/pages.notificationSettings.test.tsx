@@ -136,9 +136,10 @@ describe("NotificationSettingsPage", () => {
   it("목표 달성 알림 토글을 클릭하면 설정을 저장한다", async () => {
     vi.mocked(api.put).mockResolvedValue({ data: {} });
     renderNotificationSettings();
-    // 토글 1개짜리라 접힘 없이 바로 보인다 (docs/plans/67 P1-17)
+    // 리포트·목표 알림 카드 안으로 합쳤다(plans/268 B) — 설정을 받은 뒤(checked) 누른다
+    fireEvent.click(await screen.findByRole("button", { name: /리포트·목표 알림/ }));
     await waitFor(() => {
-      expect(screen.getByText("목표 달성 알림")).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "목표 달성 알림" })).toBeChecked();
     });
     fireEvent.click(screen.getByRole("checkbox", { name: "목표 달성 알림" }));
     await waitFor(() => {
@@ -150,9 +151,9 @@ describe("NotificationSettingsPage", () => {
     vi.mocked(api.put).mockResolvedValue({ data: {} });
     renderNotificationSettings();
     await waitFor(() => {
-      expect(screen.getByText("정기 리포트·요약")).toBeInTheDocument();
+      expect(screen.getByText("리포트·목표 알림")).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: /정기 리포트·요약/ }));
+    fireEvent.click(screen.getByRole("button", { name: /리포트·목표 알림/ }));
     await waitFor(() => {
       expect(screen.getByText("월간 리포트")).toBeInTheDocument();
     });
@@ -165,7 +166,7 @@ describe("NotificationSettingsPage", () => {
   it("추천 비중 변화 알림 토글을 클릭하면 설정을 저장한다", async () => {
     vi.mocked(api.put).mockResolvedValue({ data: {} });
     renderNotificationSettings();
-    fireEvent.click(await screen.findByRole("button", { name: /정기 리포트·요약/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /리포트·목표 알림/ }));
     // mockSettings 로드 전 기본값(false)에서 클릭하는 경합을 피하기 위해 로드 완료(checked) 대기
     await waitFor(() => {
       expect(screen.getByRole("checkbox", { name: "추천 비중 변화 알림" })).toBeChecked();
@@ -189,13 +190,9 @@ describe("NotificationSettingsPage", () => {
     });
   });
 
-  it("시장 모니터링에서 전술 국면 알림 설정 위치(목표 조정 › 전술)로 안내한다 (plans/64 S4)", async () => {
+  it("다른 화면에서 켜는 알림 — 전술 국면 알림은 비중 조정 › 전술로 (plans/64 S4·268 B)", async () => {
     renderNotificationSettings();
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "알림 설정", level: 1 })).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole("button", { name: /시장 모니터링/ }));
-    const link = await screen.findByRole("link", { name: /비중 조정 › 전술에서 설정/ });
+    const link = await screen.findByRole("link", { name: /전술 배분 국면 전환 알림/ });
     expect(decodeURIComponent(link.getAttribute("href") ?? "")).toBe(
       "/rebalancing?rtab=목표 조정&gmode=전술",
     );
@@ -259,10 +256,12 @@ describe("NotificationSettingsPage", () => {
     expect(screen.queryByRole("tab", { name: "발송 이력" })).toBeNull();
   });
 
-  it("적립 화면에서 켜는 알림(낙폭 추매)의 설정 위치를 안내한다 — plans/150 A3", () => {
+  it("다른 화면에서 켜는 알림 — 낙폭 추매·예수금 부족 링크 (plans/150 A3·268 B)", () => {
     renderNotificationSettings();
-    const link = screen.getByRole("link", { name: /낙폭 추매에서 설정/ });
+    const link = screen.getByRole("link", { name: /낙폭 추매 안내/ });
     expect(decodeURI(link.getAttribute("href") ?? "")).toBe("/invest-plan?tab=적립 계획#dip-buy");
+    const shortfall = screen.getByRole("link", { name: /적립 예수금 부족 알림/ });
+    expect(decodeURI(shortfall.getAttribute("href") ?? "")).toBe("/rebalancing?rtab=포트폴리오");
   });
 
   it("NotificationEmailSection에 로그인 이메일과 저장된 알림 이메일을 따로 전달한다", async () => {

@@ -223,6 +223,7 @@ vi.mock("@/components/settings/shared", () => ({
     </div>
   ),
   ConnectedBadge: () => <span data-testid="connected-badge">연결됨</span>,
+  SettingsLinkRow: ({ label }: { label: string }) => <span>{label}</span>,
 }));
 
 vi.mock("@/api/alerts", () => ({

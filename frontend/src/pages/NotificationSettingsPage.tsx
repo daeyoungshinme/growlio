@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { ArrowLeft, Mail, Activity } from "lucide-react";
+import { ArrowLeft, Mail, Activity, TrendingDown, Wallet } from "lucide-react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSwipeTabs } from "@/hooks/useSwipeNavigation";
@@ -20,7 +20,7 @@ import { ExchangeRateAlertSection } from "@/components/settings/ExchangeRateAler
 import { StockPriceAlertSection } from "@/components/settings/StockPriceAlertSection";
 import { MarketSignalAlertSection } from "@/components/settings/MarketSignalAlertSection";
 import { NotificationEmailSection } from "@/components/settings/NotificationEmailSection";
-import { SectionCard } from "@/components/settings/shared";
+import { SectionCard, SettingsLinkRow } from "@/components/settings/shared";
 import { REPORT_ALERT_FIELDS, countEnabled } from "@/utils/notificationAlertGroups";
 import { TOUCH_TARGET_ROW } from "@/constants/uiSizes";
 import { invalidateSettingsData } from "@/utils/queryInvalidation";
@@ -30,7 +30,7 @@ import { isLegacyAlertHistoryTab } from "@/utils/legacyTabRedirect";
 import { settingsQuery } from "@/api/queryOptions";
 import { ALERT_TABS, MARKET_ALERT_SECTION, type AlertTab } from "@/constants/tabs";
 
-/** 설정탭 "알림 설정" 딥링크 진입점 — 카테고리별 그룹(정기 리포트·요약/즉시 알림/시장 모니터링) +
+/** 설정탭 "알림 설정" 딥링크 진입점 — 카테고리별 그룹(리포트·목표 알림/시장 모니터링/다른 화면에서 켜는 알림) +
  * 환율/주가 탭을 별도 라우트로 분리해 `SettingsPage.tsx`의 3중 중첩(SectionCard›
  * CollapsibleCard×3›내부 pill탭)을 완화한다(2026-07-26). */
 export default function NotificationSettingsPage() {
@@ -102,6 +102,7 @@ export default function NotificationSettingsPage() {
     yearEndTaxReminderEnabled,
     recommendationDriftAlertEnabled,
     challengeRemindersEnabled,
+    goalAlertsEnabled,
   ]);
 
   const {
@@ -146,7 +147,7 @@ export default function NotificationSettingsPage() {
 
           <CollapsibleCard
             icon={Mail}
-            title="정기 리포트·요약"
+            title="리포트·목표 알림"
             isOpen={isReportAlertsOpen}
             onToggle={toggleReportAlertsOpen}
             collapsedHint={`${REPORT_ALERT_FIELDS.length}개 중 ${reportAlertsEnabledCount}개 켜짐`}
@@ -188,18 +189,18 @@ export default function NotificationSettingsPage() {
                 onChange={toggleChallengeReminders}
               />
             </div>
-          </CollapsibleCard>
 
-          {/* 토글 1개짜리 접힘 카드는 여는 수고만 늘려 바로 보이게 (docs/plans/67 P1-17) */}
-          <div className="card">
-            <ToggleRow
-              title="목표 달성 알림"
-              description="투자·입금·배당 목표를 달성하면 이메일·푸시로 알려드립니다."
-              checked={goalAlertsEnabled}
-              disabled={goalAlertsPending}
-              onChange={toggleGoalAlerts}
-            />
-          </div>
+            {/* 토글 하나짜리 카드였다 — 같은 "켜고 끄는 알림" 묶음으로(plans/268 B) */}
+            <div className="border-t border-gray-100 dark:border-gray-800 pt-2 mt-2">
+              <ToggleRow
+                title="목표 달성 알림"
+                description="투자·입금·배당 목표를 달성하면 이메일·푸시로 알려드립니다."
+                checked={goalAlertsEnabled}
+                disabled={goalAlertsPending}
+                onChange={toggleGoalAlerts}
+              />
+            </div>
+          </CollapsibleCard>
         </>
       ) : settingsLoading ? (
         <SkeletonCard rows={4} />
@@ -213,58 +214,39 @@ export default function NotificationSettingsPage() {
         </div>
       )}
 
-      {/* 적립 화면에서 켜고 끄는 알림 — 설정에 없어 "어디서 끄나"를 찾을 수 없던 것을 위치만 안내(plans/150 A3) */}
-      <SectionCard title="적립 관련 알림">
-        <div>
-          <p className="text-sm text-gray-700 dark:text-gray-300 mb-1">낙폭 추매 안내</p>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            나스닥·S&P500이 고점 대비 정한 구간까지 내려오면 여윳돈 추매 금액을 알려드려요.
-          </p>
-          <Link
-            to={`${investPlanUrl("적립 계획")}#dip-buy`}
-            className={`${TOUCH_TARGET_ROW} text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline`}
-          >
-            계획 › 적립 계획 › 낙폭 추매에서 설정 →
-          </Link>
-        </div>
-        <div className="mt-3 border-t border-gray-100 dark:border-gray-700 pt-3">
-          <p className="text-sm text-gray-700 dark:text-gray-300 mb-1">적립 예수금 부족 알림</p>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            정기 적립식 자동매수를 켠 포트폴리오는 실행 1~3일 전 예수금이 월 적립액보다 적으면
-            자동으로 알려드려요.
-          </p>
-          <Link
-            to={rebalancingUrl({ tab: "포트폴리오" })}
-            className={`${TOUCH_TARGET_ROW} text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline`}
-          >
-            리밸런싱 › 포트폴리오에서 자동화 보기 →
-          </Link>
-        </div>
-      </SectionCard>
-
       <CollapsibleCard
         icon={Activity}
         title="시장 모니터링"
         isOpen={isMarketAlertsOpen}
         onToggle={toggleMarketAlertsOpen}
-        collapsedHint="시장 위험 신호 등급 전환 알림 + 평일 아침 요약 · 전술 국면 알림"
+        collapsedHint="시장 위험 신호 등급 전환 알림 + 평일 아침 요약"
       >
         <MarketSignalAlertSection embedded />
-        {/* 전술 국면 알림은 포트폴리오별 설정이라 여기선 위치만 알린다 — 시장 관련 알림을 한 목록에서 찾게(plans/64 S4) */}
-        <div className="mt-4 border-t border-gray-100 dark:border-gray-700 pt-3">
-          <p className="text-sm text-gray-700 dark:text-gray-300 mb-1">전술 배분 국면 전환 알림</p>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            나스닥·S&P500 전술 배분을 켠 포트폴리오의 국면이 바뀌면 알려드려요. 포트폴리오마다 켜고
-            끌 수 있어요.
-          </p>
-          <Link
-            to={rebalancingUrl({ tab: "목표 조정", mode: "전술" })}
-            className={`${TOUCH_TARGET_ROW} text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline`}
-          >
-            리밸런싱 › 비중 조정 › 전술에서 설정 →
-          </Link>
-        </div>
       </CollapsibleCard>
+
+      {/* 포트폴리오·적립 설정에 붙은 알림 — 여기선 켜는 곳만 한 목록으로(예전엔 카드 두 곳에 흩어져 있었다, plans/268 B) */}
+      <SectionCard title="다른 화면에서 켜는 알림">
+        <div className="-mx-3 -my-2">
+          <SettingsLinkRow
+            to={`${investPlanUrl("적립 계획")}#dip-buy`}
+            icon={<TrendingDown size={18} className="text-gray-400 dark:text-gray-500" />}
+            label="낙폭 추매 안내"
+            description="나스닥·S&P500이 고점 대비 정한 구간까지 내려오면 여윳돈 추매 금액 · 계획 › 적립 계획"
+          />
+          <SettingsLinkRow
+            to={rebalancingUrl({ tab: "포트폴리오" })}
+            icon={<Wallet size={18} className="text-gray-400 dark:text-gray-500" />}
+            label="적립 예수금 부족 알림"
+            description="정기 적립식 자동매수 1~3일 전 예수금이 월 적립액보다 적을 때 · 리밸런싱 › 포트폴리오"
+          />
+          <SettingsLinkRow
+            to={rebalancingUrl({ tab: "목표 조정", mode: "전술" })}
+            icon={<Activity size={18} className="text-gray-400 dark:text-gray-500" />}
+            label="전술 배분 국면 전환 알림"
+            description="전술 배분을 켠 포트폴리오의 국면이 바뀔 때 · 리밸런싱 › 비중 조정 › 전술"
+          />
+        </div>
+      </SectionCard>
 
       {/* 알림 탭 */}
       <Tabs
