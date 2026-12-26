@@ -1,15 +1,12 @@
 import type { SettingsData } from "@/api/settings";
 
-/** "정기 리포트·요약" 그룹 필드 — SettingsPage/NotificationSettingsPage 요약 카운트 공용 정의 */
+/** "리포트·목표 알림" 그룹 필드 — SettingsPage/NotificationSettingsPage 요약 카운트 공용 정의.
+ * 목표 달성 알림은 토글 하나짜리 카드였다가 이 그룹으로 합쳤다(plans/268 B) */
 export const REPORT_ALERT_FIELDS = [
   "monthly_report_enabled",
   "year_end_tax_reminder_enabled",
   "recommendation_drift_alert_enabled",
   "challenge_reminders_enabled",
-] as const satisfies readonly (keyof SettingsData)[];
-
-/** "즉시 알림" 그룹 필드 */
-export const INSTANT_ALERT_FIELDS = [
   "goal_achievement_alerts_enabled",
 ] as const satisfies readonly (keyof SettingsData)[];
 

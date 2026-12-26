@@ -10,12 +10,10 @@ import {
   Landmark,
   Target,
   Sparkles,
-  ChevronRight,
   KeyRound,
   Coins,
   Inbox,
 } from "lucide-react";
-import { Link } from "react-router-dom";
 import { isNativePlatform } from "@/utils/platform";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { deleteDartApiKey, saveDartApiKey } from "@/api/settings";
@@ -23,7 +21,6 @@ import { toast } from "@/utils/toast";
 import { extractErrorMessage } from "@/utils/error";
 import {
   REPORT_ALERT_FIELDS,
-  INSTANT_ALERT_FIELDS,
   MARKET_ALERT_COUNT,
   countEnabled,
 } from "@/utils/notificationAlertGroups";
@@ -36,7 +33,7 @@ import { usePushNotificationStore } from "@/stores/pushNotificationStore";
 import DeleteAccountModal from "@/components/settings/DeleteAccountModal";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import ChangePasswordModal from "@/components/settings/ChangePasswordModal";
-import { SectionCard, ConnectedBadge } from "@/components/settings/shared";
+import { SectionCard, ConnectedBadge, SettingsLinkRow } from "@/components/settings/shared";
 import { INPUT_MD, LABEL_MD } from "@/constants/inputStyles";
 import { TOUCH_HEIGHT_MIN, TOUCH_TARGET_ROW } from "@/constants/uiSizes";
 import { invalidateDartKeyData } from "@/utils/queryInvalidation";
@@ -61,36 +58,6 @@ const RISK_TOLERANCE_LABELS: Record<string, string> = {
   BALANCED: "중립",
   AGGRESSIVE: "공격적",
 };
-
-function SettingsLinkRow({
-  to,
-  icon,
-  label,
-  status,
-  statusClassName,
-}: {
-  to: string;
-  icon: React.ReactNode;
-  label: string;
-  status: string;
-  statusClassName?: string;
-}) {
-  return (
-    <Link
-      to={to}
-      className={`w-full gap-3 px-3 py-2 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors ${TOUCH_TARGET_ROW}`}
-    >
-      {icon}
-      <span className="flex-1 min-w-0 leading-snug break-keep">{label}</span>
-      <span
-        className={`text-xs shrink-0 text-right ${statusClassName ?? "text-gray-500 dark:text-gray-400"}`}
-      >
-        {status}
-      </span>
-      <ChevronRight size={16} className="text-gray-300 dark:text-gray-600 shrink-0" />
-    </Link>
-  );
-}
 
 const inputClass = `mt-1 w-full ${INPUT_MD}`;
 const labelClass = LABEL_MD;
@@ -183,9 +150,6 @@ export default function SettingsPage() {
   const reportAlertsEnabledCount = current
     ? countEnabled(REPORT_ALERT_FIELDS.map((field) => Boolean(current[field])))
     : 0;
-  const instantAlertsEnabledCount = current
-    ? countEnabled(INSTANT_ALERT_FIELDS.map((field) => Boolean(current[field])))
-    : 0;
   // 시장 모니터링 알림 2종도 요약에 포함 — 누락 시 켜둔 사용자에게도 "꺼짐"처럼 보였음
   const { data: compositeSignalStatus } = useQuery(compositeSignalStatusQuery);
   const marketAlertsEnabledCount = current
@@ -204,8 +168,8 @@ export default function SettingsPage() {
   const notificationSummary = !current
     ? pendingLabel
     : // 그룹별 3분할 요약은 390px에서 말줄임으로 잘렸다 — 합계 한 줄로 (docs/plans/67)
-      `${reportAlertsEnabledCount + instantAlertsEnabledCount + marketAlertsEnabledCount}/${
-        REPORT_ALERT_FIELDS.length + INSTANT_ALERT_FIELDS.length + MARKET_ALERT_COUNT
+      `${reportAlertsEnabledCount + marketAlertsEnabledCount}/${
+        REPORT_ALERT_FIELDS.length + MARKET_ALERT_COUNT
       }개 켜짐`;
 
   return (
