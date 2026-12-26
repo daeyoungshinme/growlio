@@ -591,6 +591,25 @@ describe("PortfolioPage", () => {
     });
   });
 
+  it("연간 결산 링크 — 1·2월엔 지난해, 그 밖엔 올해 (plans/268 C)", async () => {
+    // Date만 가짜로 — 타이머까지 멈추면 쿼리·waitFor가 진행하지 않는다
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2027, 0, 15));
+      const { unmount } = renderPage(<PortfolioPage />);
+      const january = await screen.findByRole("link", { name: /2026년 투자 결산 보기/ });
+      expect(january.getAttribute("href")).toBe("/annual-report?year=2026");
+      unmount();
+      vi.setSystemTime(new Date(2027, 2, 1));
+      renderPage(<PortfolioPage />);
+      expect(
+        await screen.findByRole("link", { name: /2027년 투자 결산 보기/ }),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("탭이 표시된다", async () => {
     renderPage(<PortfolioPage />);
     await waitFor(() => {

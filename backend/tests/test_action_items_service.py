@@ -574,3 +574,28 @@ async def test_automation_paused_skips_alert_query_without_outage():
     items, db = await _automation(SchedulerHealth(last_heartbeat_at=None, window_days=7, outages=[]), [_auto_row()])
     assert items == []
     db.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("month", "expected"),
+    [(11, None), (12, 2026), (1, 2025), (2, 2025), (3, None)],
+)
+def test_annual_report_year_only_dec_to_feb(month, expected):
+    """plans/268 C — 12월은 올해, 1·2월은 지난해 결산, 그 밖의 달은 행이 없다."""
+    assert svc.annual_report_year(month, 2026) == expected
+
+
+@pytest.mark.asyncio
+async def test_annual_report_item_in_january_points_to_last_year():
+    items, _ = await _run(today=date(2027, 1, 5))
+    report = [i for i in items if i.kind == "ANNUAL_REPORT"]
+    assert len(report) == 1
+    assert report[0].priority == "LOW"
+    assert report[0].title == "2026년 투자 결산"
+    assert report[0].link == "/annual-report?year=2026"
+
+
+@pytest.mark.asyncio
+async def test_annual_report_item_absent_in_november():
+    items, _ = await _run(today=date(2026, 11, 30))
+    assert all(i.kind != "ANNUAL_REPORT" for i in items)
