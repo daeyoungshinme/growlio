@@ -71,11 +71,8 @@ vi.mock("../components/invest/DCAProjectionChart", () => ({
 vi.mock("@/components/invest/GoalTimelineCard", () => ({
   default: () => <div data-testid="goal-timeline">GoalTimelineCard</div>,
 }));
-vi.mock("@/components/invest/MonthlyAchievementTable", () => ({
-  default: () => <div data-testid="monthly-table">MonthlyAchievementTable</div>,
-}));
-vi.mock("@/components/invest/YearlyAchievementTable", () => ({
-  default: () => <div data-testid="yearly-table">YearlyAchievementTable</div>,
+vi.mock("@/components/invest/AchievementSection", () => ({
+  default: () => <div data-testid="achievement-section">AchievementSection</div>,
 }));
 vi.mock("../components/invest/ScenarioCompareCard", () => ({
   default: () => <div data-testid="scenario-compare">ScenarioCompareCard</div>,
@@ -292,25 +289,35 @@ describe("InvestPlanPage", () => {
     expect(screen.queryByText(/월 적립액, 목표 수익률/)).not.toBeInTheDocument();
   });
 
-  it("shows configured field values in the settings card", async () => {
+  it("설정 요약은 핵심 4칸만 — 시작일·시작 자산·은퇴 시점은 편집 모달에서만(plans/267 B2)", async () => {
     vi.mocked(fetchDCAAnalysis).mockResolvedValue(mockConfiguredData as never);
     renderPage();
     await waitFor(() => {
-      expect(screen.getByText("2024-01-01")).toBeInTheDocument();
+      expect(screen.getByText("8%")).toBeInTheDocument();
     });
-    expect(screen.getByText("8%")).toBeInTheDocument();
+    expect(screen.queryByText("2024-01-01")).not.toBeInTheDocument();
+    expect(screen.queryByText("투자 시작일")).not.toBeInTheDocument();
+    expect(screen.queryByText("은퇴 목표시점")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /가이드로 설정/ })).not.toBeInTheDocument();
   });
 
-  it("shows 스냅샷 자동 when goal_initial_amount is null", async () => {
-    const data = {
-      ...mockConfiguredData,
-      settings: { ...mockConfiguredData.settings, goal_initial_amount: null },
-    };
-    vi.mocked(fetchDCAAnalysis).mockResolvedValue(data as never);
+  it("편집 모달의 '가이드로 다시 설정'은 고치던 값을 들고 마법사로 넘어간다(plans/267 B1)", async () => {
+    vi.mocked(fetchDCAAnalysis).mockResolvedValue(mockConfiguredData as never);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /설정 편집/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /가이드로 다시 설정/ }));
+    expect(await screen.findByText(/목표 설정 가이드 \(1\//)).toBeInTheDocument();
+    expect(screen.queryByText("적립 계획 설정 편집")).not.toBeInTheDocument();
+  });
+
+  it("미설정이면 '설정 편집'이 마법사를 연다(plans/267 B1)", async () => {
+    vi.mocked(fetchDCAAnalysis).mockResolvedValue(mockUnconfiguredData as never);
     renderPage();
     await waitFor(() => {
-      expect(screen.getByText("스냅샷 자동")).toBeInTheDocument();
+      expect(screen.getByText(/월 적립액, 목표 수익률/)).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByRole("button", { name: /설정 편집/ }));
+    expect(await screen.findByText(/목표 설정 가이드 \(1\//)).toBeInTheDocument();
   });
 
   it("opens edit modal when '설정 편집' button is clicked", async () => {

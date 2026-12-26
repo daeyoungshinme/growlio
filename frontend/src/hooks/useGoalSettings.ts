@@ -135,6 +135,12 @@ export function useGoalSettings({ autoOpenWizard = true }: Options = {}) {
     }
   }, [buildCurrentForm, startEditing]);
 
+  // 편집 모달 → 마법사(plans/267 B1) — 고치던 값을 그대로 가져가므로 닫기 확인 없이 바꾼다
+  const switchToWizard = useCallback(() => {
+    setWizardMode(true);
+    setWizardStep(1);
+  }, []);
+
   useEffect(() => {
     if (location.state?.openEdit && !autoOpenTriggeredRef.current && !isLoading && data) {
       autoOpenTriggeredRef.current = true;
@@ -258,5 +264,6 @@ export function useGoalSettings({ autoOpenWizard = true }: Options = {}) {
     wizardStep,
     setWizardStep,
     openWizard,
+    switchToWizard,
   };
 }

@@ -53,9 +53,13 @@ const ANALYSIS = {
 } as unknown as DCAAnalysisData;
 
 const render = () => renderWithProviders(<RetirementPlanCard analysis={ANALYSIS} />);
+/** 생활비 표·물가 민감도·가정 설명은 "자세히 보기" 안(plans/267 B4) */
+const openDetail = async () =>
+  fireEvent.click(await screen.findByRole("button", { name: /자세히 보기/ }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   updateGoalSettings.mockResolvedValue({});
 });
 
@@ -69,6 +73,9 @@ describe("RetirementPlanCard", () => {
     expect(screen.getByText(/필요 자금보다 .*적어요/)).toBeInTheDocument();
     expect(screen.getByText(/억원 부족해요/)).toBeInTheDocument();
     expect(screen.getByText(/더 적립/)).toBeInTheDocument();
+    // 표·민감도는 기본 접힘
+    expect(screen.queryByText("물가 연 2.5% (현재 가정)")).not.toBeInTheDocument();
+    await openDetail();
     expect(screen.getByText("물가 연 2.5% (현재 가정)")).toBeInTheDocument();
     expect(screen.queryByText("연금 빼고")).not.toBeInTheDocument();
   });
@@ -76,6 +83,7 @@ describe("RetirementPlanCard", () => {
   it("연금을 넣으면 연금 뺀 금액 열이 보인다", async () => {
     fetchSettings.mockResolvedValue(makeSettings({ retirement_pension_monthly_krw: 1_000_000 }));
     render();
+    await openDetail();
     expect(await screen.findByText("연금 빼고")).toBeInTheDocument();
     expect(screen.getByText(/연금은 65세부터 월 100만원/)).toBeInTheDocument();
   });
@@ -216,6 +224,7 @@ describe("RetirementPlanCard", () => {
         }),
       );
       render();
+      await openDetail();
       expect(await screen.findByText(/연금은 65세부터 월 124만원/)).toBeInTheDocument();
       expect(screen.queryByText(/입력한 뒤 오른 물가/)).not.toBeInTheDocument();
     });

@@ -46,8 +46,7 @@ import GoalTimelineCard from "@/components/invest/GoalTimelineCard";
 import AccelerationScenarios from "@/components/invest/scenario/AccelerationScenarios";
 import { fetchOverallGoalRecommendation } from "@/api/rebalancing";
 import type { GoalRecommendation } from "@/api/rebalancing";
-import MonthlyAchievementTable from "@/components/invest/MonthlyAchievementTable";
-import YearlyAchievementTable from "@/components/invest/YearlyAchievementTable";
+import AchievementSection from "@/components/invest/AchievementSection";
 import TaxPlannerSection from "@/components/tax/TaxPlannerSection";
 import { TaxSimulationCard } from "@/components/tax/TaxSimulationCard";
 import { TaxRecommendationList } from "@/components/tax/TaxRecommendationList";
@@ -337,73 +336,72 @@ describe("AccelerationScenarios", () => {
   });
 });
 
-// ------- MonthlyAchievementTable -------
-describe("MonthlyAchievementTable", () => {
-  it("renders empty state when no past data", () => {
-    const futureData: DCAProjectionPoint[] = [
-      {
-        month: "2099-01",
-        projected_krw: 1000000,
-        actual_krw: null,
-        achievement_pct: null,
-        has_data: false,
-      },
-    ];
-    renderWithProviders(<MonthlyAchievementTable data={futureData} />);
-    expect(screen.getByText("스냅샷 데이터가 없습니다.")).toBeDefined();
+// ------- AchievementSection (연별·월별 표 하나, plans/267 B3) -------
+describe("AchievementSection", () => {
+  const points: DCAProjectionPoint[] = [
+    {
+      month: "2023-01",
+      projected_krw: 1000000,
+      actual_krw: 950000,
+      achievement_pct: 95,
+      has_data: true,
+    },
+    {
+      month: "2023-02",
+      projected_krw: 2000000,
+      actual_krw: 2100000,
+      achievement_pct: 105,
+      has_data: true,
+    },
+    {
+      month: "2099-01",
+      projected_krw: 9000000,
+      actual_krw: null,
+      achievement_pct: null,
+      has_data: false,
+    },
+  ];
+  const yearly: YearlyAchievement[] = [
+    {
+      year: 2023,
+      projected_year_end_krw: 10000000,
+      actual_year_end_krw: 9500000,
+      achievement_pct: 95,
+      has_data: true,
+    },
+    {
+      year: 2024,
+      projected_year_end_krw: 20000000,
+      actual_year_end_krw: null,
+      achievement_pct: null,
+      has_data: false,
+    },
+  ];
+
+  beforeEach(() => localStorage.clear());
+
+  it("기본 접힘 — 최근 달 달성률을 힌트로 보여 준다", () => {
+    renderWithProviders(<AchievementSection yearly={yearly} points={points} />);
+    expect(screen.getByText("최근 달(2023-02) 달성률 105.0%")).toBeDefined();
+    expect(screen.queryByText("연말 기준")).toBeNull();
   });
 
-  it("renders monthly data", () => {
-    const pastData: DCAProjectionPoint[] = [
-      {
-        month: "2023-01",
-        projected_krw: 1000000,
-        actual_krw: 950000,
-        achievement_pct: 95,
-        has_data: true,
-      },
-      {
-        month: "2023-02",
-        projected_krw: 2000000,
-        actual_krw: 2100000,
-        achievement_pct: 105,
-        has_data: true,
-      },
-    ];
-    renderWithProviders(<MonthlyAchievementTable data={pastData} />);
-    expect(screen.getByText(/월별 계획 대비 달성률/)).toBeDefined();
-    // 재계산 안내는 같은 카드의 연도별 표에만 (docs/plans/67 P1-15)
-    expect(screen.queryByText(/목표를 변경하면 과거 수치도 새 기준으로 다시/)).toBeNull();
-  });
-});
-
-// ------- YearlyAchievementTable -------
-describe("YearlyAchievementTable", () => {
-  it("renders empty state when no data", () => {
-    renderWithProviders(<YearlyAchievementTable data={[]} />);
-    expect(screen.getByText("스냅샷 데이터가 없습니다.")).toBeDefined();
-  });
-
-  it("renders yearly data", () => {
-    const yearlyData: YearlyAchievement[] = [
-      {
-        year: 2023,
-        projected_year_end_krw: 10000000,
-        actual_year_end_krw: 9500000,
-        achievement_pct: 95,
-        has_data: true,
-      },
-      {
-        year: 2024,
-        projected_year_end_krw: 20000000,
-        actual_year_end_krw: null,
-        achievement_pct: null,
-        has_data: false,
-      },
-    ];
-    renderWithProviders(<YearlyAchievementTable data={yearlyData} />);
-    expect(screen.getAllByText("연별 계획 대비 달성률").length).toBeGreaterThan(0);
+  it("펼치면 연별, 전환하면 최근 월별(미래 달 제외)", () => {
+    renderWithProviders(<AchievementSection yearly={yearly} points={points} />);
+    fireEvent.click(screen.getByRole("button", { name: /계획 대비 달성률/ }));
+    expect(screen.getByText("연말 기준")).toBeDefined();
     expect(screen.getAllByText("2023년").length).toBeGreaterThan(0);
+    expect(screen.queryByText("2024년")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "월별" }));
+    expect(screen.getByText("최근 24개월")).toBeDefined();
+    expect(screen.getAllByText("2023-02").length).toBeGreaterThan(0);
+    expect(screen.queryByText("2099-01")).toBeNull();
+  });
+
+  it("기록이 없으면 빈 상태", () => {
+    renderWithProviders(<AchievementSection yearly={[]} points={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: /계획 대비 달성률/ }));
+    expect(screen.getByText("스냅샷 데이터가 없습니다.")).toBeDefined();
   });
 });
 

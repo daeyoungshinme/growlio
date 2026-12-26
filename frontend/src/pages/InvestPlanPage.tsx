@@ -22,15 +22,12 @@ const ANCHOR_SCROLL_SETTLE_MS = 600;
 import ErrorBoundary from "@/components/ErrorBoundary";
 import GoalTimelineCard from "@/components/invest/GoalTimelineCard";
 import AutoInvestStatusBanner from "@/components/invest/AutoInvestStatusBanner";
-import MonthlyAchievementTable from "@/components/invest/MonthlyAchievementTable";
+import AchievementSection from "@/components/invest/AchievementSection";
 import DcaSettingsSummaryCard from "@/components/invest/DcaSettingsSummaryCard";
 import GoalSettingsEditModal from "@/components/invest/GoalSettingsEditModal";
 import DividendSettingsModal from "@/components/invest/DividendSettingsModal";
-import YearlyAchievementTable from "@/components/invest/YearlyAchievementTable";
-import { localMonth } from "@/utils/format";
 import PageLoadError from "@/components/common/PageLoadError";
 import ConfirmModal from "@/components/common/ConfirmModal";
-import CollapsibleSection from "@/components/common/CollapsibleSection";
 import CollapsibleCard from "@/components/common/CollapsibleCard";
 import { useCollapsible } from "@/hooks/useCollapsible";
 // 6단계 마법사(약 600줄)는 목표 최초 설정·재설정 때만 — 계획 탭 첫 진입 청크에서 분리(plans/125 E5)
@@ -92,7 +89,6 @@ function useScrollToAnchor(anchor: string, linked: boolean, ready: boolean, link
 }
 
 export default function InvestPlanPage() {
-  const [monthlyOpen, setMonthlyOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const { hash } = useLocation();
   const rawTab = searchParams.get("tab");
@@ -178,6 +174,7 @@ export default function InvestPlanPage() {
     wizardStep,
     setWizardStep,
     openWizard,
+    switchToWizard,
   } = useGoalSettings({ autoOpenWizard: activeTab === "적립 계획" });
 
   const {
@@ -197,10 +194,6 @@ export default function InvestPlanPage() {
 
   const s = data?.settings;
   const isConfigured = data?.is_configured;
-  const today = localMonth();
-  const latestMonth = data?.projection_months
-    .filter((d) => d.month <= today && d.has_data)
-    .slice(-1)[0];
 
   const [projectionChartRef, projectionChartInView] = useInView<HTMLDivElement>();
 
@@ -290,7 +283,6 @@ export default function InvestPlanPage() {
               <DcaSettingsSummaryCard
                 settings={s}
                 annualDepositGoal={settingsData?.annual_deposit_goal ?? null}
-                retirementTargetYear={settingsData?.retirement_target_year ?? null}
                 showNotConfigured={!!data && !isConfigured}
                 onOpenWizard={openWizard}
                 onOpenEdit={openEdit}
@@ -317,22 +309,11 @@ export default function InvestPlanPage() {
                       <div className="pb-4">
                         <GoalTimelineCard timeline={data.goal_timeline} />
                       </div>
-                      <div className="py-4">
-                        <YearlyAchievementTable data={data.yearly_achievements} />
-                      </div>
-                      <div className="pt-4">
-                        <CollapsibleSection
-                          isOpen={monthlyOpen}
-                          onToggle={() => setMonthlyOpen((v) => !v)}
-                          label="월별 상세 보기"
-                          collapsedHint={
-                            latestMonth
-                              ? `최근 달(${latestMonth.month}) 달성률 ${latestMonth.achievement_pct !== null ? `${latestMonth.achievement_pct.toFixed(1)}%` : "—"}`
-                              : undefined
-                          }
-                        >
-                          <MonthlyAchievementTable data={data.projection_months} />
-                        </CollapsibleSection>
+                      <div className="pt-3">
+                        <AchievementSection
+                          yearly={data.yearly_achievements}
+                          points={data.projection_months}
+                        />
                       </div>
                     </div>
                   </div>
@@ -456,6 +437,7 @@ export default function InvestPlanPage() {
           saving={saving}
           onSave={saveSettings}
           onClose={handleCloseModal}
+          onOpenWizard={switchToWizard}
         />
       )}
 

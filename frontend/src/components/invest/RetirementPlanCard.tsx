@@ -5,11 +5,13 @@ import type { DCAAnalysisData } from "@/api/invest";
 import { settingsQuery } from "@/api/queryOptions";
 import { updateGoalSettings, type SettingsData } from "@/api/settings";
 import ConfirmModal from "@/components/common/ConfirmModal";
+import CollapsibleSection from "@/components/common/CollapsibleSection";
 import EmptyState from "@/components/common/EmptyState";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import RetirementPlanSettingsModal from "@/components/invest/RetirementPlanSettingsModal";
 import { RETIREMENT_DEFAULTS, RETIREMENT_LIMITS } from "@/constants/retirementPlan";
 import { TOUCH_HEIGHT_MIN_MOBILE_ONLY } from "@/constants/uiSizes";
+import { useCollapsible } from "@/hooks/useCollapsible";
 import { useRetirementPlanSettings } from "@/hooks/useRetirementPlanSettings";
 import { extractErrorMessage } from "@/utils/error";
 import { fmtKrw, fmtMonth, localToday } from "@/utils/format";
@@ -252,6 +254,7 @@ function PlanResult({
   goalAmount: number | null;
   onApply: (amount: number) => void;
 }) {
+  const [detailOpen, toggleDetail] = useCollapsible(false, "growlio:invest:retirementDetailOpen");
   const result = computeRetirementPlan(inputs, today);
   if (!result.ok) {
     return (
@@ -294,15 +297,27 @@ function PlanResult({
       {note && <p className="text-xs text-gray-500 dark:text-gray-400">{note}</p>}
 
       <PlanComparison plan={plan} analysis={analysis} goalAmount={goalAmount} onApply={onApply} />
-      <ExpenseTable plan={plan} hasPension={hasPension} />
-      <InflationSensitivity inputs={inputs} today={today} />
 
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        은퇴 후 남은 돈은 연 {inputs.postReturnPct}%로 굴린다고 가정했어요.
-        {hasPension &&
-          ` 연금은 ${inputs.pensionStartAge}세부터 월 ${fmtKrw(inputs.pensionMonthlyKrw)}(지금 물가)을 받고 물가만큼 오른다고 봤어요.`}{" "}
-        세금·건강보험료와 갑작스러운 의료비는 넣지 않았고, 부동산은 투자자산에서 빠져 있어요.
-      </p>
+      {/* 생활비 표·물가 민감도·가정은 참고용이라 접는다(plans/267 B4) */}
+      <div className={SECTION}>
+        <CollapsibleSection
+          isOpen={detailOpen}
+          onToggle={toggleDetail}
+          label="자세히 보기"
+          collapsedHint="나이별 월 생활비, 물가가 달라질 때 필요한 총자금, 계산 가정"
+        >
+          <div className="space-y-5">
+            <ExpenseTable plan={plan} hasPension={hasPension} />
+            <InflationSensitivity inputs={inputs} today={today} />
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              은퇴 후 남은 돈은 연 {inputs.postReturnPct}%로 굴린다고 가정했어요.
+              {hasPension &&
+                ` 연금은 ${inputs.pensionStartAge}세부터 월 ${fmtKrw(inputs.pensionMonthlyKrw)}(지금 물가)을 받고 물가만큼 오른다고 봤어요.`}{" "}
+              세금·건강보험료와 갑작스러운 의료비는 넣지 않았고, 부동산은 투자자산에서 빠져 있어요.
+            </p>
+          </div>
+        </CollapsibleSection>
+      </div>
     </div>
   );
 }
