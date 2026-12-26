@@ -172,7 +172,7 @@
 |---|---|---|---|
 | E1 | 종목 현황 › 비중 분석 "종목" 뷰(상위 5 + 기타) | 보유 표 비중 열·비중순 정렬 | 제거 검토 |
 | E2 | 보유 표의 배당 열(투자배당율·배당월, 모바일 펼침 예상 연배당) | 배당 탭 종목별 표 | 보유 표에서 빼고 배당 탭 링크 |
-| E3 | 저사용 도구: 절약 복리 시뮬레이터, 적립 설정 편집 2갈래(위저드 + 평면 폼), `HorizonSummaryCard` | — | 사용자 판단 |
+| E3 | 저사용 도구: 절약 복리 시뮬레이터, 적립 설정 편집 2갈래(위저드 + 평면 폼), `HorizonSummaryCard` | — | 사용자 판단 → 시뮬레이터 삭제·설정 버튼 하나는 267에서 처리 |
 | E4 | `components/portfolio/MonthlyOptimizationCard.tsx`는 `invest/DividendPlanSection`에서만 쓴다 | — | `components/invest/`로 이동(동작 변경 없음, `frontend/CLAUDE.md` 목록 갱신) |
 
 ## 백엔드 영향

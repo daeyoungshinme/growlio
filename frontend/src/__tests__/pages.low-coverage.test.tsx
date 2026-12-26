@@ -465,6 +465,7 @@ describe("InvestPlanPage", () => {
       wizardStep: 1,
       setWizardStep: vi.fn(),
       openWizard: vi.fn(),
+      switchToWizard: vi.fn(),
     });
     const { container } = renderPage(<InvestPlanPage />);
     // 챌린지·배당·절세 탭은 적립 분석을 쓰지 않아 페이지 전체를 막지 않는다
