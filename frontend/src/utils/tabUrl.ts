@@ -48,3 +48,8 @@ export function investPlanUrl(
 export function notificationSettingsUrl(atab?: AlertTab | typeof MARKET_ALERT_SECTION): string {
   return withQuery("/settings/notifications", { atab });
 }
+
+/** 설정 › 알림 수신함(plans/268 A) */
+export function alertInboxUrl(): string {
+  return "/settings/inbox";
+}

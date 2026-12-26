@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { MARKET_ALERT_SECTION } from "@/constants/tabs";
 import {
+  alertInboxUrl,
   assetManagementUrl,
   investPlanUrl,
   notificationSettingsUrl,
@@ -35,7 +36,8 @@ describe("tabUrl", () => {
 
   it("builds notification settings links", () => {
     expect(notificationSettingsUrl()).toBe("/settings/notifications");
-    expect(notificationSettingsUrl("발송 이력")).toBe("/settings/notifications?atab=발송 이력");
+    expect(notificationSettingsUrl("주가 알림")).toBe("/settings/notifications?atab=주가 알림");
+    expect(alertInboxUrl()).toBe("/settings/inbox");
     expect(notificationSettingsUrl(MARKET_ALERT_SECTION)).toBe(
       "/settings/notifications?atab=시장 신호 알림",
     );

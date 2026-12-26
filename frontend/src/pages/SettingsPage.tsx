@@ -49,7 +49,12 @@ import {
   settingsQuery,
 } from "@/api/queryOptions";
 import { alertUnreadLabel } from "@/hooks/useNavBadges";
-import { assetManagementUrl, investPlanUrl, notificationSettingsUrl } from "@/utils/tabUrl";
+import {
+  alertInboxUrl,
+  assetManagementUrl,
+  investPlanUrl,
+  notificationSettingsUrl,
+} from "@/utils/tabUrl";
 
 const RISK_TOLERANCE_LABELS: Record<string, string> = {
   CONSERVATIVE: "보수적",
@@ -256,18 +261,19 @@ export default function SettingsPage() {
 
       {/* 알림 설정 — 실제 토글/이력은 별도 라우트(밀도가 높아 분리) */}
       <SectionCard title="알림">
+        {/* 수신함이 첫 행 — 내비 "설정"의 빨간 점에서 한 번에 닿게(plans/268 A) */}
         <SettingsLinkRow
-          to="/settings/notifications"
-          icon={<Bell size={18} className="text-gray-400 dark:text-gray-500" />}
-          label="알림 설정"
-          status={notificationSummary}
-        />
-        <SettingsLinkRow
-          to={notificationSettingsUrl("발송 이력")}
+          to={alertInboxUrl()}
           icon={<Inbox size={18} className="text-gray-400 dark:text-gray-500" />}
           label="알림 수신함"
           status={inboxSummary}
           statusClassName={unreadAlerts ? "text-red-600 dark:text-red-400 font-medium" : undefined}
+        />
+        <SettingsLinkRow
+          to={notificationSettingsUrl()}
+          icon={<Bell size={18} className="text-gray-400 dark:text-gray-500" />}
+          label="알림 설정"
+          status={notificationSummary}
         />
       </SectionCard>
 

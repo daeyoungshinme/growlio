@@ -14,6 +14,7 @@ import {
   TAX_TABS,
 } from "@/constants/tabs";
 import {
+  isLegacyAlertHistoryTab,
   legacyAssetsTaxRedirect,
   legacyHistorySegment,
   legacyInvestPlanTab,
@@ -114,7 +115,12 @@ export function screenKeyFromLocation(pathname: string, search: string, hash = "
     }
     case "/settings":
       return "settings";
+    // 수신함은 예전 "발송 이력" 탭 키를 그대로 쓴다 — 사용 기록이 화면 이동(plans/268 A) 전후로 이어지게
+    case "/settings/inbox":
+      return "notifications:발송 이력";
     case "/settings/notifications": {
+      // 옛 "발송 이력" 링크는 수신함으로 보낸 뒤 그쪽에서 센다
+      if (isLegacyAlertHistoryTab(params.get("atab"))) return null;
       // 발송된 링크의 특수값 — 탭이 아니라 시장 모니터링 카드를 펼친 화면
       if (params.get("atab") === MARKET_ALERT_SECTION) return "notifications:시장 모니터링";
       const atab = pick(params.get("atab"), ALERT_TABS);

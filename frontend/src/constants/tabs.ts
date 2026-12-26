@@ -25,7 +25,8 @@ export const TAX_TABS = ["한도 현황", "세금 추정"] as const;
 export type TaxTab = (typeof TAX_TABS)[number];
 
 /** 설정 › 알림 설정(`/settings/notifications?atab=`) */
-export const ALERT_TABS = ["환율 알림", "주가 알림", "발송 이력"] as const;
+/** 수신함(옛 "발송 이력" 탭)은 별도 화면 `/settings/inbox`(plans/268 A) */
+export const ALERT_TABS = ["환율 알림", "주가 알림"] as const;
 export type AlertTab = (typeof ALERT_TABS)[number];
 
 /** 알림 설정 `?atab=`의 특수값 — 탭이 아니라 "시장 모니터링" 카드를 펼친 채 연다(발송된 링크 호환으로 유지) */

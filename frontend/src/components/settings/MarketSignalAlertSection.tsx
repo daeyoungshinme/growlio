@@ -1,7 +1,9 @@
+import { Link } from "react-router-dom";
 import { useCompositeSignalToggle } from "@/hooks/useCompositeSignalToggle";
 import { useMarketSignalDigestToggle } from "@/hooks/useMarketSignalDigestToggle";
 import { ToggleRow } from "@/components/common/ToggleRow";
 import { SectionCard } from "./shared";
+import { alertInboxUrl } from "@/utils/tabUrl";
 
 /** `embedded`이면 자체 `SectionCard` 제목("시장 신호 알림")을 생략 — 부모(`SettingsPage`의 "시장 모니터링"
  * `CollapsibleCard`)가 이미 동일 위계의 제목을 렌더링하므로 중복 방지. */
@@ -67,7 +69,11 @@ export function MarketSignalAlertSection({ embedded = false }: { embedded?: bool
       </div>
 
       <p className="text-xs text-gray-400 dark:text-gray-500">
-        최근 발송 이력은 발송 이력 탭에서 확인할 수 있습니다.
+        받은 알림은{" "}
+        <Link to={alertInboxUrl()} className="text-blue-600 dark:text-blue-400 hover:underline">
+          알림 수신함
+        </Link>
+        에서 확인할 수 있습니다.
       </p>
     </>
   );

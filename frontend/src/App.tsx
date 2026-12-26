@@ -32,6 +32,7 @@ const AssetsPage = lazy(() => loadAssetsPage());
 const InvestPlanPage = lazy(() => import("./pages/InvestPlanPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const NotificationSettingsPage = lazy(() => import("./pages/NotificationSettingsPage"));
+const AlertInboxPage = lazy(() => import("./pages/AlertInboxPage"));
 const RebalancingPage = lazy(() => import("./pages/RebalancingPage"));
 const AnnualReportPage = lazy(() => import("./pages/AnnualReportPage"));
 
@@ -99,6 +100,7 @@ function AppRoutes() {
             path="settings/notifications"
             element={<LazyRoute Component={NotificationSettingsPage} />}
           />
+          <Route path="settings/inbox" element={<LazyRoute Component={AlertInboxPage} />} />
           <Route path="rebalancing" element={<LazyRoute Component={RebalancingPage} />} />
           <Route path="annual-report" element={<LazyRoute Component={AnnualReportPage} />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

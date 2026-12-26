@@ -6,6 +6,7 @@
  * - `/assets?tab=계좌관리&atab=입출금·배당` → `atab=내역&history=현금 흐름`
  * - `/assets?tab=계좌관리&atab=기간별 매수` → `atab=내역&history=매수 내역`
  * - `/invest-plan?tab=적립 계획#fx-plan` → `tab=환전`(환전 계획이 적립 탭 카드에서 별도 탭으로, plans/149)
+ * - `/settings/notifications?atab=발송 이력` → `/settings/inbox`(수신함이 알림 설정 탭에서 별도 화면으로, plans/268)
  */
 import type { AccountHistorySegment, InvestPlanTab } from "@/constants/tabs";
 
@@ -33,4 +34,9 @@ export function legacyHistorySegment(atab: string | null): AccountHistorySegment
 /** 옛 환전 계획 링크(적립 계획 탭 + `#fx-plan` 해시)면 "환전" 탭을, 아니면 null을 돌려준다. */
 export function legacyInvestPlanTab(tab: string | null, hash: string): InvestPlanTab | null {
   return tab === ("적립 계획" satisfies InvestPlanTab) && hash === "#fx-plan" ? "환전" : null;
+}
+
+/** 옛 알림 설정 "발송 이력" 탭 값인지 — 수신함이 별도 화면(`/settings/inbox`)으로 옮겨졌다(plans/268 A) */
+export function isLegacyAlertHistoryTab(atab: string | null): boolean {
+  return atab === "발송 이력";
 }
