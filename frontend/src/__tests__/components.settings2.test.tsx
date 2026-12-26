@@ -278,9 +278,10 @@ describe("MarketSignalAlertSection", () => {
     expect(screen.getByText("알림 받는 중")).toBeDefined();
   });
 
-  it("points users to the 발송 이력 tab", async () => {
+  it("points users to the alert inbox", async () => {
     renderSection();
-    expect(await screen.findByText(/발송 이력 탭에서 확인/)).toBeDefined();
+    const link = await screen.findByRole("link", { name: "알림 수신함" });
+    expect(link.getAttribute("href")).toBe("/settings/inbox");
   });
 
   it("shows a separate daily digest toggle, defaulting to off", async () => {

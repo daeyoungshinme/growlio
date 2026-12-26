@@ -532,10 +532,10 @@ describe("NotificationSettingsPage", () => {
     });
   });
 
-  it("알림 발송 이력 섹션이 표시된다", () => {
+  it("환율·주가 알림 탭만 있고 수신함은 별도 화면이다 (plans/268 A)", () => {
     renderPage(<NotificationSettingsPage />);
-    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
-    expect(screen.getByText("알림 발송 이력")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "환율 알림" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "발송 이력" })).toBeNull();
   });
 });
 

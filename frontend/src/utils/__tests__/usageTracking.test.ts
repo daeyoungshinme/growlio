@@ -22,7 +22,8 @@ describe("screenKeyFromLocation", () => {
     ["/rebalancing", "?rtab=목표 조정&gmode=전술&portfolioId=abc", "rebalancing:목표 조정:전술"],
     ["/rebalancing", "?rtab=추천", "rebalancing:목표 조정:추천"], // 옛 링크
     ["/settings", "", "settings"],
-    ["/settings/notifications", "?atab=발송 이력", "notifications:발송 이력"],
+    ["/settings/inbox", "", "notifications:발송 이력"], // 수신함은 옛 탭 키를 잇는다(plans/268 A)
+    ["/settings/notifications", "?atab=주가 알림", "notifications:주가 알림"],
     ["/settings/notifications", "?atab=시장 신호 알림", "notifications:시장 모니터링"],
   ])("%s%s → %s", (path, search, expected) => {
     expect(screenKeyFromLocation(path, search)).toBe(expected);
@@ -31,6 +32,7 @@ describe("screenKeyFromLocation", () => {
   // plans/159 C3 — 페이지가 replace로 고칠 URL은 세지 않는다(고친 뒤 한 번만 센다)
   it.each([
     ["/settings/notifications", "?atab=모르는값", ""],
+    ["/settings/notifications", "?atab=발송 이력", ""], // 수신함으로 보낸 뒤 센다
     ["/assets", "?portfolioTab=세금", ""],
     ["/assets", "?tab=계좌관리&atab=입출금·배당", ""],
     ["/invest-plan", "?tab=적립 계획", "#fx-plan"],

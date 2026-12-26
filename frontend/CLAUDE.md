@@ -44,7 +44,7 @@ make build-android-debug / build-android-release
 - `/dashboard` — 홈
 - `/assets` — 단일 라우트, `?tab=` 투자현황/계좌관리 (`ASSETS_TOP_TABS`). 계좌관리 `?atab=` 기본은 증권계좌(`ASSET_MANAGEMENT_TABS[0]`)
 - `/invest-plan` — `?tab=` 적립 계획/환전/배당 계획/절세/챌린지
-- `/settings`, `/settings/notifications` — 각 기능의 편집 UI는 해당 페이지에 있고 설정 탭엔 요약 + 딥링크만. 알림 설정 `?atab=`은 URL 동기화, 단 `atab=시장 신호 알림`(`MARKET_ALERT_SECTION`)은 탭이 아니라 시장 모니터링 카드를 펼치는 값(발송된 링크 호환)
+- `/settings`, `/settings/notifications`, `/settings/inbox`(알림 수신함 — 옛 `atab=발송 이력` 링크는 여기로 보낸다) — 각 기능의 편집 UI는 해당 페이지에 있고 설정 탭엔 요약 + 딥링크만. 알림 설정 `?atab=`은 URL 동기화, 단 `atab=시장 신호 알림`(`MARKET_ALERT_SECTION`)은 탭이 아니라 시장 모니터링 카드를 펼치는 값(발송된 링크 호환)
 - **탭 계층**: 페이지 1단 = pill, 2단 = underline, 3단 = segmented. 4단 이상 금지 — 더 필요하면 select나 접기로
 - `/rebalancing` — `?rtab=` 진단/포트폴리오/목표 조정/이력, 목표 조정 안 `?gmode=` 추천/전술. **`목표 조정` 탭은 화면에 "비중 조정"으로 보인다**(`REBALANCING_TAB_LABELS` — URL 값은 백엔드 링크·구버전 앱 호환으로 유지, 문구에는 "비중 조정"). **링크는 반드시 `utils/rebalancingUrl.ts`의 `rebalancingUrl()`로**, 페이지 내부 URL 상태는 `hooks/useRebalancingUrlState.ts`
 - `*` → `/dashboard`. `/market`·`/portfolio`·`/asset-management`·`/trend`는 없음. `BottomNav`(`constants/nav.ts`)는 5탭

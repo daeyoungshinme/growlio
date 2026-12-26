@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // ── mocks ──
@@ -69,7 +69,7 @@ vi.mock("@/components/settings/NotificationEmailSection", () => ({
 
 import NotificationSettingsPage from "@/pages/NotificationSettingsPage";
 import { api } from "@/api/client";
-import { fetchAlertHistory, markAlertsSeen } from "@/api/alerts";
+import { fetchAlertHistory } from "@/api/alerts";
 
 const mockSettings = {
   has_kis: false,
@@ -231,169 +231,38 @@ describe("NotificationSettingsPage", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByRole("tab", { name: "주가 알림" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
-    await waitFor(() => expect(search).toBe("발송 이력"));
-    expect(screen.getByRole("tab", { name: "발송 이력" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: "환율 알림" }));
+    await waitFor(() => expect(search).toBe("환율 알림"));
+    expect(screen.getByRole("tab", { name: "환율 알림" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("알림 이력이 없을 때 '발송된 알림 이력이 없습니다' 텍스트를 표시한다", async () => {
-    vi.mocked(fetchAlertHistory).mockResolvedValue([]);
-    renderNotificationSettings();
-    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
-    await waitFor(() => {
-      expect(screen.getByText("발송된 알림 이력이 없습니다.")).toBeInTheDocument();
-    });
-  });
-
-  it("유형을 고르면 그 유형만 다시 조회한다 (plans/212 D3)", async () => {
-    vi.mocked(fetchAlertHistory).mockResolvedValue([]);
-    renderNotificationSettings();
-    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
-    const select = await screen.findByLabelText("유형");
-    fireEvent.change(select, { target: { value: "MONTHLY_REPORT" } });
-
-    await waitFor(() =>
-      expect(fetchAlertHistory).toHaveBeenLastCalledWith(
-        expect.objectContaining({ alert_type: "MONTHLY_REPORT", skip: 0 }),
-      ),
+  it('옛 "발송 이력" 탭 링크는 알림 수신함으로 보낸다 (plans/268 A)', async () => {
+    let path = "";
+    function LocationProbe() {
+      path = useLocation().pathname;
+      return null;
+    }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/settings/notifications?atab=발송 이력"]}>
+          <Routes>
+            <Route path="/settings/notifications" element={<NotificationSettingsPage />} />
+            <Route path="/settings/inbox" element={<p>수신함 화면</p>} />
+          </Routes>
+          <LocationProbe />
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
-    expect(await screen.findByText("이 유형으로 발송된 알림이 없습니다.")).toBeInTheDocument();
-  });
-
-  it("알림 이력이 있을 때 목록을 표시한다", async () => {
-    const historyItems = [
-      {
-        id: "h-1",
-        alert_type: "EXCHANGE_RATE",
-        message: "환율이 1300원 이하로 떨어졌습니다",
-        created_at: "2024-06-01T10:00:00Z",
-      },
-      {
-        id: "h-2",
-        alert_type: "REBALANCING",
-        message: "리밸런싱 알림",
-        created_at: "2024-06-02T10:00:00Z",
-      },
-    ];
-    vi.mocked(fetchAlertHistory).mockResolvedValue(historyItems as never);
-    renderNotificationSettings();
-    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
-    await waitFor(() => {
-      expect(screen.getByText("환율이 1300원 이하로 떨어졌습니다")).toBeInTheDocument();
-    });
-    expect(screen.getAllByText("환율 알림").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("리밸런싱 알림").length).toBeGreaterThan(0);
-  });
-
-  it("수신함 — 열면 확인 처리하고, 새 알림 표시·링크 있는 행은 그 화면으로 (plans/261 D)", async () => {
-    vi.mocked(fetchAlertHistory).mockResolvedValue([
-      {
-        id: "h-1",
-        alert_type: "DCA_MISSED",
-        message: "빠진 적립",
-        created_at: "2026-12-24T10:00:00Z",
-        push_type: "DCA_MISSED",
-        push_data: { portfolio_id: "p1" },
-        unread: true,
-      },
-      {
-        id: "h-2",
-        alert_type: "MONTHLY_REPORT",
-        message: "12월 리포트 발송",
-        created_at: "2026-12-01T10:00:00Z",
-        unread: false,
-      },
-    ] as never);
-    renderNotificationSettings();
-    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
-    await waitFor(() => expect(screen.getByText("빠진 적립")).toBeInTheDocument());
-    expect(vi.mocked(markAlertsSeen)).toHaveBeenCalled();
-    expect(screen.getAllByText("새 알림")).toHaveLength(1);
-    const link = screen.getByText("빠진 적립").closest("a");
-    expect(link?.getAttribute("href")).toContain("portfolioId=p1");
-    // 링크 재료도 알려진 유형도 없는 옛 행은 누를 수 없다
-    expect(screen.getByText("12월 리포트 발송").closest("a")).toBeNull();
-  });
-
-  it("알림 타입 레이블 매핑에 없는 알림 타입이면 원래 타입을 표시한다", async () => {
-    const historyItems = [
-      {
-        id: "h-1",
-        alert_type: "UNKNOWN_TYPE",
-        message: "알 수 없는 알림",
-        created_at: "2024-06-01T10:00:00Z",
-      },
-    ];
-    vi.mocked(fetchAlertHistory).mockResolvedValue(historyItems as never);
-    renderNotificationSettings();
-    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
-    await waitFor(() => {
-      expect(screen.getByText("UNKNOWN_TYPE")).toBeInTheDocument();
-    });
-  });
-
-  it("STOCK_PRICE 알림 타입 레이블을 올바르게 표시한다", async () => {
-    const historyItems = [
-      {
-        id: "h-1",
-        alert_type: "STOCK_PRICE",
-        message: "주가 알림 메시지",
-        created_at: "2024-06-01T10:00:00Z",
-      },
-    ];
-    vi.mocked(fetchAlertHistory).mockResolvedValue(historyItems as never);
-    renderNotificationSettings();
-    await waitFor(() => {
-      expect(screen.getByText("주가 알림")).toBeInTheDocument();
-    });
+    expect(await screen.findByText("수신함 화면")).toBeInTheDocument();
+    expect(path).toBe("/settings/inbox");
+    expect(screen.queryByRole("tab", { name: "발송 이력" })).toBeNull();
   });
 
   it("적립 화면에서 켜는 알림(낙폭 추매)의 설정 위치를 안내한다 — plans/150 A3", () => {
     renderNotificationSettings();
     const link = screen.getByRole("link", { name: /낙폭 추매에서 설정/ });
     expect(decodeURI(link.getAttribute("href") ?? "")).toBe("/invest-plan?tab=적립 계획#dip-buy");
-  });
-
-  it("낙폭 추매(DCA_DIP_BUY) 알림도 영문 코드 대신 한국어 라벨로 표시한다 — plans/150 A2", async () => {
-    vi.mocked(fetchAlertHistory).mockResolvedValue([
-      {
-        id: "h-1",
-        alert_type: "DCA_DIP_BUY",
-        message: "QQQ 낙폭 -10% 구간",
-        created_at: "2026-11-01T10:00:00Z",
-      },
-    ] as never);
-    renderNotificationSettings();
-    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
-    // 유형 선택(option)에도 같은 라벨이 있다 — 이력 행(span)만 본다
-    await waitFor(() =>
-      expect(screen.getByText("낙폭 추매 안내", { selector: "span" })).toBeInTheDocument(),
-    );
-    expect(screen.queryByText("DCA_DIP_BUY")).toBeNull();
-  });
-
-  it("'더 보기'는 skip으로 다음 페이지를 이어 붙이고, 마지막 페이지면 버튼을 숨긴다 (plans/90 B1)", async () => {
-    const page = (start: number, n: number) =>
-      Array.from({ length: n }, (_, i) => ({
-        id: `h-${start + i}`,
-        alert_type: "TACTICAL_REGIME",
-        message: `알림 ${start + i}`,
-        created_at: "2026-10-01T10:00:00Z",
-      }));
-    vi.mocked(fetchAlertHistory).mockImplementation(
-      (params) => Promise.resolve((params?.skip ?? 0) === 0 ? page(0, 50) : page(50, 3)) as never,
-    );
-    renderNotificationSettings();
-    fireEvent.click(screen.getByRole("tab", { name: "발송 이력" }));
-    await waitFor(() => expect(screen.getByText("알림 49")).toBeInTheDocument());
-    // 전술 국면 알림도 영문 코드 대신 한국어 라벨(plans/90 B3)
-    expect(screen.getAllByText("전술 배분 국면 전환").length).toBeGreaterThan(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
-    await waitFor(() => expect(screen.getByText("알림 52")).toBeInTheDocument());
-    expect(screen.getByText("알림 0")).toBeInTheDocument();
-    expect(vi.mocked(fetchAlertHistory)).toHaveBeenLastCalledWith({ skip: 50, limit: 50 });
-    expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
   });
 
   it("NotificationEmailSection에 로그인 이메일과 저장된 알림 이메일을 따로 전달한다", async () => {
