@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
-import type { DCAProjectionPoint } from "@/api/invest";
+import type { DCAProjectionPoint, GoalTimeline } from "@/api/invest";
+import AccelerationScenarios from "@/components/invest/scenario/AccelerationScenarios";
 import AmountUnitButtons from "@/components/common/AmountUnitButtons";
 import { INPUT_SM, LABEL_SM } from "@/constants/inputStyles";
 import { fmtKrw, fmtKrwPreview } from "@/utils/format";
@@ -12,7 +13,7 @@ import {
   type ScenarioInput,
 } from "@/utils/scenarioCompare";
 
-interface Props {
+interface CompareProps {
   points: DCAProjectionPoint[];
   monthlyDepositAmount: number;
   goalAnnualReturnPct: number;
@@ -80,13 +81,13 @@ function ScenarioFields({
   );
 }
 
-/** 계획 › 적립 계획 — 월 적립액·수익률을 바꿔 목표 달성 시점을 비교한다(plans/261 F). 저장하지 않는다 */
-export default function ScenarioCompareCard({
+/** 월 적립액·수익률을 바꿔 목표 달성 시점을 비교한다(plans/261 F). 저장하지 않는다 */
+function ManualScenarioCompare({
   points,
   monthlyDepositAmount,
   goalAnnualReturnPct,
   goalAmount,
-}: Props) {
+}: CompareProps) {
   const [drafts, setDrafts] = useState<[Draft, Draft]>(() => [
     { deposit: String(Math.round(monthlyDepositAmount * 1.5)), ret: String(goalAnnualReturnPct) },
     { deposit: String(monthlyDepositAmount), ret: String(Math.max(0, goalAnnualReturnPct - 2)) },
@@ -106,7 +107,8 @@ export default function ScenarioCompareCard({
   if (!start) return <p className={LABEL_SM}>적립 계획 데이터가 없어 비교할 수 없습니다.</p>;
 
   return (
-    <div className="space-y-4">
+    <section className="space-y-4">
+      <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-50">직접 바꿔 보기</h3>
       <p className={LABEL_SM}>
         {start.fromPlan ? "계획 시작값" : `${fmtYearMonth(start.month)} 자산`} {fmtKrw(start.value)}
         에서 출발해 목표 {fmtKrw(goalAmount)}에 닿는 시점을 비교합니다. 저장되지 않습니다.
@@ -180,6 +182,38 @@ export default function ScenarioCompareCard({
         매달 같은 금액을 넣고 수익률이 일정하다고 가정한 이론값입니다. 실제 수익률은 해마다
         달라집니다.
       </p>
+    </section>
+  );
+}
+
+/**
+ * 계획 › 적립 계획 "목표 시나리오"(plans/267 A3) — 위는 서버가 계산한 "N년 앞당기려면", 아래는 직접 입력 비교.
+ * 예전 차트의 보수·공격 토글과 목표 달성 전망의 "더 빨리 달성하려면?"을 이 카드 하나로 모았다
+ */
+export default function ScenarioCompareCard({
+  points,
+  timeline,
+  monthlyDepositAmount,
+  goalAnnualReturnPct,
+  goalAmount,
+}: {
+  points: DCAProjectionPoint[];
+  timeline: GoalTimeline;
+  monthlyDepositAmount: number | null | undefined;
+  goalAnnualReturnPct: number | null | undefined;
+  goalAmount: number | null | undefined;
+}) {
+  return (
+    <div className="space-y-5">
+      <AccelerationScenarios scenarios={timeline.acceleration_scenarios} />
+      {monthlyDepositAmount != null && goalAnnualReturnPct != null && goalAmount != null && (
+        <ManualScenarioCompare
+          points={points}
+          monthlyDepositAmount={monthlyDepositAmount}
+          goalAnnualReturnPct={goalAnnualReturnPct}
+          goalAmount={goalAmount}
+        />
+      )}
     </div>
   );
 }

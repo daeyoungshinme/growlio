@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import type { DCAProjectionPoint, GoalTimeline, YearlyAchievement } from "@/api/invest";
@@ -43,7 +43,7 @@ vi.mock("@/api/rebalancing", () => ({
 
 import DCAProjectionChart from "@/components/invest/DCAProjectionChart";
 import GoalTimelineCard from "@/components/invest/GoalTimelineCard";
-import SavingsSimulatorCard from "@/components/invest/SavingsSimulatorCard";
+import AccelerationScenarios from "@/components/invest/scenario/AccelerationScenarios";
 import { fetchOverallGoalRecommendation } from "@/api/rebalancing";
 import type { GoalRecommendation } from "@/api/rebalancing";
 import MonthlyAchievementTable from "@/components/invest/MonthlyAchievementTable";
@@ -103,22 +103,6 @@ describe("DCAProjectionChart", () => {
     renderWithProviders(<DCAProjectionChart data={noActualData} />);
     expect(screen.getByText(/실제 자산 데이터가 없습니다/)).toBeDefined();
   });
-
-  it("시나리오는 목표 수익률 ±3%p이고 시나리오별 달성 예상 월을 보여 준다(계획 143 E1)", () => {
-    renderWithProviders(
-      <DCAProjectionChart
-        data={mockData}
-        monthlyDepositAmount={1_000_000}
-        goalAnnualReturnPct={0}
-        goalAmount={13_000_000}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "보수·공격 시나리오 비교" }));
-    expect(screen.getByText("공격적 가정 (연 3%)")).toBeInTheDocument();
-    // 시작 100만 + 월 100만, 수익률 0% → 12개월 뒤(2025-01) 1,300만 도달
-    expect(screen.getByText("목표 연 0%")).toBeInTheDocument();
-    expect(screen.getAllByText("2025년 1월 달성").length).toBeGreaterThan(0);
-  });
 });
 
 // ------- GoalTimelineCard -------
@@ -133,23 +117,6 @@ describe("GoalTimelineCard", () => {
     acceleration_scenarios: [],
   };
 
-  const notConfiguredRecommendation: GoalRecommendation = {
-    generated_at: "2026-07-21T00:00:00Z",
-    is_configured: false,
-    required_return_pct: null,
-    required_dividend_yield_pct: null,
-    recommended_items: [],
-    expected_return_pct: null,
-    expected_dividend_yield_pct: null,
-    expected_volatility_pct: null,
-    note: null,
-    cagr_lookback_years: 10,
-    risk_tolerance: "CONSERVATIVE",
-    max_weight_pct: 40,
-    market_signal_level: null,
-    suggested_candidates: [],
-  };
-
   function renderCard(timeline: GoalTimeline) {
     return renderWithProviders(
       <MemoryRouter>
@@ -159,8 +126,14 @@ describe("GoalTimelineCard", () => {
   }
 
   beforeEach(() => {
-    localStorage.clear();
-    vi.mocked(fetchOverallGoalRecommendation).mockResolvedValue(notConfiguredRecommendation);
+    vi.mocked(fetchOverallGoalRecommendation).mockReset();
+  });
+
+  it("전망 카드는 추천을 조회하지 않는다 — 앞당기기는 목표 시나리오 카드로 옮겼다(plans/267)", async () => {
+    renderCard({ ...mockTimeline, acceleration_scenarios: [] });
+    expect(await screen.findByText("목표 달성 전망")).toBeDefined();
+    expect(screen.queryByText("더 빨리 달성하려면?")).toBeNull();
+    expect(fetchOverallGoalRecommendation).not.toHaveBeenCalled();
   });
 
   it("renders with timeline data", async () => {
@@ -205,11 +178,54 @@ describe("GoalTimelineCard", () => {
     renderCard(offTrack);
     expect(await screen.findByText(/계획 미달/)).toBeDefined();
   });
+});
 
-  it("hides acceleration section when no scenarios and no recommendation", async () => {
-    renderCard(mockTimeline);
-    await screen.findByText("목표 달성 전망");
-    expect(screen.queryByText("더 빨리 달성하려면?")).toBeNull();
+// ------- AccelerationScenarios (목표 시나리오 카드 위쪽, plans/267 A2) -------
+describe("AccelerationScenarios", () => {
+  const mockTimeline: GoalTimeline = {
+    months_to_goal: 24,
+    expected_goal_date: "2026-01",
+    actual_expected_goal_date: "2025-09",
+    current_progress_pct: 65.5,
+    on_track: true,
+    lead_lag_months: 4,
+    acceleration_scenarios: [],
+  };
+
+  const notConfiguredRecommendation: GoalRecommendation = {
+    generated_at: "2026-07-21T00:00:00Z",
+    is_configured: false,
+    required_return_pct: null,
+    required_dividend_yield_pct: null,
+    recommended_items: [],
+    expected_return_pct: null,
+    expected_dividend_yield_pct: null,
+    expected_volatility_pct: null,
+    note: null,
+    cagr_lookback_years: 10,
+    risk_tolerance: "CONSERVATIVE",
+    max_weight_pct: 40,
+    market_signal_level: null,
+    suggested_candidates: [],
+  };
+
+  function renderAccel(scenarios: GoalTimeline["acceleration_scenarios"]) {
+    return renderWithProviders(
+      <MemoryRouter>
+        <AccelerationScenarios scenarios={scenarios} />
+      </MemoryRouter>,
+    );
+  }
+
+  beforeEach(() => {
+    vi.mocked(fetchOverallGoalRecommendation).mockReset();
+    vi.mocked(fetchOverallGoalRecommendation).mockResolvedValue(notConfiguredRecommendation);
+  });
+
+  it("hides itself when no scenarios and no recommendation", async () => {
+    const { container } = renderAccel([]);
+    await waitFor(() => expect(fetchOverallGoalRecommendation).toHaveBeenCalled());
+    await waitFor(() => expect(container.textContent).toBe(""));
   });
 
   it("renders acceleration scenarios with both levers and the portfolio CTA", async () => {
@@ -236,9 +252,7 @@ describe("GoalTimelineCard", () => {
         },
       ],
     };
-    renderCard(withScenarios);
-    // 기본 접힘(docs/plans/67 P1-14)
-    fireEvent.click(await screen.findByText("더 빨리 달성하려면?"));
+    renderAccel(withScenarios.acceleration_scenarios);
     expect(screen.getByText("1년 앞당기기")).toBeDefined();
     expect(screen.getByText("2년 앞당기기")).toBeDefined();
     expect(screen.getByText("연 9.5%")).toBeDefined();
@@ -266,8 +280,7 @@ describe("GoalTimelineCard", () => {
         },
       ],
     });
-    renderCard(mockTimeline);
-    fireEvent.click(await screen.findByText("더 빨리 달성하려면?"));
+    renderAccel([]);
     expect(await screen.findByText(/목표 달성 필요/)).toBeDefined();
     expect(screen.getByText("+7.20%")).toBeDefined();
     expect(screen.getByText("+8.50%")).toBeDefined();
@@ -294,8 +307,7 @@ describe("GoalTimelineCard", () => {
         },
       ],
     };
-    renderCard(withScenarios);
-    fireEvent.click(await screen.findByText("더 빨리 달성하려면?"));
+    renderAccel(withScenarios.acceleration_scenarios);
     expect(await screen.findByText("추천 포트폴리오로 달성 가능")).toBeDefined();
   });
 
@@ -320,83 +332,8 @@ describe("GoalTimelineCard", () => {
         },
       ],
     };
-    renderCard(withScenarios);
-    fireEvent.click(await screen.findByText("더 빨리 달성하려면?"));
+    renderAccel(withScenarios.acceleration_scenarios);
     expect(await screen.findByText("추천 포트폴리오로는 1.5%p 부족")).toBeDefined();
-  });
-});
-
-// ------- SavingsSimulatorCard -------
-describe("SavingsSimulatorCard", () => {
-  it("renders default 10/20/30년 stat tiles with default amount", () => {
-    renderWithProviders(<SavingsSimulatorCard />);
-    expect(screen.getByText("10년 후")).toBeDefined();
-    expect(screen.getByText("20년 후")).toBeDefined();
-    expect(screen.getByText("30년 후")).toBeDefined();
-  });
-
-  it("updates the amount input and preview when an amount preset is clicked", () => {
-    renderWithProviders(<SavingsSimulatorCard />);
-    const presetButton = screen.getByText(/커피값 아끼기/);
-    fireEvent.click(presetButton);
-    const input = screen.getByLabelText("매달 절약할 금액") as HTMLInputElement;
-    expect(input.value).toBe("90000");
-  });
-
-  it("switches assumed return rate when a return preset is clicked", () => {
-    renderWithProviders(<SavingsSimulatorCard />);
-    const conservativeButton = screen.getByText(/보수적 연4%/);
-    fireEvent.click(conservativeButton);
-    expect(conservativeButton.className).toContain("bg-blue-600");
-  });
-
-  it("recalculates stat tiles when the amount input changes", () => {
-    renderWithProviders(<SavingsSimulatorCard />);
-    const input = screen.getByLabelText("매달 절약할 금액") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "0" } });
-    expect(screen.getAllByText("0원").length).toBeGreaterThan(0);
-  });
-
-  it("switches to 거치식 mode and shows the lump-sum amount input", () => {
-    renderWithProviders(<SavingsSimulatorCard />);
-    fireEvent.click(screen.getByRole("tab", { name: "거치식" }));
-    expect(screen.getByLabelText("한 번에 투자할 목돈")).toBeDefined();
-    expect(screen.queryByLabelText("매달 절약할 금액")).toBeNull();
-  });
-
-  it("updates the lump-sum amount input and preview when a preset is clicked", () => {
-    renderWithProviders(<SavingsSimulatorCard />);
-    fireEvent.click(screen.getByRole("tab", { name: "거치식" }));
-    const presetButton = screen.getByText(/적금 만기금/);
-    fireEvent.click(presetButton);
-    const input = screen.getByLabelText("한 번에 투자할 목돈") as HTMLInputElement;
-    expect(input.value).toBe("3000000");
-  });
-
-  it("recalculates stat tiles in 거치식 mode when the amount input changes", () => {
-    renderWithProviders(<SavingsSimulatorCard />);
-    fireEvent.click(screen.getByRole("tab", { name: "거치식" }));
-    const input = screen.getByLabelText("한 번에 투자할 목돈") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "0" } });
-    expect(screen.getAllByText("0원").length).toBeGreaterThan(0);
-  });
-
-  it("keeps each mode's input value independent when switching between tabs", () => {
-    renderWithProviders(<SavingsSimulatorCard />);
-    const monthlyInput = screen.getByLabelText("매달 절약할 금액") as HTMLInputElement;
-    fireEvent.change(monthlyInput, { target: { value: "250000" } });
-
-    fireEvent.click(screen.getByRole("tab", { name: "거치식" }));
-    const lumpInput = screen.getByLabelText("한 번에 투자할 목돈") as HTMLInputElement;
-    fireEvent.change(lumpInput, { target: { value: "5000000" } });
-
-    fireEvent.click(screen.getByRole("tab", { name: "적립식" }));
-    expect((screen.getByLabelText("매달 절약할 금액") as HTMLInputElement).value).toBe("250000");
-
-    fireEvent.click(screen.getByRole("tab", { name: "거치식" }));
-    expect((screen.getByLabelText("한 번에 투자할 목돈") as HTMLInputElement).value).toBe(
-      "5000000",
-    );
   });
 });
 

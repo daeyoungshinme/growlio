@@ -74,11 +74,6 @@ export function summarizeProjection(
   return `자산 전망 차트: ${actual}, ${last.month} 전망 ${fmtKrw(last.projected_krw)}`;
 }
 
-/** 복리 시뮬레이션 → 마지막 해의 평가액과 원금. */
-export function summarizeSavings(years: number, value: number, principal: number): string {
-  return `복리 시뮬레이션 차트: ${years}년 뒤 ${fmtKrw(value)}, 투자 원금 ${fmtKrw(principal)}`;
-}
-
 type BacktestSeries = { name: string; values: readonly (number | null)[] };
 
 /** 백테스트 → 전략별 최종 수익률. `values`는 기준 100 지수다 — 툴팁과 같이 100을 뺀다. */
