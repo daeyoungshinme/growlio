@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { RefreshCw, X } from "lucide-react";
+import { CalendarRange, ChevronRight, RefreshCw, X } from "lucide-react";
 import Tabs from "@/components/common/Tabs";
 import { syncAccount, syncAllAccounts } from "@/api/assets";
 import { useSyncStore } from "@/stores/syncStore";
@@ -23,12 +23,14 @@ import { toast } from "@/utils/toast";
 import { extractErrorMessage } from "@/utils/error";
 import { pnlColor } from "@/utils/colors";
 import { investPlanUrl } from "@/utils/tabUrl";
+import { defaultAnnualReportYear } from "@/utils/annualReport";
 import SkeletonCard from "@/components/common/SkeletonCard";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { REFETCH_INTERVAL } from "@/constants/queryConfig";
 import { isNativePlatform } from "@/utils/platform";
 import { PORTFOLIO_TABS } from "@/constants/tabs";
 import {
+  TOUCH_HEIGHT_MIN,
   TOUCH_TARGET_MIN_MOBILE_ONLY,
   TOUCH_TARGET_COMPACT_MOBILE_ONLY,
 } from "@/constants/uiSizes";
@@ -276,6 +278,7 @@ export default function PortfolioPage() {
   const excludedCount = selectedAccountId
     ? 0
     : stockAccounts.filter((a) => a.include_in_total === false).length;
+  const reportYear = defaultAnnualReportYear(new Date());
   const stockSharePct =
     data && data.total_assets_krw > 0 ? (data.total_stock_krw / data.total_assets_krw) * 100 : null;
 
@@ -458,6 +461,18 @@ export default function PortfolioPage() {
           </div>
         )}
       </div>
+
+      {/* 연간 결산 진입점(plans/268 C) — 예전엔 계좌관리 › 내역 안에만 있었다. 1·2월엔 지난해, 그 밖엔 올해 누적 */}
+      <Link
+        to={`/annual-report?year=${reportYear}`}
+        className={`${TOUCH_HEIGHT_MIN} flex items-center justify-between gap-2 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-3 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800`}
+      >
+        <span className="inline-flex items-center gap-2">
+          <CalendarRange size={16} className="text-blue-500" aria-hidden="true" />
+          {reportYear}년 투자 결산 보기
+        </span>
+        <ChevronRight size={16} className="text-gray-400" aria-hidden="true" />
+      </Link>
 
       {/* 탭 */}
       <div>

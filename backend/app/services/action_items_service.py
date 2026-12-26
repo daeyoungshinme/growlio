@@ -16,6 +16,7 @@
 - AUTOMATION_PAUSED: 최근 7일 서버가 멈춘 사이에 AUTO 실행 기회가 통째로 지나간 날이 있음(plans/158 A·159 C5 —
   AUTO 계획 생성은 지정 시각 ±4분에만 돌아 멈춘 동안의 실행은 늦게라도 돌지 않고 그냥 빠진다. 중단 자체는 무료
   플랜에서 거의 항상 있어 그것만으로는 띄우지 않는다 — `missed_auto_run_days`)
+- ANNUAL_REPORT: 12~2월에만 연간 투자 결산 보기(plans/268 C — 12월은 올해, 1·2월은 지난해). 가장 낮은 우선순위
 
 추천 비중 변화는 MVO 계산 비용이 커서 제외한다(주간 이메일 알림이 담당).
 한 소스가 실패해도 나머지 항목은 반환한다. 같은 AsyncSession을 쓰므로 소스는 순차 호출한다.
@@ -463,6 +464,36 @@ async def _challenge_items(user_id: uuid.UUID, db: AsyncSession, cache: CacheSto
     ]
 
 
+ANNUAL_REPORT_MONTHS = frozenset({12, 1, 2})
+"""연간 결산 행을 띄우는 달(KST) — 한 해가 끝나 갈 때부터 연말정산 무렵까지."""
+
+
+def annual_report_year(month: int, year: int) -> int | None:
+    """결산 행이 가리킬 연도 — 12월은 올해, 1·2월은 지난해, 그 밖의 달은 없음."""
+    if month not in ANNUAL_REPORT_MONTHS:
+        return None
+    return year if month == 12 else year - 1
+
+
+async def _annual_report_items(user_id: uuid.UUID, db: AsyncSession, cache: CacheStoreType) -> list[ActionItem]:
+    today = today_kst()
+    year = annual_report_year(today.month, today.year)
+    if year is None:
+        return []
+    return [
+        ActionItem(
+            id=f"annual-report:{year}",
+            kind="ANNUAL_REPORT",
+            priority="LOW",
+            title=f"{year}년 투자 결산",
+            detail="한 해 순입금·시장 손익·배당과 월별 흐름을 한 화면에서 돌아봐요",
+            cta_label="결산 보기",
+            # 프론트 라우트 `/annual-report?year=`(App.tsx)와 같은 모양
+            link=f"/annual-report?year={year}",
+        )
+    ]
+
+
 _Source = Callable[[uuid.UUID, AsyncSession, CacheStoreType], Awaitable[list[ActionItem]]]
 
 
@@ -566,6 +597,7 @@ _SOURCES: list[tuple[str, _Source]] = [
     ("challenge", _challenge_items),
     ("recommendation", _recommendation_drift_items),
     ("automation", _automation_items),
+    ("annual_report", _annual_report_items),
 ]
 
 
@@ -579,6 +611,7 @@ _SOURCE_LABELS = {
     "tax": "세금",
     "challenge": "챌린지",
     "automation": "자동 실행 상태",
+    "annual_report": "연간 결산",
 }
 
 
