@@ -2,8 +2,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, fireEvent, waitFor } from "@testing-library/react";
 import TradeFormModal from "@/components/assets/TradeFormModal";
 import { renderWithProviders } from "@/test/renderWithProviders";
-import { updateAccount, type AssetAccount } from "@/api/assets";
-import { confirmEstimates, createTrade, fetchAllTrades, type PeriodTrade } from "@/api/trades";
+import { fetchUsdKrwOn, updateAccount, type AssetAccount } from "@/api/assets";
+import {
+  confirmEstimates,
+  createTrade,
+  fetchAllTrades,
+  updateTrade,
+  type PeriodTrade,
+} from "@/api/trades";
 import { invalidateAccountData } from "@/utils/queryInvalidation";
 import { localToday } from "@/utils/format";
 
@@ -19,6 +25,7 @@ vi.mock("../api/trades", () => ({
 vi.mock("../api/assets", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/assets")>()),
   fetchAccountPositions: vi.fn().mockResolvedValue({ positions: [] }),
+  fetchUsdKrwOn: vi.fn(),
   updateAccount: vi.fn(),
 }));
 vi.mock("../context/ExchangeRateContext", () => ({
@@ -153,5 +160,50 @@ describe("TradeFormModal 예수금 반영", () => {
     await waitFor(() =>
       expect(vi.mocked(updateAccount)).toHaveBeenCalledWith("acc-m", { deposit_krw: 900_000 }),
     );
+  });
+
+  it("해외 기록의 거래일만 바꾸면 달러 예수금 반영을 묻지 않는다 — 환율 차이는 달러 변화가 아니다 (plans/269 A1)", async () => {
+    // 12/1 종가 1,300원, 12/2 종가 1,400원 — 달러 단가·수량은 그대로
+    vi.mocked(fetchUsdKrwOn).mockImplementation((date: string) =>
+      Promise.resolve({ usd_krw: date === "2026-12-01" ? 1300 : 1400, rate_date: date }),
+    );
+    vi.mocked(updateTrade)
+      .mockReset()
+      .mockResolvedValue({} as never);
+    const onClose = vi.fn();
+    const record: PeriodTrade = {
+      trade_id: "t-1",
+      account_id: "acc-m",
+      account_name: "수기 계좌",
+      side: "BUY",
+      source: "MANUAL",
+      trade_date: "2026-12-01",
+      ticker: "AAPL",
+      market: "NASDAQ",
+      name: "Apple",
+      qty: 2,
+      price_krw: 260_000,
+      price_usd: 200,
+      amount_krw: 520_000,
+      fee: 0,
+      notes: null,
+      realized_pnl_krw: null,
+      price_estimated: false,
+      estimated_on: null,
+    };
+    renderWithProviders(<TradeFormModal accounts={[manual]} trade={record} onClose={onClose} />);
+    fireEvent.change(screen.getByLabelText("거래일"), { target: { value: "2026-12-02" } });
+    await screen.findByText(/2026-12-02 종가 환율/);
+    fireEvent.click(screen.getByRole("button", { name: "기록 수정" }));
+
+    await waitFor(() => expect(vi.mocked(updateTrade)).toHaveBeenCalled());
+    // 원화 단가는 새 거래일 환율로 다시 계산되지만(200 × 1,400), 달러 예수금 변화는 0
+    expect(vi.mocked(updateTrade).mock.calls[0]?.[1]).toMatchObject({
+      price_krw: 280_000,
+      price_usd: 200,
+    });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(screen.queryByText(/예수금에 반영할까요/)).not.toBeInTheDocument();
+    expect(vi.mocked(updateAccount)).not.toHaveBeenCalled();
   });
 });

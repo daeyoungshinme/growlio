@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { DCAProjectionPoint, YearlyAchievement } from "@/api/invest";
 import CollapsibleSection from "@/components/common/CollapsibleSection";
-import Tabs from "@/components/common/Tabs";
+import SegmentedControl from "@/components/common/SegmentedControl";
 import { useCollapsible } from "@/hooks/useCollapsible";
 import { localMonth } from "@/utils/format";
 import AchievementTable, { type AchievementRow } from "./AchievementTable";
@@ -64,8 +64,15 @@ export default function AchievementSection({
           : undefined
       }
     >
+      {/* 계획 탭(pill) 아래 카드 안의 2개 택일 — 탭 대신 segmented(plans/269 A2) */}
       <div className="mb-3">
-        <Tabs tabs={PERIODS} activeTab={period} onChange={setPeriod} variant="pill" fullWidth />
+        <SegmentedControl
+          ariaLabel="달성률 기간"
+          stretch
+          options={PERIODS.map((p) => ({ value: p, label: p }))}
+          value={period}
+          onChange={setPeriod}
+        />
       </div>
       {period === "연별" ? (
         <AchievementTable

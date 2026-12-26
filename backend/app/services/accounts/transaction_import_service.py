@@ -350,6 +350,10 @@ async def apply_cash_events(
             match.amount = round(float(match.amount) + amount_krw, 2)
             if event.currency == "USD" and match.amount_usd is not None:
                 match.amount_usd = round(float(match.amount_usd) + event.amount, 2)
+            elif match.amount_usd is not None:
+                # 원화 배당이 달러 행에 더해졌다 — 남긴 달러 금액은 합계의 일부만 가리킨다.
+                # 원화로 보이게 지운다(plans/269 A3)
+                match.amount_usd = None
             years.add(match.transaction_date.year)
             result.updated += 1
             result.dividends_changed = True

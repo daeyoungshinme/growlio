@@ -197,6 +197,23 @@ class TestAmountUsd:
             await svc.apply_cash_events(db, account, [event], None)
         assert (first.amount, first.amount_usd) == (17500.0, 12.5)
 
+    async def test_krw_dividend_added_to_usd_row_clears_usd_amount(self, make_account):
+        """plans/269 A3 — 원화 배당이 달러 행에 더해지면 달러 금액은 합계 일부만 가리킨다 → 지운다."""
+        account = make_account(tx_import_enabled=True, tx_import_since=date(2026, 12, 1))
+        db = MagicMock()
+        db.execute = AsyncMock(return_value=MagicMock(scalars=lambda: MagicMock(all=lambda: [])))
+        db.flush = AsyncMock()
+        db.add = MagicMock()
+        first = MagicMock(source="BROKER", amount=14000.0, amount_usd=10.0, transaction_date=date(2026, 12, 3))
+        event = _event(kind="DIVIDEND", currency="KRW", amount=3000.0, fx_rate=1.0, ticker="SCHD", broker_key="c")
+        with (
+            patch.object(svc, "today_kst", return_value=date(2026, 12, 8)),
+            patch.object(svc, "resolve_dividend_ticker", AsyncMock(return_value=("SCHD", "SCHD"))),
+            patch.object(svc, "_find_match", AsyncMock(return_value=first)),
+        ):
+            await svc.apply_cash_events(db, account, [event], None)
+        assert (first.amount, first.amount_usd) == (17000.0, None)
+
 
 class TestImportAccount:
     async def test_unsupported_broker_is_not_called(self, make_account):
