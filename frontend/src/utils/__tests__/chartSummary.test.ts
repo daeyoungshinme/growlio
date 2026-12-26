@@ -6,7 +6,6 @@ import {
   summarizeBacktestCumulative,
   summarizeBacktestDrawdown,
   summarizeProjection,
-  summarizeSavings,
   summarizeWeights,
 } from "@/utils/chartSummary";
 
@@ -82,14 +81,6 @@ describe("summarizeProjection", () => {
       summarizeProjection([{ month: "2026-12", actual_krw: null, projected_krw: 12_000_000 }]),
     ).toBe("자산 전망 차트: 실제 자산 없음, 2026-12 전망 1,200만원");
     expect(summarizeProjection([])).toBe("자산 전망 차트: 데이터 없음");
-  });
-});
-
-describe("summarizeSavings", () => {
-  it("기간·평가액·원금을 말한다", () => {
-    expect(summarizeSavings(30, 300_000_000, 100_000_000)).toBe(
-      "복리 시뮬레이션 차트: 30년 뒤 3.00억원, 투자 원금 1.00억원",
-    );
   });
 });
 

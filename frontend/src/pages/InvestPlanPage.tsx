@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, DollarSign, GitCompare, PiggyBank, TrendingDown, Wallet } from "lucide-react";
+import { ArrowRight, DollarSign, GitCompare, TrendingDown, Wallet } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useGoalSettings } from "@/hooks/useGoalSettings";
@@ -11,7 +11,6 @@ const DCAProjectionChart = lazy(() => import("../components/invest/DCAProjection
 const DividendPlanSection = lazy(() => import("../components/invest/DividendPlanSection"));
 const ChallengeSection = lazy(() => import("../components/invest/ChallengeSection"));
 const TaxTabContainer = lazy(() => import("../components/tax/TaxTabContainer"));
-const SavingsSimulatorCard = lazy(() => import("../components/invest/SavingsSimulatorCard"));
 const FxPlanCard = lazy(() => import("../components/invest/FxPlanCard"));
 const DipBuyCard = lazy(() => import("../components/invest/DipBuyCard"));
 const RetirementPlanCard = lazy(() => import("../components/invest/RetirementPlanCard"));
@@ -135,17 +134,7 @@ export default function InvestPlanPage() {
     );
   }, [legacyTab, setSearchParams]);
 
-  // 저축 시뮬레이터는 목표와 무관한 보조 도구라 2단 탭 대신 최하단 접힘 카드로 둔다(U11)
-  const [isSimulatorOpen, toggleSimulatorOpen] = useCollapsible(
-    false,
-    "growlio:invest:savingsSimulatorOpen",
-  );
-  // 열림 상태가 저장돼 마운트마다 세면 방문마다 사용으로 잡힌다 — 펼칠 때만 센다(plans/159 C1)
-  const handleSimulatorToggle = () => {
-    if (!isSimulatorOpen) trackUsage("tool:절약 복리 시뮬레이터");
-    toggleSimulatorOpen();
-  };
-  // 목표 시나리오 비교 — 보조 도구라 기본 접힘, 펼칠 때만 센다(plans/261 F)
+  // 목표 시나리오 — 보조 도구라 기본 접힘, 펼칠 때만 센다(plans/261 F). 계측 키는 통합(plans/267) 뒤에도 그대로
   const [isScenarioOpen, toggleScenarioOpen] = useCollapsible(
     false,
     "growlio:invest:scenarioCompareOpen",
@@ -318,12 +307,7 @@ export default function InvestPlanPage() {
                     <div ref={projectionChartRef}>
                       {projectionChartInView ? (
                         <Suspense fallback={<SkeletonCard rows={4} height="h-5" />}>
-                          <DCAProjectionChart
-                            data={data.projection_months}
-                            monthlyDepositAmount={s?.monthly_deposit_amount}
-                            goalAnnualReturnPct={s?.goal_annual_return_pct}
-                            goalAmount={s?.goal_amount}
-                          />
+                          <DCAProjectionChart data={data.projection_months} />
                         </Suspense>
                       ) : (
                         <SkeletonCard rows={4} height="h-5" />
@@ -356,32 +340,29 @@ export default function InvestPlanPage() {
               )}
             </div>
 
-            {isConfigured &&
-              data &&
-              s?.monthly_deposit_amount != null &&
-              s.goal_annual_return_pct != null &&
-              s.goal_amount != null && (
-                <CollapsibleCard
-                  icon={GitCompare}
-                  iconWrapClassName="bg-sky-50 dark:bg-sky-950"
-                  iconColorClassName="text-sky-600 dark:text-sky-400"
-                  title="목표 시나리오 비교"
-                  isOpen={isScenarioOpen}
-                  onToggle={handleScenarioToggle}
-                  collapsedHint="월 적립액·수익률을 바꾸면 목표에 언제 닿는지 비교"
-                >
-                  <ErrorBoundary variant="section">
-                    <Suspense fallback={<SkeletonCard rows={4} height="h-5" />}>
-                      <ScenarioCompareCard
-                        points={data.projection_months}
-                        monthlyDepositAmount={s.monthly_deposit_amount}
-                        goalAnnualReturnPct={s.goal_annual_return_pct}
-                        goalAmount={s.goal_amount}
-                      />
-                    </Suspense>
-                  </ErrorBoundary>
-                </CollapsibleCard>
-              )}
+            {isConfigured && data && (
+              <CollapsibleCard
+                icon={GitCompare}
+                iconWrapClassName="bg-sky-50 dark:bg-sky-950"
+                iconColorClassName="text-sky-600 dark:text-sky-400"
+                title="목표 시나리오"
+                isOpen={isScenarioOpen}
+                onToggle={handleScenarioToggle}
+                collapsedHint="몇 년 앞당기려면 얼마나 더 넣어야 하는지, 적립액·수익률을 바꾸면 언제 닿는지"
+              >
+                <ErrorBoundary variant="section">
+                  <Suspense fallback={<SkeletonCard rows={4} height="h-5" />}>
+                    <ScenarioCompareCard
+                      points={data.projection_months}
+                      timeline={data.goal_timeline}
+                      monthlyDepositAmount={s?.monthly_deposit_amount}
+                      goalAnnualReturnPct={s?.goal_annual_return_pct}
+                      goalAmount={s?.goal_amount}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
+              </CollapsibleCard>
+            )}
 
             {/* 적립 계획을 아직 설정하지 않아도 은퇴 필요 자금은 계산된다(plans/224) */}
             <CollapsibleCard
@@ -401,22 +382,6 @@ export default function InvestPlanPage() {
             </CollapsibleCard>
 
             {dipBuySection}
-
-            <CollapsibleCard
-              icon={PiggyBank}
-              iconWrapClassName="bg-emerald-50 dark:bg-emerald-950"
-              iconColorClassName="text-emerald-600 dark:text-emerald-400"
-              title="절약 복리 시뮬레이터"
-              isOpen={isSimulatorOpen}
-              onToggle={handleSimulatorToggle}
-              collapsedHint="매달 아낀 돈·목돈이 복리로 얼마나 커지는지 계산"
-            >
-              <ErrorBoundary variant="section">
-                <Suspense fallback={<SkeletonCard rows={4} height="h-5" />}>
-                  <SavingsSimulatorCard goalReturnPct={s?.goal_annual_return_pct ?? null} />
-                </Suspense>
-              </ErrorBoundary>
-            </CollapsibleCard>
           </div>
         )}
 

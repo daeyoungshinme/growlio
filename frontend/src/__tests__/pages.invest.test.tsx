@@ -77,8 +77,8 @@ vi.mock("@/components/invest/MonthlyAchievementTable", () => ({
 vi.mock("@/components/invest/YearlyAchievementTable", () => ({
   default: () => <div data-testid="yearly-table">YearlyAchievementTable</div>,
 }));
-vi.mock("../components/invest/SavingsSimulatorCard", () => ({
-  default: () => <div data-testid="savings-simulator">SavingsSimulatorCard</div>,
+vi.mock("../components/invest/ScenarioCompareCard", () => ({
+  default: () => <div data-testid="scenario-compare">ScenarioCompareCard</div>,
 }));
 vi.mock("../components/invest/FxPlanCard", () => ({
   default: () => <div data-testid="fx-plan">FxPlanCard</div>,
@@ -252,18 +252,16 @@ describe("InvestPlanPage", () => {
     expect(screen.getByTestId("goal-timeline")).toBeInTheDocument();
   });
 
-  it("저축 시뮬레이터는 2단 탭 대신 적립 계획 하단 접힘 카드로, 펼치면 렌더링된다", async () => {
+  it("시뮬레이터는 없고, 목표 시나리오는 접힌 카드로 펼치면 렌더링된다(plans/267)", async () => {
     vi.mocked(fetchDCAAnalysis).mockResolvedValue(mockConfiguredData as never);
     renderPage();
     await waitFor(() => {
       expect(screen.getByText("적립 계획 설정")).toBeInTheDocument();
     });
-    expect(screen.queryByRole("tab", { name: "저축 시뮬레이터" })).not.toBeInTheDocument();
-    expect(screen.queryByTestId("savings-simulator")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /절약 복리 시뮬레이터/ }));
-    expect(await screen.findByTestId("savings-simulator")).toBeInTheDocument();
-    // 설정 요약은 그대로 함께 보인다
-    expect(screen.getByText("적립 계획 설정")).toBeInTheDocument();
+    expect(screen.queryByText("절약 복리 시뮬레이터")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("scenario-compare")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /목표 시나리오/ }));
+    expect(await screen.findByTestId("scenario-compare")).toBeInTheDocument();
   });
 
   it("shows 미설정 for unconfigured fields", async () => {
