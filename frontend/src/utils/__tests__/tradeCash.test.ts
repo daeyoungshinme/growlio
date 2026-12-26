@@ -72,6 +72,17 @@ describe("tradeCashUsdChange (plans/269 A1)", () => {
     const after = { ...before, price_krw: 280_000 }; // 같은 200달러 × 1,400원
     expect(tradeCashUsdChange(before, 1300, after, 1400)).toBe(0);
   });
+  it("달러 단가가 있는 기록은 저장할 때 쓴 환율로 되돌린다 — 다시 받은 종가와 달라도 0 (plans/270 A1)", () => {
+    // 오늘 날짜로 현재 환율 1,450원에 저장(200달러) → 다음 날 그날 종가 1,400원으로 다시 연다
+    const saved = { side: "BUY" as const, qty: 2, price_krw: 290_000, price_usd: 200, fee: 0 };
+    const reopened = { ...saved, price_krw: 280_000 };
+    expect(tradeCashUsdChange(saved, 1400, reopened, 1400)).toBe(0);
+  });
+  it("달러 단가가 없는 옛 기록은 받은 거래일 환율로 되돌린다", () => {
+    expect(
+      tradeCashUsdChange({ ...before, price_usd: null }, 1300, { ...before, qty: 3 }, 1300),
+    ).toBe(-200);
+  });
   it("수량을 바꾸면 달러 차액만", () => {
     expect(tradeCashUsdChange(before, 1300, { ...before, qty: 3, price_krw: 260_000 }, 1300)).toBe(
       -200,

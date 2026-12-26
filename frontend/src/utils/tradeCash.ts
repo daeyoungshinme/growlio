@@ -8,6 +8,14 @@ export interface TradeCashInput {
   price_krw: number;
   /** 수수료 + 거래세(원) */
   fee?: number | null;
+  /** 달러로 적은 단가 원본 — 있으면 원화 단가를 만든 환율(price_krw / price_usd)을 알 수 있다 */
+  price_usd?: number | null;
+}
+
+/** 저장된 기록의 원화 단가를 만든 환율 — 달러 단가가 없으면 null */
+function savedUsdKrw(t: TradeCashInput): number | null {
+  if (!t.price_usd || t.price_usd <= 0 || t.price_krw <= 0) return null;
+  return t.price_krw / t.price_usd;
 }
 
 /** 매매가 예수금에 주는 원화 변화 — 매수는 (수량×단가+수수료)만큼 줄고, 매도는 (수량×단가−수수료)만큼 는다 */
@@ -43,7 +51,10 @@ export function tradeCashUsd(cashKrw: number, usdKrw: number | null | undefined)
 /**
  * 해외 매매의 달러 예수금 변화 — 새 기록은 전액, 수정은 차액. 수정 전후를 **각자 거래일 환율**로 달러로 되돌린다.
  * 원화 차액을 새 거래일 환율 하나로 나누면, 거래일만 바꾼 수정(달러 단가 그대로)도 두 날의 환율 차이만큼
- * 달러가 바뀐 것처럼 보였다(plans/269 A1). 필요한 환율 중 하나라도 없으면 null
+ * 달러가 바뀐 것처럼 보였다(plans/269 A1). 필요한 환율 중 하나라도 없으면 null.
+ * 수정 전 기록은 달러 단가가 있으면 **저장할 때 쓴 환율**(price_krw / price_usd)로 되돌린다 — 오늘 날짜 기록은
+ * 그때의 현재 환율로 저장돼, 다음 날 다시 받은 종가 환율로 나누면 메모만 고쳐도 차액이 생겼다(plans/270 A1).
+ * `previousRate`는 달러 단가가 없는 옛 기록에만 쓴다
  */
 export function tradeCashUsdChange(
   previous: TradeCashInput | null,
@@ -54,7 +65,7 @@ export function tradeCashUsdChange(
   const nextUsd = tradeCashUsd(tradeCashKrw(next), nextRate);
   if (nextUsd === null) return null;
   if (!previous) return nextUsd;
-  const prevUsd = tradeCashUsd(tradeCashKrw(previous), previousRate);
+  const prevUsd = tradeCashUsd(tradeCashKrw(previous), savedUsdKrw(previous) ?? previousRate);
   if (prevUsd === null) return null;
   return Math.round((nextUsd - prevUsd) * 100) / 100;
 }
