@@ -206,4 +206,41 @@ describe("TradeFormModal 예수금 반영", () => {
     expect(screen.queryByText(/예수금에 반영할까요/)).not.toBeInTheDocument();
     expect(vi.mocked(updateAccount)).not.toHaveBeenCalled();
   });
+
+  it("오늘 현재 환율로 저장한 해외 기록을 나중에 그대로 저장해도 묻지 않는다 (plans/270 A1)", async () => {
+    // 저장할 땐 현재 환율 1,450원(200달러 → 290,000원), 다시 열 땐 그날 종가 1,400원
+    vi.mocked(fetchUsdKrwOn).mockResolvedValue({ usd_krw: 1400, rate_date: "2026-12-01" });
+    vi.mocked(updateTrade)
+      .mockReset()
+      .mockResolvedValue({} as never);
+    const onClose = vi.fn();
+    const record: PeriodTrade = {
+      trade_id: "t-2",
+      account_id: "acc-m",
+      account_name: "수기 계좌",
+      side: "BUY",
+      source: "MANUAL",
+      trade_date: "2026-12-01",
+      ticker: "AAPL",
+      market: "NASDAQ",
+      name: "Apple",
+      qty: 2,
+      price_krw: 290_000,
+      price_usd: 200,
+      amount_krw: 580_000,
+      fee: 0,
+      notes: null,
+      realized_pnl_krw: null,
+      price_estimated: false,
+      estimated_on: null,
+    };
+    renderWithProviders(<TradeFormModal accounts={[manual]} trade={record} onClose={onClose} />);
+    await screen.findByText(/2026-12-01 종가 환율/);
+    fireEvent.click(screen.getByRole("button", { name: "기록 수정" }));
+
+    await waitFor(() => expect(vi.mocked(updateTrade)).toHaveBeenCalled());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(screen.queryByText(/예수금에 반영할까요/)).not.toBeInTheDocument();
+    expect(vi.mocked(updateAccount)).not.toHaveBeenCalled();
+  });
 });
