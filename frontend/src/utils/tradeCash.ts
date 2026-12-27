@@ -54,7 +54,9 @@ export function tradeCashUsd(cashKrw: number, usdKrw: number | null | undefined)
  * 달러가 바뀐 것처럼 보였다(plans/269 A1). 필요한 환율 중 하나라도 없으면 null.
  * 수정 전 기록은 달러 단가가 있으면 **저장할 때 쓴 환율**(price_krw / price_usd)로 되돌린다 — 오늘 날짜 기록은
  * 그때의 현재 환율로 저장돼, 다음 날 다시 받은 종가 환율로 나누면 메모만 고쳐도 차액이 생겼다(plans/270 A1).
- * `previousRate`는 달러 단가가 없는 옛 기록에만 쓴다
+ * `previousRate`는 달러 단가가 없는 옛 기록에만 쓴다.
+ * 수수료는 원화로 저장돼 수정 창이 같은 원화 값을 다시 채운다 — 수수료를 그대로 둔 수정은 수정 전과 **같은 환율**로
+ * 바꾼다. 새 환율로 나누면 아무것도 안 고쳐도 센트 단위 차액이 제안됐다(plans/271 A1)
  */
 export function tradeCashUsdChange(
   previous: TradeCashInput | null,
@@ -65,7 +67,18 @@ export function tradeCashUsdChange(
   const nextUsd = tradeCashUsd(tradeCashKrw(next), nextRate);
   if (nextUsd === null) return null;
   if (!previous) return nextUsd;
-  const prevUsd = tradeCashUsd(tradeCashKrw(previous), savedUsdKrw(previous) ?? previousRate);
-  if (prevUsd === null) return null;
-  return Math.round((nextUsd - prevUsd) * 100) / 100;
+  const prevRate = savedUsdKrw(previous) ?? previousRate;
+  if (!prevRate || prevRate <= 0 || !nextRate || nextRate <= 0) return null;
+  const sameFee = (next.fee ?? 0) === (previous.fee ?? 0);
+  const diff =
+    tradeCashUsdExact(next, nextRate, sameFee ? prevRate : nextRate) -
+    tradeCashUsdExact(previous, prevRate, prevRate);
+  return Math.round(diff * 100) / 100;
+}
+
+/** 매매의 달러 변화(반올림 전) — 거래대금과 수수료를 각자의 환율로 */
+function tradeCashUsdExact(t: TradeCashInput, grossRate: number, feeRate: number): number {
+  const gross = (t.qty * t.price_krw) / grossRate;
+  const fee = (t.fee ?? 0) / feeRate;
+  return t.side === "BUY" ? -(gross + fee) : gross - fee;
 }

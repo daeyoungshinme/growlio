@@ -78,6 +78,18 @@ describe("tradeCashUsdChange (plans/269 A1)", () => {
     const reopened = { ...saved, price_krw: 280_000 };
     expect(tradeCashUsdChange(saved, 1400, reopened, 1400)).toBe(0);
   });
+  it("수수료를 그대로 둔 수정은 수수료도 수정 전 환율로 — 센트 차액을 만들지 않는다 (plans/271 A1)", () => {
+    // 1,450원에 저장(200달러·수수료 1,450원) → 종가 1,400원으로 다시 열어 그대로 저장
+    const saved = { side: "BUY" as const, qty: 2, price_krw: 290_000, price_usd: 200, fee: 1450 };
+    expect(tradeCashUsdChange(saved, 1400, { ...saved, price_krw: 280_000 }, 1400)).toBe(0);
+  });
+  it("수수료를 고친 수정은 새 수수료를 새 환율로", () => {
+    const saved = { side: "BUY" as const, qty: 2, price_krw: 290_000, price_usd: 200, fee: 1450 };
+    // 수수료 1달러(1,450원) → 2달러(1,400원 환율로 2,800원) — 매수라 1달러 더 줄어든다
+    expect(tradeCashUsdChange(saved, 1400, { ...saved, price_krw: 280_000, fee: 2800 }, 1400)).toBe(
+      -1,
+    );
+  });
   it("달러 단가가 없는 옛 기록은 받은 거래일 환율로 되돌린다", () => {
     expect(
       tradeCashUsdChange({ ...before, price_usd: null }, 1300, { ...before, qty: 3 }, 1300),
