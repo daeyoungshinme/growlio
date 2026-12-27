@@ -191,6 +191,10 @@ async def _cancel_merged_dividend_part(
     금액이 맞아 `_cancel`이 행째 지운다.
     """
     ticker, _ = await resolve_dividend_ticker(db, account.user_id, account.id, event.ticker, event.ticker_name)
+    if not ticker:
+        # 합치기는 종목이 있을 때만 일어난다(`_find_match` 같은 날 경로) — 종목 없는 취소를 받으면 같은 날
+        # 다른 종목의 합친 행에서 금액을 뺄 수 있다(plans/274 A1)
+        return None
     stmt = (
         select(Transaction)
         .join(BrokerTransactionImport, BrokerTransactionImport.transaction_id == Transaction.id)
@@ -201,11 +205,10 @@ async def _cancel_merged_dividend_part(
             Transaction.transaction_type == "DIVIDEND",
             Transaction.transaction_date == event.day,
             Transaction.amount - amount_krw > MATCH_AMOUNT_TOLERANCE,
+            Transaction.ticker == ticker,
         )
         .limit(1)
     )
-    if ticker:
-        stmt = stmt.where(Transaction.ticker == ticker)
     row = await db.scalar(stmt)
     if row is None:
         return None

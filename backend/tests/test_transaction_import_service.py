@@ -385,6 +385,16 @@ class TestCancel:
             assert await svc._cancel(mock_db, make_account(), event, 100.0) is None
         mock_db.delete.assert_not_awaited()
 
+    async def test_dividend_cancel_without_ticker_skips_merged_lookup(self, mock_db, make_account):
+        """plans/274 A1 — 종목 없는 취소는 합친 행의 한 줄일 수 없다. 다른 종목 합계에서 빼지 않는다."""
+        mock_db.scalar = AsyncMock(return_value=None)
+        event = _event(kind="DIVIDEND", ticker=None, is_cancellation=True)
+
+        with patch.object(svc, "resolve_dividend_ticker", AsyncMock(return_value=(None, None))):
+            assert await svc._cancel(mock_db, make_account(), event, 100.0) is None
+        assert mock_db.scalar.await_count == 1
+        mock_db.delete.assert_not_awaited()
+
 
 class TestForgetDeletedTransaction:
     async def test_marks_every_linked_ledger_row_deleted(self, mock_db):
