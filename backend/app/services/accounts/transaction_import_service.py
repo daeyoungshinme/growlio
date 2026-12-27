@@ -166,6 +166,10 @@ async def _cancel(db: AsyncSession, account: AssetAccount, event: BrokerCashEven
         .limit(1)
     )
     if row is None:
+        if event.kind == "DIVIDEND":
+            year = await _cancel_merged_dividend_part(db, account, event, amount_krw)
+            if year is not None:
+                return year
         logger.warning("broker_tx_cancel_original_missing", account_id=str(account.id), kind=event.kind)
         return None
     ledger = await db.scalar(select(BrokerTransactionImport).where(BrokerTransactionImport.transaction_id == row.id))
@@ -175,6 +179,52 @@ async def _cancel(db: AsyncSession, account: AssetAccount, event: BrokerCashEven
     year = row.transaction_date.year
     await db.delete(row)
     return year
+
+
+async def _cancel_merged_dividend_part(
+    db: AsyncSession, account: AssetAccount, event: BrokerCashEvent, amount_krw: float
+) -> int | None:
+    """합친 배당 행(같은 종목·날짜 두 줄)에서 취소된 한 줄만 뺀다(plans/273). 뺀 행의 연도(없으면 None).
+
+    합칠 때 두 번째 줄은 장부에 MATCHED로 같은 행에 걸린다 — 증권사 배당 행에 MATCHED가 걸려 있으면 합친 행이다.
+    어느 줄이 취소됐는지는 모르니 MATCHED 하나를 지우고 IMPORTED는 남긴다 — 남은 줄이 나중에 취소되면
+    금액이 맞아 `_cancel`이 행째 지운다.
+    """
+    ticker, _ = await resolve_dividend_ticker(db, account.user_id, account.id, event.ticker, event.ticker_name)
+    stmt = (
+        select(Transaction)
+        .join(BrokerTransactionImport, BrokerTransactionImport.transaction_id == Transaction.id)
+        .where(
+            BrokerTransactionImport.account_id == account.id,
+            BrokerTransactionImport.status == STATUS_MATCHED,
+            Transaction.source == SOURCE_BROKER,
+            Transaction.transaction_type == "DIVIDEND",
+            Transaction.transaction_date == event.day,
+            Transaction.amount - amount_krw > MATCH_AMOUNT_TOLERANCE,
+        )
+        .limit(1)
+    )
+    if ticker:
+        stmt = stmt.where(Transaction.ticker == ticker)
+    row = await db.scalar(stmt)
+    if row is None:
+        return None
+    ledger = await db.scalar(
+        select(BrokerTransactionImport)
+        .where(
+            BrokerTransactionImport.transaction_id == row.id,
+            BrokerTransactionImport.status == STATUS_MATCHED,
+        )
+        .limit(1)
+    )
+    if ledger is not None:
+        ledger.status = STATUS_DELETED
+        ledger.transaction_id = None
+    row.amount = round(float(row.amount) - amount_krw, 2)
+    if event.currency == "USD" and row.amount_usd is not None:
+        row.amount_usd = round(max(float(row.amount_usd) - event.amount, 0.0), 2)
+    logger.info("broker_tx_cancel_merged_dividend_part", account_id=str(account.id))
+    return row.transaction_date.year
 
 
 def interest_month_key(day: date, currency: str) -> str:
