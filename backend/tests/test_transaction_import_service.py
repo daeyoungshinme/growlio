@@ -394,6 +394,30 @@ class TestCancel:
             assert await svc._cancel(mock_db, make_account(), event, 100.0) is None
         assert mock_db.scalar.await_count == 1
         mock_db.delete.assert_not_awaited()
+        assert "transactions.ticker IS NULL" in str(mock_db.scalar.await_args_list[0].args[0])
+
+    async def test_dividend_cancel_matches_only_same_ticker(self, mock_db, make_account):
+        """plans/275 A1 — 같은 날 다른 종목 배당이 취소액과 같아도 그 행을 지우지 않는다."""
+        mock_db.scalar = AsyncMock(side_effect=[None, None])
+        event = _event(kind="DIVIDEND", ticker="SCHD", is_cancellation=True)
+
+        with patch.object(svc, "resolve_dividend_ticker", AsyncMock(return_value=("SCHD", "SCHD"))):
+            await svc._cancel(mock_db, make_account(), event, 100.0)
+
+        first_stmt = mock_db.scalar.await_args_list[0].args[0]
+        assert "transactions.ticker = " in str(first_stmt)
+        assert "SCHD" in first_stmt.compile().params.values()
+
+    async def test_deposit_cancel_has_no_ticker_condition(self, mock_db, make_account):
+        mock_db.scalar = AsyncMock(return_value=None)
+
+        with patch.object(svc, "resolve_dividend_ticker", AsyncMock()) as resolve:
+            await svc._cancel(mock_db, make_account(), _event(is_cancellation=True), 100.0)
+
+        resolve.assert_not_awaited()
+        sql = str(mock_db.scalar.await_args_list[0].args[0])
+        assert "transactions.ticker =" not in sql
+        assert "transactions.ticker IS NULL" not in sql
 
 
 class TestForgetDeletedTransaction:

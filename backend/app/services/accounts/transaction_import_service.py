@@ -153,7 +153,7 @@ async def _find_match(
 
 async def _cancel(db: AsyncSession, account: AssetAccount, event: BrokerCashEvent, amount_krw: float) -> int | None:
     """증권사가 취소한 거래 — 앞서 가져온 같은 거래 행을 지운다. 지운 행의 연도(없으면 None)."""
-    row = await db.scalar(
+    stmt = (
         select(Transaction)
         .join(BrokerTransactionImport, BrokerTransactionImport.transaction_id == Transaction.id)
         .where(
@@ -165,9 +165,17 @@ async def _cancel(db: AsyncSession, account: AssetAccount, event: BrokerCashEven
         )
         .limit(1)
     )
+    ticker: str | None = None
+    if event.kind == "DIVIDEND":
+        # 같은 날 다른 종목 배당의 금액이 취소액과 같으면 그 행을 지운다 — 가져올 때와 같은 해석으로
+        # 종목을 맞춘다. 종목을 못 풀면 종목 없이 가져온 행만(plans/275 A1)
+        ticker, _ = await resolve_dividend_ticker(db, account.user_id, account.id, event.ticker, event.ticker_name)
+        stmt = stmt.where(Transaction.ticker == ticker if ticker else Transaction.ticker.is_(None))
+    row = await db.scalar(stmt)
     if row is None:
-        if event.kind == "DIVIDEND":
-            year = await _cancel_merged_dividend_part(db, account, event, amount_krw)
+        if event.kind == "DIVIDEND" and ticker:
+            # 합치기는 종목이 있을 때만 일어난다(`_find_match` 같은 날 경로, plans/274 A1)
+            year = await _cancel_merged_dividend_part(db, account, event, amount_krw, ticker)
             if year is not None:
                 return year
         logger.warning("broker_tx_cancel_original_missing", account_id=str(account.id), kind=event.kind)
@@ -182,7 +190,7 @@ async def _cancel(db: AsyncSession, account: AssetAccount, event: BrokerCashEven
 
 
 async def _cancel_merged_dividend_part(
-    db: AsyncSession, account: AssetAccount, event: BrokerCashEvent, amount_krw: float
+    db: AsyncSession, account: AssetAccount, event: BrokerCashEvent, amount_krw: float, ticker: str
 ) -> int | None:
     """합친 배당 행(같은 종목·날짜 두 줄)에서 취소된 한 줄만 뺀다(plans/273). 뺀 행의 연도(없으면 None).
 
@@ -190,11 +198,6 @@ async def _cancel_merged_dividend_part(
     어느 줄이 취소됐는지는 모르니 MATCHED 하나를 지우고 IMPORTED는 남긴다 — 남은 줄이 나중에 취소되면
     금액이 맞아 `_cancel`이 행째 지운다.
     """
-    ticker, _ = await resolve_dividend_ticker(db, account.user_id, account.id, event.ticker, event.ticker_name)
-    if not ticker:
-        # 합치기는 종목이 있을 때만 일어난다(`_find_match` 같은 날 경로) — 종목 없는 취소를 받으면 같은 날
-        # 다른 종목의 합친 행에서 금액을 뺄 수 있다(plans/274 A1)
-        return None
     stmt = (
         select(Transaction)
         .join(BrokerTransactionImport, BrokerTransactionImport.transaction_id == Transaction.id)
