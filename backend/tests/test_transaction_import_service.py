@@ -351,6 +351,40 @@ class TestCancel:
         assert await svc._cancel(mock_db, make_account(), _event(is_cancellation=True), 100.0) == 2026
         mock_db.delete.assert_awaited_once_with(row)
 
+    async def test_merged_dividend_cancel_subtracts_only_that_part(self, mock_db, make_account):
+        """plans/273 — 합친 배당 행에서 한 줄만 취소되면 그 금액만 빼고, MATCHED 장부 하나를 지운다."""
+        row = MagicMock(amount=17500.0, amount_usd=12.5, transaction_date=date(2026, 12, 3))
+        matched = MagicMock(status=svc.STATUS_MATCHED, transaction_id=row.id)
+        # 정확히 맞는 IMPORTED 행 없음 → 합친 행 → 그 행의 MATCHED 장부
+        mock_db.scalar = AsyncMock(side_effect=[None, row, matched])
+        event = _event(kind="DIVIDEND", currency="USD", amount=2.5, ticker="SCHD", is_cancellation=True)
+
+        with patch.object(svc, "resolve_dividend_ticker", AsyncMock(return_value=("SCHD", "SCHD"))):
+            year = await svc._cancel(mock_db, make_account(), event, 3500.0)
+
+        assert year == 2026
+        assert (row.amount, row.amount_usd) == (14000.0, 10.0)
+        assert matched.status == svc.STATUS_DELETED
+        assert matched.transaction_id is None
+        mock_db.delete.assert_not_awaited()
+        merged_stmt = str(mock_db.scalar.await_args_list[1].args[0])
+        assert "transactions.ticker" in merged_stmt
+        assert "broker_transaction_imports.status" in merged_stmt
+
+    async def test_merged_lookup_only_for_dividends(self, mock_db, make_account):
+        mock_db.scalar = AsyncMock(return_value=None)
+
+        assert await svc._cancel(mock_db, make_account(), _event(is_cancellation=True), 100.0) is None
+        assert mock_db.scalar.await_count == 1
+
+    async def test_no_merged_row_deletes_nothing(self, mock_db, make_account):
+        mock_db.scalar = AsyncMock(side_effect=[None, None])
+        event = _event(kind="DIVIDEND", ticker="SCHD", is_cancellation=True)
+
+        with patch.object(svc, "resolve_dividend_ticker", AsyncMock(return_value=("SCHD", "SCHD"))):
+            assert await svc._cancel(mock_db, make_account(), event, 100.0) is None
+        mock_db.delete.assert_not_awaited()
+
 
 class TestForgetDeletedTransaction:
     async def test_marks_every_linked_ledger_row_deleted(self, mock_db):
